@@ -22,15 +22,19 @@ public sealed class PaymentRequestPostgresTests : IDisposable
         _dataSource = NpgsqlDataSource.Create(db.ServiceAs("requests_svc"));
         _requests = new PaymentRequestUseCases(
             new PostgresUnitOfWork(_dataSource), new PostgresPaymentRequestRepository(), new FakeReference(), new FakeAccounts(), new FakeCheques(),
-            new PostgresIdempotencyStore(_dataSource), _user, TimeProvider.System);
+            new PostgresIdempotencyStore(_dataSource), _user, new FixedClock(new DateTimeOffset(2026, 11, 29, 6, 30, 0, TimeSpan.Zero)));
     }
 
     public void Dispose() => _dataSource.Dispose();
 
     private static string Key() => Guid.NewGuid().ToString();
 
+    private const string SharedDate = "1405/08/30";
+
     private static PaymentRequestInput Input(PaymentMethod method = PaymentMethod.Transfer) =>
-        new("1405/08/24", FakeReference.Requester, FakeReference.Supplier, FakeReference.Purchases, "خرید ورق", 1_500.25m, method, "USD", 2, "INV-12", "C-9",
+        // One date for every request of 1405 in these tests: they share one database, and a request is not dated before the latest one
+        // (owner's report of 28 Nov 2026, item 8), whichever test runs first. The clock reads 8 Azar 1405.
+        new(SharedDate, FakeReference.Requester, FakeReference.Supplier, FakeReference.Purchases, "خرید ورق", 1_500.25m, method, "USD", 2, "INV-12", "C-9",
             TransferAccount: method == PaymentMethod.Transfer ? "IR460120000000003123456789" : null, DueDate: "1405/09/10",
             DepartmentId: FakeReference.Department, HasMainBeneficiaries: true, Attachments: 3, Note: "یادداشت");
 
@@ -134,7 +138,7 @@ public sealed class PaymentRequestPostgresTests : IDisposable
     public async Task A_request_for_a_transfer_between_the_companys_accounts_round_trips_db_047()
     {
         // Owner, 21 Nov 2026 (answer to Q82): the request names the two bank accounts instead of a beneficiary and a purpose group.
-        var input = new PaymentRequestInput("1405/08/30", FakeReference.Requester, Guid.Empty, Guid.Empty, "تأمین موجودی", 3_000_000_000, PaymentMethod.OwnAccountTransfer,
+        var input = new PaymentRequestInput(SharedDate, FakeReference.Requester, Guid.Empty, Guid.Empty, "تأمین موجودی", 3_000_000_000, PaymentMethod.OwnAccountTransfer,
             PayFromId: FakeAccounts.Bank, TransferToAccountId: FakeAccounts.OtherBank);
         var r = await _requests.RegisterAsync(new(Key(), input), CancellationToken.None);
         Assert.True(r.IsSuccess, r.ErrorCode);
