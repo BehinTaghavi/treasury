@@ -183,3 +183,26 @@ public sealed record PaymentSnapshot(
             Id, Kind, Number, header, RecordedBy, RecordedAt, CashDeskId, amount, InstrumentIds, NoteTerms, Signers, Total, TotalRial, State, Version);
     }
 }
+
+/// <summary>Storable form of a petty cash statement; dates are ISO dates. Kept as JSON in cashflow.petty_cash_statement.data.</summary>
+public sealed record PettyCashStatementSnapshot(
+    Guid Id, int FiscalYear, int Number, DateOnly Date, Guid FundId, string HolderDetailCode, string HolderName, string? FundLedgerAccountCode, decimal FundAmount,
+    decimal PayCeiling, string RecordedBy, string? Note, IReadOnlyList<PettyCashLineSnapshot> Lines, Treasury.Cashflow.Domain.PettyCash.PettyCashStatementState State,
+    string? FinalisedBy, DateTimeOffset? FinalisedAt, Guid? ReplenishmentRequestId, int? ReplenishmentRequestNumber, long Version)
+{
+    public static PettyCashStatementSnapshot From(Treasury.Cashflow.Domain.PettyCash.PettyCashStatement s, long version) => new(
+        s.Id, s.FiscalYear, s.Number, s.Date.Value, s.FundId, s.HolderDetailCode, s.HolderName, s.FundLedgerAccountCode, s.FundAmount, s.PayCeiling, s.RecordedBy,
+        s.Note, s.Lines.Select(l => new PettyCashLineSnapshot(l.PaymentDate.Value, l.PurposeGroupId, l.PurposeGroupName, l.Purpose, l.Amount, l.LedgerAccountCode,
+            l.Detail1Code, l.Detail2Code, l.Reference1, l.Reference2, l.Approved)).ToList(),
+        s.State, s.FinalisedBy, s.FinalisedAt, s.ReplenishmentRequestId, s.ReplenishmentRequestNumber, version);
+
+    public Treasury.Cashflow.Domain.PettyCash.PettyCashStatement ToDomain() => Treasury.Cashflow.Domain.PettyCash.PettyCashStatement.Restore(
+        Id, Number, new FiscalDate(Date), FundId, HolderDetailCode, HolderName, FundLedgerAccountCode, FundAmount, PayCeiling, RecordedBy, Note,
+        Lines.Select(l => new Treasury.Cashflow.Domain.PettyCash.PettyCashLine(new FiscalDate(l.PaymentDate), l.PurposeGroupId, l.PurposeGroupName, l.Purpose, l.Amount,
+            l.LedgerAccountCode, l.Detail1Code, l.Detail2Code, l.Reference1, l.Reference2, l.Approved)),
+        State, FinalisedBy, FinalisedAt, ReplenishmentRequestId, ReplenishmentRequestNumber, Version);
+}
+
+public sealed record PettyCashLineSnapshot(
+    DateOnly PaymentDate, Guid PurposeGroupId, string PurposeGroupName, string Purpose, decimal Amount, string? LedgerAccountCode, string? Detail1Code,
+    string? Detail2Code, string? Reference1, string? Reference2, bool Approved);

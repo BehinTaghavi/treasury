@@ -177,3 +177,15 @@ Numbered QP (payments). The owner asked for the forms «درخواست‌های 
 | QP10 | **Blank notes («شماره خزانه»):** blank promissory notes are bought from the bank with printed serials. Keep a **register of blank notes** (like cheque books), so the next number is offered and a number is not used twice? | The number is typed; the same number twice on one sheet is refused. | Cheque books have such a register. |
 | QP11 | **Bank transfer and card to card:** the requests of these methods appear in the list but have no form yet. Next? | Listed, «فرم آن بعداً ساخته می‌شود». | Not asked for in this round. |
 | QP12 | **Cancelling a payment sheet** (a cheque taken back and cancelled, «ابطال و تعویض»): the manual reverses the voucher and the request is to be paid again. | Next step; a saved sheet is not changed for now. | It is a step of the issued cheque. |
+
+### Petty cash statements (29 Nov 2026)
+
+The owner asked the same day for the petty cash form («فرم پرداخت تنخواه گردان»). Built from the manual's «دستورالعمل فرم ثبت پرداخت های تنخواه گردان», the owner's table («پرداخت تنخواه گردان», «دریافت تنخواه گردان (ترمیم)») and his report no. 2, item 14.
+
+| # | Question | Built for now | Why |
+|---|---|---|---|
+| QP13 | **Who ticks «تاییدیه» on each payment, and who is «تایید کننده»?** The manual names an entering user and an approver chosen from the تفصیل list. | The treasurer ticks each payment on the form; the user who records the statement («ثبت قطعی») is kept as the approver. | Approval permissions come with the Keycloak login. |
+| QP14 | **Reopening a recorded statement:** the manual lets a user with the right take a statement out of «ثبت قطعی» before its voucher. Needed now? | Not built: a recorded statement is not changed. | It needs permissions per user. |
+| QP15 | **Top-up request («ترمیم تنخواه گردان»):** issued as an ordinary request that waits for approval, or **approved automatically**? | Registered and approved in «درخواست وجه» like any request; its purpose group must book the petty cash's own account, its beneficiary is the holder (the holder must be defined among the beneficiaries), the method follows «نحوه ترمیم». | The manual says the request is created and can be cancelled if not agreed. |
+| QP16 | **تفصیل of the debit lines:** your table names «مرکز» (cost centre). Required on every payment, and only cost centres? | Optional; any تفصیل. | Not every expense account takes a cost centre. |
+| QP17 | **Before the settlement limit:** may a statement be recorded before the payments reach «حد واریز»? | Yes; the form says when the limit is reached. | The manual starts the statement at the limit but does not forbid earlier. |

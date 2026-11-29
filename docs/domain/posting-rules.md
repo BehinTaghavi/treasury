@@ -71,4 +71,8 @@ cheque or note: «پرداخت نقدی» Dr purpose group (beneficiary) / Cr th
 «سفته انتظامی به عهده شرکت» (beneficiary on both). Three fixed accounts are new on the template: «اسناد پرداختنی», «چک انتظامی به عهده شرکت»,
 «سفته انتظامی به عهده شرکت». Not yet: the backup-account rows, the second تفصیل (bank) of «اسناد پرداختنی», collective payments and
 deductions (questions QP4, QP5, QP7, QP8).
-Next with their screens: transfers, card to card, petty cash, the steps of issued cheques and the other operations of the table. Confirmed vouchers are sent to the accounting system in Phase F.
+Petty cash statements (`PettyCashVouchers`): «پرداخت تنخواه گردان» Dr each approved payment's account (the purpose group's unless
+another is typed) with its تفصیل ۱ / Cr the petty cash's معین with the holder, for the approved total; payments not approved («واخواهی»)
+are not booked. The top-up («دریافت تنخواه گردان (ترمیم)») is the voucher of the payment that pays its request: Dr the purpose group's
+معین — the petty cash account — with the holder / Cr bank or cash desk.
+Next with their screens: transfers, card to card, the steps of issued cheques and the other operations of the table. Confirmed vouchers are sent to the accounting system in Phase F.

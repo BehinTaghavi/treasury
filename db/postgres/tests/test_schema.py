@@ -199,6 +199,9 @@ def test_the_scripts_can_run_again_over_data_that_uses_the_newest_states_account
                    VALUES (1405, %s, 'BankDeposit', 1, '2026-11-18', %s, 'payer', '200015', %s, 'sales', 'sales', 'clerk', 'BankAccount', %s, 'Paya', 1000,
                            'IRR', 1000, 'Recorded', 'IR062960000000100324200001')""",
                 (uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()))
+            c.execute(                                                                     # voucher source of 044
+                """INSERT INTO cashflow.voucher (fiscal_year, id, source, source_id, step, operation, voucher_date, lines, total_rial, confirmed_by, confirmed_at)
+                   VALUES (1405, %s, 'PettyCash', %s, 0, 'پرداخت تنخواه گردان', '2026-11-29', '[]', 1, 'test', now())""", (uuid.uuid4(), uuid.uuid4()))
         again = subprocess.run([str(HERE / "apply.sh"), name], env=env, capture_output=True, text=True)
         assert again.returncode == 0, again.stderr
         with psycopg.connect(psycopg.conninfo.make_conninfo(db, dbname=name)) as c:
@@ -976,4 +979,30 @@ def test_a_payment_sheet_is_numbered_once_per_kind_written_once_and_has_its_vouc
         c.execute("INSERT INTO cashflow.payment_number (fiscal_year, kind, last_number) VALUES (1405, 'Notes', 1)")
         c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES ('NotesPayable', '3101') "
                   "ON CONFLICT (account_key) DO NOTHING")
+        c.rollback()
+
+
+def test_a_petty_cash_statement_is_numbered_once_a_year_changed_but_not_deleted_and_has_its_voucher(db):
+    # 044_cashflow_petty_cash.sql: «ثبت پرداخت های تنخواه گردان», drafts and recorded statements, a voucher at step 0.
+    add = """INSERT INTO cashflow.petty_cash_statement (fiscal_year, id, number, statement_date, fund_id, holder_detail_code, approved_total, state, data)
+             VALUES (1405, %s, %s, '2026-11-29', %s, '500001', 1000, %s, '{}')"""
+    voucher = """INSERT INTO cashflow.voucher (fiscal_year, id, source, source_id, step, operation, voucher_date, lines, total_rial, confirmed_by, confirmed_at)
+                 VALUES (1405, %s, 'PettyCash', %s, %s, 'پرداخت تنخواه گردان', '2026-11-29', '[]', 1000, 'treasurer', now())"""
+    with psycopg.connect(db) as c:
+        names = {r[0] for r in c.execute("SELECT relname FROM pg_class WHERE relname LIKE 'petty_cash_statement_fy14%'")}
+        assert {"petty_cash_statement_fy1404", "petty_cash_statement_fy1405"} <= names
+        c.execute("SET ROLE cashflow_svc")
+        sheet = uuid.uuid4()
+        c.execute(add, (sheet, 1, uuid.uuid4(), "Draft"))
+        c.execute("UPDATE cashflow.petty_cash_statement SET state = 'Recorded', version = version + 1 WHERE id = %s", (sheet,))
+        c.execute(voucher, (uuid.uuid4(), sheet, 0))
+        for statement, args, error in (
+            (add, (uuid.uuid4(), 1, uuid.uuid4(), "Draft"), psycopg.errors.UniqueViolation),       # a number once a year
+            (add, (uuid.uuid4(), 2, uuid.uuid4(), "Paid"), psycopg.errors.CheckViolation),
+            (voucher, (uuid.uuid4(), uuid.uuid4(), 3), psycopg.errors.CheckViolation),              # step 0
+            ("DELETE FROM cashflow.petty_cash_statement", (), psycopg.errors.InsufficientPrivilege),
+        ):
+            with pytest.raises(error):
+                with c.transaction():
+                    c.execute(statement, args)
         c.rollback()

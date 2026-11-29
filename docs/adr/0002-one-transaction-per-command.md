@@ -25,3 +25,7 @@ payment is then recorded on the request in requests-svc over its API, as for an 
 `payment:{sheet id}` and the sheet's id is derived from the command's idempotency key, so a command retried after requests-svc answered
 records the same payment, which requests-svc does not count twice. If requests-svc refuses, the local transaction is rolled back and nothing
 is left: no sheet, no cheque, no sheet taken from a book.
+
+Amendment (29 Nov 2026, petty cash top-up): the top-up request of a recorded petty cash statement is registered in requests-svc over its API
+inside the command that links it to the statement (`PettyCashUseCases.RequestReplenishmentAsync`). The call carries the idempotency key
+`cashflow-replenish:{statement id}`, so a command retried after requests-svc answered gets the same request back instead of a second one.

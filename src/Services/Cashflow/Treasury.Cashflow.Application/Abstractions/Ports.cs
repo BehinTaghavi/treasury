@@ -242,3 +242,46 @@ public interface IPaymentRequestLookup
 
     Task ReversePaymentAsync(Guid requestId, string paymentKey, CancellationToken cancellationToken);
 }
+
+/// <summary>Petty cash statements («ثبت پرداخت های تنخواه گردان») of one fiscal year, numbered per year.</summary>
+public interface IPettyCashStatementRepository
+{
+    Task<Treasury.Cashflow.Domain.PettyCash.PettyCashStatement?> GetAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>The next serial number in <paramref name="fiscalYear"/>; taken numbers are never reused.</summary>
+    Task<int> NextNumberAsync(int fiscalYear, CancellationToken cancellationToken);
+
+    /// <summary>The date of the petty cash's latest statement other than <paramref name="except"/>; null when there is none.</summary>
+    Task<FiscalDate?> LastDateAsync(Guid fundId, Guid? except, CancellationToken cancellationToken);
+
+    Task AddAsync(Treasury.Cashflow.Domain.PettyCash.PettyCashStatement statement, CancellationToken cancellationToken);
+
+    /// <summary>Saves a changed draft, a recording or a replenishment link. Version-checked.</summary>
+    Task SaveAsync(Treasury.Cashflow.Domain.PettyCash.PettyCashStatement statement, CancellationToken cancellationToken);
+
+    /// <summary>Statements of a year, newest first; of one petty cash or all.</summary>
+    Task<IReadOnlyList<Treasury.Cashflow.Domain.PettyCash.PettyCashStatement>> ListAsync(int fiscalYear, Guid? fundId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// What the petty cash form needs from Basic Information over the APIs (ADR 0001): the petty cash from accounts-svc, and the تفصیل of a
+/// beneficiary from reference-svc (the replenishment request is paid to the holder). Null: unknown.
+/// </summary>
+public interface IPettyCashLookup
+{
+    Task<Treasury.Cashflow.Domain.PettyCash.PettyCashFact?> FundAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<string?> BeneficiaryDetailCodeAsync(Guid beneficiaryId, CancellationToken cancellationToken);
+}
+
+/// <summary>The replenishment request («ترمیم تنخواه گردان») registered in requests-svc for a recorded petty cash statement.</summary>
+/// <param name="Method">requests-svc PaymentMethod: Cash, CurrentCheque or CardToCard.</param>
+public sealed record ReplenishmentRequestInput(
+    string Date, Guid RequesterId, Guid BeneficiaryId, Guid PurposeGroupId, string Purpose, decimal Amount, string Method, string? CardNumber, int Priority,
+    string? Note);
+
+/// <summary>Registers payment requests in requests-svc; the same idempotency key always answers with the same request.</summary>
+public interface IReplenishmentRequests
+{
+    Task<(Guid Id, int Number)> RegisterAsync(ReplenishmentRequestInput input, string idempotencyKey, CancellationToken cancellationToken);
+}

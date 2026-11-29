@@ -49,8 +49,9 @@ BEGIN
     END LOOP;
 END
 $$;
-ALTER TABLE cashflow.voucher ADD CONSTRAINT voucher_source_known CHECK (source IN ('Receipt', 'ChequeStep', 'Payment'));
-ALTER TABLE cashflow.voucher ADD CONSTRAINT voucher_step_of_source CHECK ((source IN ('Receipt', 'Payment')) = (step = 0));
+-- NOT VALID: 044 widens these (petty cash statements), and every start runs all scripts again.
+ALTER TABLE cashflow.voucher ADD CONSTRAINT voucher_source_known CHECK (source IN ('Receipt', 'ChequeStep', 'Payment')) NOT VALID;
+ALTER TABLE cashflow.voucher ADD CONSTRAINT voucher_step_of_source CHECK ((source IN ('Receipt', 'Payment')) = (step = 0)) NOT VALID;
 
 -- New fixed accounts of the voucher template (owner's table: «پرداخت چک مدت دار», «پرداخت سفته عادی», «پرداخت چک انتظامی», «پرداخت سفته
 -- انتظامی»): «اسناد پرداختنی», «چک انتظامی به عهده شرکت», «سفته انتظامی به عهده شرکت». This is the last script that defines the list of

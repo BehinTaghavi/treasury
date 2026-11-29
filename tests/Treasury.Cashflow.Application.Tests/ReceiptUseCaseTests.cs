@@ -30,6 +30,9 @@ public sealed class FakeReceiptReference : IReceiptReferenceLookup
 {
     public static readonly Guid SalesGroup = Guid.NewGuid();
     public static readonly Guid PaymentGroup = Guid.NewGuid();
+
+    /// <summary>«ترمیم تنخواه گردان»: a payment group that books the petty cash account 1103.</summary>
+    public static readonly Guid TopUpGroup = Guid.NewGuid();
     public static readonly Guid Mellat = Guid.NewGuid();
     public static readonly Guid Melli = Guid.NewGuid();
 
@@ -52,7 +55,8 @@ public sealed class FakeReceiptReference : IReceiptReferenceLookup
     });
 
     public Task<PurposeGroupFact?> PurposeGroupAsync(Guid id, CancellationToken cancellationToken) => Check(
-        id == SalesGroup ? new PurposeGroupFact(id, "وجوه حاصل فروش", true, true, "4101") : id == PaymentGroup ? new PurposeGroupFact(id, "خرید مواد", false, true, "2101") : null);
+        id == SalesGroup ? new PurposeGroupFact(id, "وجوه حاصل فروش", true, true, "4101") : id == PaymentGroup ? new PurposeGroupFact(id, "خرید مواد", false, true, "2101")
+        : id == TopUpGroup ? new PurposeGroupFact(id, "ترمیم تنخواه گردان", false, true, "1103") : null);
 
     public Task<string?> BankNameAsync(Guid id, CancellationToken cancellationToken) =>
         Check(id == Mellat ? "بانک ملت" : id == Melli ? "بانک ملی" : null);

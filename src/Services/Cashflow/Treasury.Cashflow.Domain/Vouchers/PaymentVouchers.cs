@@ -97,3 +97,28 @@ public static class PaymentVouchers
             ? new VoucherLine(debit, code, detail, amount, text, null, foreign, currency)
             : new VoucherLine(debit, null, detail, amount, text, account, foreign, currency);
 }
+
+/// <summary>
+/// The voucher of a petty cash statement (owner's table «پرداخت تنخواه گردان»: Dr گروه بابت, تفصیل مرکز / Cr تنخواه گردان, تنخواه دار; manual:
+/// "جهت هر مورد و رکورد پرداخت یک سطر بدهکار … بستانکار: حساب معین مربوط به پرداخت های تنخواه گردان همراه با شماره حساب تفصیل دارنده
+/// تنخواه گردان معادل جمع کل پرداخت های انجام شده"). Lines not approved («واخواهی») are not booked.
+/// </summary>
+public static class PettyCashVouchers
+{
+    public const string OperationName = "پرداخت تنخواه گردان";
+
+    public static Voucher ForStatement(Treasury.Cashflow.Domain.PettyCash.PettyCashStatement statement)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        var lines = new List<VoucherLine>();
+        foreach (var l in statement.Lines.Where(l => l.Approved))
+        {
+            lines.Add(new VoucherLine(true, l.LedgerAccountCode, l.Detail1Code, l.Amount,
+                $"{l.Purpose} – {l.PurposeGroupName} – تنخواه {statement.HolderName} ({l.PaymentDate.ToJalaliString()})"));
+        }
+
+        lines.Add(new VoucherLine(false, statement.FundLedgerAccountCode, statement.HolderDetailCode, statement.ApprovedTotal,
+            $"صورت پرداخت‌های تنخواه گردان {statement.HolderName} شماره {statement.Number}"));
+        return new Voucher($"{OperationName} – صورت {statement.Number}", statement.Date, lines);
+    }
+}

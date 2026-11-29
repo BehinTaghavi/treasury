@@ -414,6 +414,9 @@ public enum VoucherSource
 
     /// <summary>A payment sheet («برگ پرداخت»): cheques, cash or notes paid on an approved payment request; step 0.</summary>
     Payment,
+
+    /// <summary>A petty cash statement («ثبت پرداخت های تنخواه گردان»); step 0.</summary>
+    PettyCash,
 }
 
 /// <summary>

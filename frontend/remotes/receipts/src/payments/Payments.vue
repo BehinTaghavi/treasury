@@ -2,7 +2,7 @@
 /**
  * Payments (پرداخت‌ها), new-version manual «ج-عملیات پرداخت»: the list of payment requests ready for payment, and a form per kind of payment
  * — cheques, cash from a cash desk, promissory notes (the reverse of the note receipt) — plus the list of payment sheets. «پرداخت» on a
- * request of the list opens its form with the request filled in. Bank transfers, card to card, petty cash and the steps of issued cheques
+ * request of the list opens its form with the request filled in; and the petty cash statement. Bank transfers, card to card and the steps of issued cheques
  * (paid, bounced, cancelled) follow with their own screens.
  */
 import { computed, ref } from 'vue'
@@ -12,6 +12,7 @@ import ChequePaymentForm from './ChequePaymentForm.vue'
 import CashPaymentForm from './CashPaymentForm.vue'
 import NotePaymentForm from './NotePaymentForm.vue'
 import PaymentList from './PaymentList.vue'
+import PettyCashForm from './PettyCashForm.vue'
 import type { SheetKind } from './payments'
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number }>(),
@@ -23,6 +24,7 @@ const tabs = [
   { id: 'Cheques', title: ['پرداخت از طریق چک', 'Pay by cheque'] },
   { id: 'Cash', title: ['پرداخت نقدی از صندوق', 'Cash from a cash desk'] },
   { id: 'Notes', title: ['پرداخت سفته', 'Pay by promissory note'] },
+  { id: 'petty', title: ['ثبت پرداخت‌های تنخواه گردان', 'Petty cash payments'] },
   { id: 'list', title: ['فهرست برگ‌های پرداخت', 'Payment sheets'] },
 ] as const
 type Tab = (typeof tabs)[number]['id']
@@ -39,6 +41,8 @@ const hints: Record<string, [string, string]> = {
     'One request may be paid with one or more cheques from one or more bank accounts. Each cheque takes the next sheet of its book unless a number is typed. A cheque is ticked «recorded in Sayad» before it is handed over.'],
   Cash: ['اطلاعات از درخواست وجه می‌آید؛ کافی است صندوق پرداخت‌کننده را انتخاب کنید. مبلغ ماندهٔ درخواست است و برای پرداخت بخشی از آن کمتر می‌شود.',
     'The details come from the request; choose the cash desk that pays. The amount is what remains of the request and may be lowered for a part payment.'],
+  petty: ['پرداخت‌هایی که دارندهٔ تنخواه بدون درخواست وجه انجام داده است. صورت را پیش‌نویس ذخیره و بعداً تکمیل کنید؛ با «ثبت قطعی» سند آن (بدهکار حساب هر پرداخت، بستانکار تنخواه گردان) قابل تایید می‌شود و درخواست وجه ترمیم تنخواه صادر می‌شود.',
+    'Payments the holder made without a payment request. Save the statement as a draft and complete it later; once recorded, its voucher (Dr each payment\'s account, Cr the petty cash) can be confirmed and the top-up request issued.'],
   Notes: ['سفته‌هایی که شرکت در وجه ذینفع درخواست صادر و تحویل می‌دهد (عکس فرم دریافت سفته). درخواست «سفته تضمینی» با سفتهٔ انتظامی پرداخت می‌شود.',
     'Promissory notes the company issues and hands to the request\'s beneficiary (the reverse of the note receipt). A guarantee-note request is paid with guarantee notes.'],
 }
@@ -60,6 +64,7 @@ const hints: Record<string, [string, string]> = {
                      :request-id="requestId" @saved="savedCount++" />
     <NotePaymentForm v-else-if="tab === 'Notes'" :key="'notes' + locale + requestId" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear"
                      :request-id="requestId" @saved="savedCount++" />
+    <PettyCashForm v-else-if="tab === 'petty'" :key="'petty' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
     <PaymentList v-else :key="'list' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" :refresh-key="savedCount" />
   </section>
 </template>

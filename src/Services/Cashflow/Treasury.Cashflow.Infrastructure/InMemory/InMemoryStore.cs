@@ -21,6 +21,8 @@ public sealed class InMemoryDatabase : IDisposable
     internal readonly Dictionary<Guid, ReceiptSnapshot> Receipts = [];
     internal readonly Dictionary<(int Year, ReceiptKind Kind), int> ReceiptNumbers = [];
     internal readonly Dictionary<Guid, PaymentSnapshot> Payments = [];
+    internal readonly Dictionary<Guid, PettyCashStatementSnapshot> PettyCash = [];
+    internal readonly Dictionary<int, int> PettyCashNumbers = [];
     internal readonly Dictionary<(int Year, Treasury.Cashflow.Domain.Payments.PaymentKind Kind), int> PaymentNumbers = [];
     internal readonly Dictionary<Guid, ChequeBookSnapshot> ChequeBooks = [];
     internal readonly Dictionary<Guid, ChequeFormatSnapshot> ChequeFormats = [];
@@ -52,6 +54,10 @@ internal sealed class PendingChanges
     public Dictionary<(int Year, ReceiptKind Kind), int> ReceiptNumbers { get; } = [];
 
     public Dictionary<Guid, PaymentSnapshot> Payments { get; } = [];
+
+    public Dictionary<Guid, PettyCashStatementSnapshot> PettyCash { get; } = [];
+
+    public Dictionary<int, int> PettyCashNumbers { get; } = [];
 
     public Dictionary<(int Year, Treasury.Cashflow.Domain.Payments.PaymentKind Kind), int> PaymentNumbers { get; } = [];
 
@@ -108,6 +114,16 @@ public sealed class InMemoryUnitOfWork(InMemoryDatabase db) : IUnitOfWork
                 foreach (var (key, n) in pending.PaymentNumbers)
                 {
                     db.PaymentNumbers[key] = n;
+                }
+
+                foreach (var (id, s) in pending.PettyCash)
+                {
+                    db.PettyCash[id] = s;
+                }
+
+                foreach (var (year, n) in pending.PettyCashNumbers)
+                {
+                    db.PettyCashNumbers[year] = n;
                 }
 
                 foreach (var (id, s) in pending.ChequeBooks)

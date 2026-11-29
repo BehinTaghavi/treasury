@@ -57,6 +57,12 @@ public sealed record NoteReceiptRequest(
 
 public sealed record CancelReceiptRequest(string Date, string Reason, long Version);
 
+/// <summary>The petty cash form («ثبت پرداخت های تنخواه گردان»): a new draft, or the draft <paramref name="Id"/> at <paramref name="Version"/>.</summary>
+public sealed record PettyCashRequest(Guid? Id, Guid FundId, string? Date, IReadOnlyList<Treasury.Cashflow.Application.PettyCash.PettyCashLineInput> Lines, string? Note = null,
+    long? Version = null);
+
+public sealed record ReplenishRequest(Guid RequesterId, Guid BeneficiaryId, Guid PurposeGroupId, int Priority = 1);
+
 /// <summary>The cheque payment form («پرداخت از طریق چک»).</summary>
 public sealed record ChequePaymentRequest(Guid PaymentRequestId, string? Date, IReadOnlyList<Treasury.Cashflow.Application.Payments.ChequeLineInput> Cheques,
     IReadOnlyList<Guid>? SignerIds = null, string? Note = null);
@@ -242,6 +248,32 @@ public static class Endpoints
         api.MapPost("/payments/{id:guid}/voucher/confirm", async (Guid id, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
             ToHttp(await u.ConfirmVoucherAsync(Key(http), id, ct).ConfigureAwait(false), _ => $"/api/cashflow/payments/{id}/voucher"));
 
+        // Petty cash statements («ثبت پرداخت های تنخواه گردان»): draft, record, voucher, top-up request.
+        api.MapGet("/petty-cash", async (int year, Guid? fundId, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            Results.Ok(await u.ListAsync(year, fundId, ct).ConfigureAwait(false)));
+
+        api.MapGet("/petty-cash/{id:guid}", async (Guid id, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            await u.GetAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());
+
+        api.MapPost("/petty-cash", async (PettyCashRequest r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.SaveAsync(new(Key(http), r.Id, r.FundId, r.Date, r.Lines, r.Note, r.Version), ct).ConfigureAwait(false), id => $"/api/cashflow/petty-cash/{id}"));
+
+        api.MapPost("/petty-cash/voucher-preview", async (PettyCashRequest r, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewAsync(new("preview", r.Id, r.FundId, r.Date, r.Lines, r.Note, r.Version), ct).ConfigureAwait(false)));
+
+        api.MapPost("/petty-cash/{id:guid}/record", async (Guid id, ChequeBookVersion r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.RecordAsync(new(Key(http), id, r.Version), ct).ConfigureAwait(false), _ => $"/api/cashflow/petty-cash/{id}"));
+
+        api.MapPost("/petty-cash/{id:guid}/replenishment", async (Guid id, ReplenishRequest r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.RequestReplenishmentAsync(new(Key(http), id, r.RequesterId, r.BeneficiaryId, r.PurposeGroupId, r.Priority), ct).ConfigureAwait(false),
+                _ => $"/api/cashflow/petty-cash/{id}"));
+
+        api.MapGet("/petty-cash/{id:guid}/voucher", async (Guid id, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            await u.VoucherAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());
+
+        api.MapPost("/petty-cash/{id:guid}/voucher/confirm", async (Guid id, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.ConfirmVoucherAsync(Key(http), id, ct).ConfigureAwait(false), _ => $"/api/cashflow/petty-cash/{id}/voucher"));
+
         // Cheque books screen (Basic Information, manual item 6).
         api.MapGet("/cheque-books", async (Guid? bankAccountId, bool? includeInactive, ChequeBookUseCases useCases, CancellationToken ct) =>
             Results.Ok(await useCases.ListAsync(bankAccountId, includeInactive ?? false, ct).ConfigureAwait(false)));
@@ -325,7 +357,7 @@ public static class Endpoints
         {
             "Request.IdempotencyKeyRequired" or "Request.UnknownChange" => StatusCodes.Status400BadRequest,
             "Instrument.NotFound" or "ChequeBook.NotFound" or "ChequeFormat.NotFound" or "Receipt.NotFound" or "Instrument.AttachmentNotFound" or "Payment.NotFound"
-                => StatusCodes.Status404NotFound,
+                or "PettyCash.StatementNotFound" => StatusCodes.Status404NotFound,
             "Concurrency.Conflict" => StatusCodes.Status409Conflict,
             "Accounts.Unavailable" or "Reference.Unavailable" or "Requests.Unavailable" => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status422UnprocessableEntity,
