@@ -255,3 +255,12 @@ Numbered QR (report). Asked and answered on 29 Nov 2026; built as answered.
 | QR3 | **Date picker:** nothing of the earlier agreement was written down in this project. Proposal: a calendar icon beside every date field, Shamsi month, Persian digits, Fridays in red, «امروز»; typing stays possible. | **Answered 29 Nov 2026: agreed as proposed** (official holidays not marked). | The earlier talk may have been about the accounting system. |
 | QR4 | **Arrows first/previous/next/last:** receipts are not corrected after saving (only cancelled). Should the arrows only show a saved receipt (with print and cancellation)? Payment requests stay correctable before approval. | **Answered 29 Nov 2026: yes, a receipt is only shown.** | A changed receipt would need a new rule (before the voucher is confirmed, before any step of its cheques). |
 
+## The owner's message of 29 Nov 2026: «پرداخت‌ها» on its own, the accounting system's microphone
+
+Numbered QY. Built as described in `docs/decisions.md` (29 Nov 2026); say if you want it otherwise.
+
+| # | Question | Built for now | Why |
+|---|---|---|---|
+| QY1 | **«ثبت انتقال (خرج چک)» from two screens.** It is now a screen of «پرداخت‌ها» (the approved requests waiting for their cheque) and it is still a step on the cheque's row in «دریافت‌ها ← عملیات چک‌های دریافتی». Keep both, or only in «پرداخت‌ها»? | **Both**: the same command, so the cheque's history, its voucher and the payment of the request are the same whichever screen records it. | Taking it off the cheque screen changes how the treasurer works today; it is your choice. |
+| QY2 | **Where the microphone stands.** Beside «بابت» (receipts, promissory notes, payment requests) and beside the notes, descriptions, reasons of cancellation or bounce, the description of a legal action and the company's addresses. Not on names, numbers, codes, dates or list boxes. Any other field? | As listed. | The accounting system has it on the description fields only; the floating microphone of 28 Nov was on every text box. |
+| QY3 | **Arrows and correction.** Since report no. 6 a receipt is corrected until «تایید سند». The arrows show a saved receipt read-only (your answer to QR4); its «ویرایش» opens it in the form, as on the receipts lists. Right? | As described. | QR4 was answered when receipts could not be corrected yet on the cloud treasury. |

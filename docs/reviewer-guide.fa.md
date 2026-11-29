@@ -377,6 +377,8 @@ ORM (مثل EF Core) در کار نیست. تجمیع به یک رکورد تخ�
                          /                     → shell
                          /remotes/receipts/    → remote-receipts
                          /remotes/basic-info/  → remote-basic-info
+                         /remotes/requests/    → remote-requests
+                         /remotes/payments/    → remote-payments
                          /api/cashflow/        → cashflow-api   ─┐
                          /api/reference/       → reference-api  ─┼─► postgres
                          /api/accounts/        → accounts-api   ─┘   (one DB; schema + role per service)
