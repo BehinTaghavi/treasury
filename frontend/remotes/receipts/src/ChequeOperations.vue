@@ -528,10 +528,10 @@ onMounted(async () => { await L.load(); await load() })
               <div v-if="c.purpose" class="muted small">{{ c.purpose }}</div></td>
             <td class="num">{{ money(c.amount) }} <span v-if="c.currency !== 'IRR'">{{ c.currency }}</span></td>
             <td>{{ stateName(c.state, c.kind) }}
-              <span v-if="c.reachedDueDate" class="tr-tag due" :title="dueWaitsFor(c.state, locale)">{{ dueMark(locale) }}</span>
+              <span v-if="c.reachedDueDate" class="tr-tag due" :title="words(dueWaitsFor(c.state, locale))">{{ words(dueMark(locale)) }}</span>
               <div v-if="c.state === 'DepositedForCollection'" class="muted small">{{ accountName(c.collectionAccountId) || c.destination }}</div>
               <div v-else-if="c.state === 'Endorsed'" class="muted small">{{ c.destination }}</div>
-              <div v-if="c.reachedDueDate" class="muted small">{{ dueWaitsFor(c.state, locale) }}</div>
+              <div v-if="c.reachedDueDate" class="muted small">{{ words(dueWaitsFor(c.state, locale)) }}</div>
             </td>
             <td class="tr-actions" @click.stop>
               <button v-for="a in rowActions(c)" :key="a" type="button" :class="['tr-link', { danger: a === 'Cancel' || a === 'RecordBounced' }]" @click="start(c, a)">
