@@ -98,6 +98,12 @@ public interface IReceiptAccountLookup
     Task<ReceiptAccountFact?> CashDeskAsync(Guid id, CancellationToken cancellationToken);
 
     Task<ReceiptAccountFact?> BankAccountAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The ledger accounts of all the company's bank accounts (with their collection and bounced accounts), cash desks and petty cash
+    /// funds, active or not: the treasury's own accounts, which a treasurer's edited voucher line may not use (owner, 29 Nov 2026).
+    /// </summary>
+    Task<IReadOnlySet<string>> TreasuryLedgerCodesAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Answered by reference-svc (ADR 0001). Failure to reach it: DomainException "Reference.Unavailable".</summary>
@@ -113,6 +119,9 @@ public interface IReceiptReferenceLookup
 
     /// <summary>A ledger account of the chart (copy of the accounting system); null when unknown.</summary>
     Task<Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact?> LedgerAccountAsync(string code, CancellationToken cancellationToken);
+
+    /// <summary>A تفصیل account with its type; null when unknown.</summary>
+    Task<Treasury.Cashflow.Domain.Vouchers.LedgerDetailFact?> DetailAsync(string code, CancellationToken cancellationToken);
 
     /// <summary>The signature rule of a kind of document ("NoteReceipt"…) with its signatories; null when reference-svc knows none.</summary>
     Task<SignatureRuleFact?> SignatureRuleAsync(string document, CancellationToken cancellationToken);

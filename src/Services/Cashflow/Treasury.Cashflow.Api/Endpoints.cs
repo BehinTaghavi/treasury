@@ -30,6 +30,9 @@ public sealed record SayadRegistrationRequest(bool Registered);
 
 public sealed record TemplateAccountRequest(string? Code);
 
+/// <summary>Confirming a voucher; <see cref="Lines"/> replace its purpose-group lines (owner, 29 Nov 2026), null confirms it as proposed.</summary>
+public sealed record ConfirmVoucherRequest(IReadOnlyList<Treasury.Cashflow.Application.Vouchers.VoucherLineInput>? Lines);
+
 public sealed record ChequeBookRequest(Guid BankAccountId, string Serial, long FirstSheet, long LastSheet, Guid? FormatId = null, string? SayadMiddle = null, string? SayadFirstSerial = null, bool PartlyUsed = false, int? SerialDigits = null);
 
 public sealed record ChequeBookCorrection(string Serial, long FirstSheet, long LastSheet, long Version, Guid? FormatId = null, string? SayadMiddle = null, string? SayadFirstSerial = null, bool? PartlyUsed = null, int? SerialDigits = null);
@@ -179,14 +182,17 @@ public static class Endpoints
         api.MapGet("/receipts/{id:guid}/voucher", async (Guid id, Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
             await u.ReceiptVoucherAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());
 
-        api.MapPost("/receipts/{id:guid}/voucher/confirm", async (Guid id, HttpRequest http, Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
-            ToHttp(await u.ConfirmReceiptVoucherAsync(Key(http), id, ct).ConfigureAwait(false), _ => $"/api/cashflow/receipts/{id}/voucher"));
+        // The body may carry the treasurer's lines in place of the purpose-group lines (owner, 29 Nov 2026); {} confirms as proposed.
+        api.MapPost("/receipts/{id:guid}/voucher/confirm", async (Guid id, ConfirmVoucherRequest? r, HttpRequest http, Treasury.Cashflow.Application.Vouchers.VoucherUseCases u,
+            CancellationToken ct) =>
+            ToHttp(await u.ConfirmReceiptVoucherAsync(Key(http), id, r?.Lines, ct).ConfigureAwait(false), _ => $"/api/cashflow/receipts/{id}/voucher"));
 
         api.MapGet("/instruments/{id:guid}/vouchers", async (Guid id, Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
             Results.Ok(await u.ChequeVouchersAsync(id, ct).ConfigureAwait(false)));
 
-        api.MapPost("/instruments/{id:guid}/vouchers/{step:int}/confirm", async (Guid id, int step, HttpRequest http, Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
-            ToHttp(await u.ConfirmChequeVoucherAsync(Key(http), id, step, ct).ConfigureAwait(false), _ => $"/api/cashflow/instruments/{id}/vouchers"));
+        api.MapPost("/instruments/{id:guid}/vouchers/{step:int}/confirm", async (Guid id, int step, ConfirmVoucherRequest? r, HttpRequest http,
+            Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
+            ToHttp(await u.ConfirmChequeVoucherAsync(Key(http), id, step, r?.Lines, ct).ConfigureAwait(false), _ => $"/api/cashflow/instruments/{id}/vouchers"));
 
         api.MapPost("/receipts/cash/voucher-preview", async (CashReceiptRequest r, ReceiptUseCases u, CancellationToken ct) =>
             Preview(await u.PreviewCashAsync(new RecordCashReceiptCommand("preview", r.Header, r.CashDeskId, r.Amount, r.RateToRial), ct).ConfigureAwait(false)));

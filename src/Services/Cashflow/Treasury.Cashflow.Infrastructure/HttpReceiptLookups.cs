@@ -48,6 +48,18 @@ public sealed class HttpReceiptAccountLookup(HttpClient http) : IReceiptAccountL
         return desks.Where(d => d.Id == id).Select(d => new ReceiptAccountFact(ReceiptAccountKind.CashDesk, d.Id, d.Name, d.CurrencyCode, d.IsActive, d.LedgerAccountCode, d.HolderDetailCode)).FirstOrDefault();
     }
 
+    private sealed record LedgerCodes(string? LedgerAccountCode, string? CollectionAccountCode = null, string? BouncedAccountCode = null);
+
+    public async Task<IReadOnlySet<string>> TreasuryLedgerCodesAsync(CancellationToken cancellationToken)
+    {
+        var lists = await Task.WhenAll(
+            ServiceHttp.GetAsync<LedgerCodes[]>(http, "api/accounts/bank-accounts?includeInactive=true", "Accounts.Unavailable", cancellationToken),
+            ServiceHttp.GetAsync<LedgerCodes[]>(http, "api/accounts/cash-desks?includeInactive=true", "Accounts.Unavailable", cancellationToken),
+            ServiceHttp.GetAsync<LedgerCodes[]>(http, "api/accounts/petty-cash?includeInactive=true", "Accounts.Unavailable", cancellationToken)).ConfigureAwait(false);
+        return lists.SelectMany(l => l ?? []).SelectMany(a => new[] { a.LedgerAccountCode, a.CollectionAccountCode, a.BouncedAccountCode })
+            .OfType<string>().Where(c => c.Length > 0).ToHashSet(StringComparer.Ordinal);
+    }
+
     public async Task<ReceiptAccountFact?> BankAccountAsync(Guid id, CancellationToken cancellationToken) =>
         await ServiceHttp.GetAsync<Account>(http, $"api/accounts/bank-accounts/{id}", "Accounts.Unavailable", cancellationToken).ConfigureAwait(false) is { } a
             ? new ReceiptAccountFact(ReceiptAccountKind.BankAccount, a.Id, a.AccountNumber, a.CurrencyCode, a.IsActive, a.LedgerAccountCode, a.Detail1Code, a.Cards is { Count: > 0 })
@@ -57,15 +69,20 @@ public sealed class HttpReceiptAccountLookup(HttpClient http) : IReceiptAccountL
 /// <summary>Payers' تفصیل, purpose groups and bank names, asked from reference-svc over its API (ADR 0001). Base address: Services:Reference.</summary>
 public sealed class HttpReceiptReferenceLookup(HttpClient http) : IReceiptReferenceLookup
 {
-    private sealed record Detail(string Code, string Name, bool IsActive, string? Role = null);
+    private sealed record Detail(string Code, string Name, bool IsActive, string? Role = null, string? Type = null);
 
     private sealed record Group(Guid Id, string Name, string Direction, bool IsActive, string? LedgerAccountCode);
 
-    private sealed record Ledger(string Code, string Name, bool IsPostable, bool IsActive);
+    private sealed record Ledger(string Code, string Name, bool IsPostable, bool IsActive, string[]? Detail1Types = null);
 
     public async Task<Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact?> LedgerAccountAsync(string code, CancellationToken cancellationToken) =>
         await ServiceHttp.GetAsync<Ledger>(http, $"api/reference/ledger/accounts/{Uri.EscapeDataString(code)}", "Reference.Unavailable", cancellationToken).ConfigureAwait(false) is { } l
-            ? new Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact(l.Code, l.Name, l.IsPostable, l.IsActive)
+            ? new Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact(l.Code, l.Name, l.IsPostable, l.IsActive, l.Detail1Types ?? [])
+            : null;
+
+    public async Task<Treasury.Cashflow.Domain.Vouchers.LedgerDetailFact?> DetailAsync(string code, CancellationToken cancellationToken) =>
+        await ServiceHttp.GetAsync<Detail>(http, $"api/reference/ledger/details/{Uri.EscapeDataString(code)}", "Reference.Unavailable", cancellationToken).ConfigureAwait(false) is { } d
+            ? new Treasury.Cashflow.Domain.Vouchers.LedgerDetailFact(d.Code, d.Name, d.Type, d.IsActive)
             : null;
 
     private sealed record Entry(Guid Id, string Name);
