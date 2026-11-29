@@ -540,6 +540,8 @@ const messages: Record<Locale, Record<string, string>> = {
     'Payment.DestinationRequired': 'شبا، شمارهٔ حساب یا شمارهٔ کارت مقصد را وارد کنید.',
     'Payment.DestinationInvalid': 'مقصد درست نیست: شبا با IR و ۲۴ رقم، و شمارهٔ کارت ۱۶ رقم است.',
     'Payment.SourceCardInvalid': 'شمارهٔ کارت شرکت ۱۶ رقم است (فقط برای کارت به کارت).',
+    'Instrument.TextTooLong': 'متن واردشده بیش از حد طولانی است.',
+    'PaymentRequest.ReversalTooLarge': 'مبلغ برگشتی از مبلغ این پرداخت بیشتر است.',
     'Unknown': 'خطای پیش‌بینی نشده رخ داد.',
   },
   en: {
@@ -1080,6 +1082,8 @@ const messages: Record<Locale, Record<string, string>> = {
     'Payment.DestinationRequired': 'Enter where the money is sent (Sheba, account or card number).',
     'Payment.DestinationInvalid': 'The destination is not valid: a Sheba is IR and 24 digits, a card number 16 digits.',
     'Payment.SourceCardInvalid': 'The company\'s card number has 16 digits (card to card only).',
+    'Instrument.TextTooLong': 'The text is too long.',
+    'PaymentRequest.ReversalTooLarge': 'More is given back than the payment was.',
     'Unknown': 'An unexpected error occurred.',
   },
 }

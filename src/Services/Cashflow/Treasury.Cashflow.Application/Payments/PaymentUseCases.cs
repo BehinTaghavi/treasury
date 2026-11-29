@@ -71,6 +71,10 @@ public sealed record PayNotesCommand(
     string IdempotencyKey, Guid PaymentRequestId, string? Date, NotePaymentTermsInput Terms, IReadOnlyList<NotePaymentLineInput> Notes, IReadOnlyList<Guid>? SignerIds = null,
     string? Note = null, IReadOnlyList<CollectiveInput>? Collective = null, IReadOnlyList<AdjustmentInput>? Adjustments = null);
 
+/// <summary>«ابطال و تعویض» of a cheque or note issued on a payment sheet (owner's answer to QP12).</summary>
+/// <param name="Date">Empty: today.</param>
+public sealed record CancelIssuedCommand(string IdempotencyKey, Guid InstrumentId, string? Date, string Reason);
+
 /// <param name="Date">Empty: today.</param>
 public sealed record DeliverChequeCommand(string IdempotencyKey, Guid InstrumentId, string? Date, string? ReceivedBy);
 
@@ -212,6 +216,37 @@ public sealed class PaymentUseCases(
             cheque.Deliver(date, currentUser.UserId, string.IsNullOrWhiteSpace(command.ReceivedBy) ? null : command.ReceivedBy.Trim(), backupId);
             await instruments.SaveAsync(cheque, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(cheque.Id);
+        }, cancellationToken);
+
+    /// <summary>
+    /// «ابطال و تعویض» (owner's answer to QP12, 29 Nov 2026): a cheque or note of a payment sheet is cancelled — before it is handed over, or
+    /// after the beneficiary hands it back. Its step keeps the sheet's purpose group for the reversal voucher (Dr the bank or «اسناد
+    /// پرداختنی» / Cr the purpose group); the request in requests-svc gets that amount back and is to be paid again («تعویض»: a new
+    /// cheque on the cheque payment form). The sheet itself is not changed; its list shows the cheque as cancelled.
+    /// </summary>
+    public Task<Result<Guid>> CancelIssuedAsync(CancelIssuedCommand command, CancellationToken cancellationToken) =>
+        Run(command.IdempotencyKey, async ct =>
+        {
+            var item = await instruments.GetAsync(command.InstrumentId, ct).ConfigureAwait(false);
+            if (item is null || item.Direction != InstrumentDirection.Issued || item.PaymentId is not { } sheetId)
+            {
+                throw new DomainException("Instrument.NotFound", "The cheque or note was not found on a payment sheet.");
+            }
+
+            var sheet = await payments.GetAsync(sheetId, ct).ConfigureAwait(false)
+                ?? throw new DomainException("Payment.NotFound", "The payment sheet of this cheque was not found.");
+            var date = string.IsNullOrWhiteSpace(command.Date) ? IranClock.Today(_clock) : FiscalDate.ParseJalali(command.Date);
+            if (!await fiscalPeriods.IsOpenAsync(date, ct).ConfigureAwait(false))
+            {
+                throw new DomainException("FiscalPeriod.Closed", $"The fiscal period of {date} is closed for new operations.");
+            }
+
+            item.Cancel(date, currentUser.UserId, command.Reason ?? string.Empty, sheet.PurposeGroupId);
+            await instruments.SaveAsync(item, ct).ConfigureAwait(false);
+
+            // Last, after every local rule has passed: the request gets the cheque's amount back.
+            await paymentRequests.ReversePartAsync(sheet.RequestId, $"payment:{sheet.Id}", item.Amount.Amount, $"payment:{sheet.Id}:cancel:{item.Id}", ct).ConfigureAwait(false);
+            return Result<Guid>.Ok(item.Id);
         }, cancellationToken);
 
     /// <summary>The voucher the sheet will produce, shown under the form before saving. Nothing is saved, no number or cheque sheet is taken.</summary>

@@ -209,4 +209,17 @@ public sealed class PaymentRequestTests
         var copy = PaymentRequest.Restore(r.Id, r.Number, r.FiscalYear, r.RecordedBy, r.Data(), 3);
         Assert.Empty(copy.Payments);
     }
+
+    [Fact]
+    public void A_cancelled_cheque_of_a_sheet_gives_back_its_part_of_the_payment_QP12()
+    {
+        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(amount: 25_000_000), User);
+        r.Approve("manager", DateTimeOffset.UnixEpoch);
+        r.RecordPayment(Pay("payment:s", 25_000_000), "IRR");
+        Assert.Equal("PaymentRequest.ReversalTooLarge", Code(() => r.ReversePayment("payment:s", "treasurer", 25_000_001)));
+        r.ReversePayment("payment:s", "treasurer", 10_000_000);
+        Assert.Equal((PaymentRequestState.Approved, 15_000_000m, 10_000_000m), (r.State, r.PaidAmount, r.RemainingAmount));
+        r.ReversePayment("payment:s", "treasurer", 15_000_000);
+        Assert.Empty(r.Payments);
+    }
 }

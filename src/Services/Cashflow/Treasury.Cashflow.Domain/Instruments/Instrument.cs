@@ -555,12 +555,15 @@ public sealed class Instrument : AggregateRoot<Guid>
     /// <summary>An issued cheque due on the day it was written («چک روز / نقدی»): the bank pays it at once.</summary>
     public bool IsCurrentIssued => Direction == InstrumentDirection.Issued && Kind == InstrumentKind.OrdinaryCheque;
 
-    public void Cancel(FiscalDate date, string userId, string reason)
+    /// <param name="purposeGroupId">A cheque or note of a payment sheet: the sheet's purpose group, kept on the step for its reversal voucher
+    /// (owner's answer to QP12: Dr the bank or «اسناد پرداختنی» / Cr the purpose group).</param>
+    public void Cancel(FiscalDate date, string userId, string reason, Guid? purposeGroupId = null)
     {
         // A received cheque is cancelled with management's order (CancelReceived).
         Require(Direction == InstrumentDirection.Issued, "Instrument.CancelOrderRequired", "Enter the number and date of management's order to cancel.");
         Require(!string.IsNullOrWhiteSpace(reason), "Instrument.CancelReasonRequired", "A reason is required to cancel.");
-        Apply(InstrumentAction.Cancel, date, userId, null, reason);
+        Require(reason.Trim().Length <= 500, "Instrument.TextTooLong", "The reason is too long.");
+        Apply(InstrumentAction.Cancel, date, userId, null, reason.Trim(), details: purposeGroupId is { } g ? new StepDetails(PurposeGroupId: g) : null);
     }
 
     /// <summary>A post-dated cheque, instalment or note we issued has reached maturity (old: Ctocash).</summary>

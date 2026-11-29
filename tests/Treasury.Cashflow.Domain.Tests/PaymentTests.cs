@@ -55,6 +55,30 @@ public sealed class PaymentTests
     private const string Sheba = "IR120170000000123456789012";
 
     [Fact]
+    public void A_cancelled_cheque_is_booked_back_against_its_pair_on_the_sheet_QP12_and_owner_table()
+    {
+        var bank = new LedgerSide("1102", "600001");
+        (bool, string, string, decimal)[] Lines(Voucher v) => [.. v.Lines.Select(l => (l.IsDebit, l.AccountCode!, l.DetailCode!, l.AmountRial))];
+        var current = Cheque(Guid.NewGuid());
+        Assert.Equal([(true, "1102", "600001", 60_000_000m), (false, "2101", "300001", 60_000_000m)],
+            Lines(PaymentVouchers.ForCancelledIssue(current, D("1405/09/07"), bank, "2101", Template())));
+        var later = Cheque(Guid.NewGuid(), InstrumentKind.PostDatedCheque, due: "1405/12/01");
+        Assert.Equal([(true, "3101", "300001", 60_000_000m), (false, "2101", "300001", 60_000_000m)],
+            Lines(PaymentVouchers.ForCancelledIssue(later, D("1405/09/07"), bank, "2101", Template())));
+        var guarantee = Cheque(Guid.NewGuid(), InstrumentKind.GuaranteeCheque, due: null);
+        Assert.Equal([(true, "9301", "300001", 60_000_000m), (false, "9201", "300001", 60_000_000m)],
+            Lines(PaymentVouchers.ForCancelledIssue(guarantee, D("1405/09/07"), bank, "2101", Template())));
+    }
+
+    [Fact]
+    public void A_current_cheque_drawn_from_the_backup_at_delivery_is_booked_Dr_its_account_Cr_the_backup_QP4()
+    {
+        var v = PaymentVouchers.ForBackupDraw(Cheque(Guid.NewGuid()), D("1405/09/07"), new LedgerSide("1102", "600001"), new LedgerSide("1102", "600009"));
+        Assert.Equal([(true, "600001", 60_000_000m), (false, "600009", 60_000_000m)], v.Lines.Select(l => (l.IsDebit, l.DetailCode!, l.AmountRial)));
+        Assert.True(v.IsComplete);
+    }
+
+    [Fact]
     public void A_transfer_is_paid_from_a_bank_account_with_its_tracking_number_and_booked_Dr_purpose_group_Cr_bank_QP11()
     {
         var p = Payment.RecordTransfer(Guid.NewGuid(), 1, Header(Request("Transfer")), Mellat, Money.Rials(100_000_000),

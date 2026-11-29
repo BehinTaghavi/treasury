@@ -36,6 +36,9 @@ public sealed class HttpPaymentRequestLookup(HttpClient http) : IPaymentRequestL
     public Task ReversePaymentAsync(Guid requestId, string paymentKey, CancellationToken cancellationToken) =>
         PostAsync($"api/requests/payment-requests/{requestId}/payments/reverse", $"cashflow-reverse:{paymentKey}", new { Key = paymentKey }, cancellationToken);
 
+    public Task ReversePartAsync(Guid requestId, string paymentKey, decimal amount, string reversalKey, CancellationToken cancellationToken) =>
+        PostAsync($"api/requests/payment-requests/{requestId}/payments/reverse", $"cashflow-reverse:{reversalKey}", new { Key = paymentKey, Amount = amount }, cancellationToken);
+
     private async Task PostAsync(string path, string idempotencyKey, object body, CancellationToken ct)
     {
         try

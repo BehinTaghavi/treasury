@@ -377,6 +377,48 @@ public sealed class PaymentUseCaseTests : IDisposable
     }
 
     [Fact]
+    public async Task A_cheque_of_a_sheet_is_cancelled_before_or_after_delivery_and_the_request_is_to_be_paid_again_QP12()
+    {
+        var request = Request("CurrentCheque");
+        var sheet = await _payments.PayChequesAsync(new(Key(), request, "1405/09/05",
+            [Line(Banks.Melli, _book2, IssuedChequeKind.Current, 60_000_000), Line(Banks.Melli, _book2, IssuedChequeKind.Current, 40_000_000)]), CancellationToken.None);
+        Assert.True(sheet.IsSuccess, sheet.ErrorCode);
+        var ids = (await _payments.GetAsync(sheet.Value, CancellationToken.None))!.Instruments!.OrderByDescending(i => i.Amount).Select(i => i.Id).ToList();
+        Assert.Equal("Paid", _requests.Requests[request].State);
+
+        // Before it is handed over: a reason is required; the request gets 60 million back.
+        Assert.Equal("Instrument.CancelReasonRequired", (await _payments.CancelIssuedAsync(new(Key(), ids[0], "1405/09/06", " "), CancellationToken.None)).ErrorCode);
+        var key = Key();
+        Assert.True((await _payments.CancelIssuedAsync(new(key, ids[0], "1405/09/06", "مبلغ اشتباه نوشته شد"), CancellationToken.None)).IsSuccess);
+        Assert.True((await _payments.CancelIssuedAsync(new(key, ids[0], "1405/09/06", "مبلغ اشتباه نوشته شد"), CancellationToken.None)).IsSuccess); // retried: once
+        Assert.Equal(("Approved", 40_000_000m), (_requests.Requests[request].State, _requests.Requests[request].PaidAmount));
+
+        // After it is handed over, the beneficiary brings it back.
+        var instruments = new InMemoryInstrumentRepository(_db);
+        var uow = new InMemoryUnitOfWork(_db);
+        await uow.ExecuteAsync(async ct =>
+        {
+            var c = (await instruments.GetAsync(ids[1], ct))!;
+            c.ConfirmSayadRegistration(DateTimeOffset.UtcNow, "treasurer-1");
+            await instruments.SaveAsync(c, ct);
+            return 0;
+        }, CancellationToken.None);
+        Assert.True((await _payments.DeliverChequeAsync(new(Key(), ids[1], "1405/09/06", "رضا محمدی"), CancellationToken.None)).IsSuccess);
+        Assert.True((await _payments.CancelIssuedAsync(new(Key(), ids[1], "1405/09/07", "ذینفع چک را برگرداند"), CancellationToken.None)).IsSuccess);
+        Assert.Equal(0m, _requests.Requests[request].PaidAmount);
+        var view = (await _payments.GetAsync(sheet.Value, CancellationToken.None))!;
+        Assert.All(view.Instruments!, i => Assert.Equal("Cancelled", i.State));
+        Assert.Equal("Instrument.InvalidTransition", (await _payments.CancelIssuedAsync(new(Key(), ids[1], null, "دوباره"), CancellationToken.None)).ErrorCode);
+
+        // The account gets its money back: the cancelled cheques no longer count.
+        var balances = new TreasuryBalances(_openings, new InMemoryBalanceMovements(_db), _banks, new Clock("1405/09/08"));
+        Assert.Equal(1_000_000_000m, (await uow.ExecuteAsync(ct => balances.OfAsync(BalanceAccountKind.BankAccount, Banks.Melli, ct), CancellationToken.None)).Amount);
+
+        // «تعویض»: the request is paid again with a new cheque.
+        Assert.True((await _payments.PayChequesAsync(new(Key(), request, "1405/09/07", [Line(Banks.Melli, _book2, IssuedChequeKind.Current, 100_000_000)]), CancellationToken.None)).IsSuccess);
+    }
+
+    [Fact]
     public async Task A_current_cheque_on_an_account_with_a_backup_is_drawn_from_the_backup_at_delivery_owner_answer_QP4()
     {
         // Mellat 50 million + backup 300 million: a cheque of 200 million is covered by the two together.

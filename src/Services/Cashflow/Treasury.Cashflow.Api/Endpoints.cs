@@ -84,6 +84,8 @@ public sealed record TransferPaymentRequest(
         new(key, PaymentRequestId, Date, BankAccountId, Method, TrackingNumber, Amount, RateToRial, Destination, SourceCardNumber, Note, Collective, Adjustments);
 }
 
+public sealed record CancelIssuedRequest(string? Date, string Reason);
+
 public sealed record CashPaymentRequest(Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null,
     IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null);
 
@@ -252,6 +254,10 @@ public static class Endpoints
 
         api.MapPost("/payments/cash/voucher-preview", async (CashPaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
             Preview(await u.PreviewCashAsync(new("preview", r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false)));
+
+        // «ابطال و تعویض» of a cheque or note of a payment sheet (owner's answer to QP12).
+        api.MapPost("/payments/instruments/{id:guid}/cancel", async (Guid id, CancelIssuedRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.CancelIssuedAsync(new(Key(http), id, r.Date, r.Reason), ct).ConfigureAwait(false), _ => $"/api/cashflow/instruments/{id}"));
 
         // «نقل و انتقال» and «کارت به کارت» (owner's answer to QP11).
         api.MapPost("/payments/transfer", async (TransferPaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>

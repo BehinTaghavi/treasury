@@ -29,6 +29,8 @@ const search = ref('')
 const sheets = ref<PaymentSheet[]>([])
 const open = ref<PaymentSheet | null>(null)
 const voucher = ref<Voucher | null>(null)
+/** Vouchers of the cheques' own steps: the draw from a backup account at delivery (QP4) and a cancellation (QP12). */
+const steps = ref<{ instrumentId: string; voucher: Voucher }[]>([])
 const busy = ref(false)
 const printing = ref(false)
 const message = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
@@ -51,6 +53,19 @@ async function show(s: PaymentSheet) {
   const [d, v] = await Promise.all([api.get<PaymentSheet>(`/api/cashflow/payments/${s.id}`), api.get<Voucher>(`/api/cashflow/payments/${s.id}/voucher`)])
   open.value = d.ok ? d.value : null
   voucher.value = v.ok ? v.value : null
+  const items = open.value?.instruments ?? []
+  const found = await Promise.all(items.map(async i => {
+    const r = await api.get<Voucher[]>(`/api/cashflow/instruments/${i.id}/vouchers`)
+    return r.ok ? r.value.map(x => ({ instrumentId: i.id, voucher: x })) : []
+  }))
+  steps.value = found.flat()
+}
+async function confirmStep(instrumentId: string, step: number) {
+  busy.value = true
+  const r = await api.post<string>(`/api/cashflow/instruments/${instrumentId}/vouchers/${step}/confirm`, {})
+  busy.value = false
+  message.value = r.ok ? { kind: 'ok', text: t('سند تایید شد.', 'Voucher confirmed.') } : { kind: 'error', text: translate(r.code, props.locale) }
+  if (open.value) await show(open.value)
 }
 async function confirm() {
   if (!open.value) return
@@ -98,6 +113,8 @@ onMounted(async () => { await Promise.all([L.load(), load()]) })
         `Request ${open.requestNumber} – ${open.beneficiaryName} – ${open.purpose} – by ${open.recordedBy}`) }}</p>
       <IssuedInstruments v-if="open.instruments?.length" :lines="open.instruments" :api-base="apiBase" :locale="locale" :token="token" :account-title="accountTitle" @changed="show(open!)" />
       <VoucherTable v-if="voucher" :voucher="voucher" :locale="locale" :account-name="L.accountName" can-confirm :busy="busy" @confirm="confirm" />
+      <VoucherTable v-for="s in steps" :key="s.instrumentId + s.voucher.step" :voucher="s.voucher" :locale="locale" :account-name="L.accountName" can-confirm :busy="busy"
+                    @confirm="confirmStep(s.instrumentId, s.voucher.step)" />
       <div class="tr-buttons" style="margin-top: .6rem">
         <button type="button" class="tr-secondary" @click="print">{{ t('چاپ برگ پرداخت', 'Print sheet') }}</button>
         <button type="button" class="tr-secondary" @click="open = null">{{ t('بستن', 'Close') }}</button>

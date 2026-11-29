@@ -261,6 +261,13 @@ public interface IPaymentRequestLookup
     Task RecordPaymentAsync(Guid requestId, RequestPaymentInput payment, CancellationToken cancellationToken);
 
     Task ReversePaymentAsync(Guid requestId, string paymentKey, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives back <paramref name="amount"/> of the payment <paramref name="paymentKey"/> (a cancelled cheque of a payment sheet, owner's answer
+    /// to QP12): the request is to be paid again by that much. <paramref name="reversalKey"/> makes a repeated call harmless.
+    /// </summary>
+    Task ReversePartAsync(Guid requestId, string paymentKey, decimal amount, string reversalKey, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Part reversals are not supported by this adapter.");
 }
 
 /// <summary>Petty cash statements («ثبت پرداخت های تنخواه گردان») of one fiscal year, numbered per year.</summary>

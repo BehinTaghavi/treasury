@@ -3,6 +3,8 @@
  * The cheques or notes of a payment sheet with their latest state. An issued cheque is ticked «ثبت صیادی شد» once it is recorded in the
  * banks' Sayad system, and only then handed to its beneficiary («تحویل چک به ذینفع», owner 15 Nov 2026; the tick keeps the computer's
  * date and time and the user). Notes are handed over with their sheet.
+ * «ابطال و تعویض» (owner's answer to QP12, 29 Nov 2026): a cheque or note not yet paid by the bank is cancelled with its reason — before it
+ * is handed over, or when the beneficiary hands it back; its reversal voucher is in its steps and the request is to be paid again.
  */
 import { computed, reactive, ref } from 'vue'
 import { createApi, formatAmount, formatJalaliDateTime, todayJalali, translate, type Locale } from '@treasury/ui-kit'
@@ -29,6 +31,21 @@ async function tick(l: IssuedLine, registered: boolean) {
   if (r.ok) emit('changed')
 }
 
+const cancelling = reactive<Record<string, { open: boolean; date: string; reason: string }>>({})
+const cancelForm = (l: IssuedLine) => (cancelling[l.id] ??= { open: false, date: todayJalali(), reason: '' })
+const canCancel = (l: IssuedLine) => l.state === 'Issued' || l.state === 'Delivered'
+async function cancel(l: IssuedLine) {
+  const f = cancelForm(l)
+  busy.value = true
+  const r = await api.post<string>(`/api/cashflow/payments/instruments/${l.id}/cancel`, { date: f.date, reason: f.reason })
+  busy.value = false
+  message.value = r.ok
+    ? { kind: 'ok', text: t(`${l.number} باطل شد؛ مبلغ آن به درخواست وجه برگشت و درخواست دوباره در «درخواست‌های وجه آماده پرداخت» است (تعویض: پرداخت دوباره با چک جدید).`,
+      `${l.number} cancelled; its amount went back to the request, which is again ready for payment (replace it by paying again).`) }
+    : { kind: 'error', text: translate(r.code, props.locale) }
+  if (r.ok) { f.open = false; emit('changed') }
+}
+
 async function handOver(l: IssuedLine) {
   const f = form(l)
   busy.value = true
@@ -46,7 +63,7 @@ async function handOver(l: IssuedLine) {
       <thead>
         <tr>
           <th>{{ t('شماره', 'Number') }}</th><th>{{ t('حساب بانکی', 'Bank account') }}</th><th>{{ t('سررسید', 'Due') }}</th><th>{{ t('مبلغ', 'Amount') }}</th>
-          <th>{{ t('وضعیت', 'State') }}</th><th>{{ t('ثبت صیادی شد', 'Recorded in Sayad') }}</th><th>{{ t('تحویل به ذینفع', 'Hand over') }}</th>
+          <th>{{ t('وضعیت', 'State') }}</th><th>{{ t('ثبت صیادی شد', 'Recorded in Sayad') }}</th><th>{{ t('تحویل به ذینفع', 'Hand over') }}</th><th>{{ t('ابطال و تعویض', 'Cancel and replace') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -55,7 +72,8 @@ async function handOver(l: IssuedLine) {
           <td class="small">{{ accountTitle(l.bankAccountId) || '—' }}</td>
           <td class="num">{{ l.dueDate ?? (l.details?.onDemand ? t('عندالمطالبه', 'On demand') : '—') }}</td>
           <td class="num">{{ money(l.amount) }}</td>
-          <td><span :class="['tr-tag', l.state === 'Delivered' ? 'current' : 'later']">{{ state(l.state) }}</span></td>
+          <td><span :class="['tr-tag', l.state === 'Delivered' ? 'current' : l.state === 'Cancelled' ? 'cancelled' : 'later']">{{ state(l.state) }}</span>
+            <div v-if="l.state === 'Cancelled'" class="muted small">{{ l.history.find(h => h.action === 'Cancel')?.date }} – {{ l.history.find(h => h.action === 'Cancel')?.note }}</div></td>
           <td>
             <template v-if="l.sayadRegistrationRequired">
               <label class="tr-check"><input type="checkbox" :checked="!!l.sayadRegisteredAt" :disabled="busy || !l.canChangeSayadRegistration"
@@ -73,6 +91,18 @@ async function handOver(l: IssuedLine) {
             <span v-else-if="l.sayadRegistrationRequired && l.state === 'Issued'" class="muted small">{{ t('پس از تیک «ثبت صیادی شد»', 'After the Sayad tick') }}</span>
             <span v-else class="muted small">{{ l.history.find(h => h.action === 'Deliver')?.date ?? '—' }}
               <template v-if="l.history.find(h => h.action === 'Deliver')?.note"> – {{ l.history.find(h => h.action === 'Deliver')?.note }}</template></span>
+          </td>
+          <td>
+            <template v-if="canCancel(l)">
+              <button v-if="!cancelForm(l).open" type="button" class="tr-link danger" :disabled="busy" @click="cancelForm(l).open = true">{{ t('ابطال', 'Cancel') }}</button>
+              <div v-else class="tr-buttons">
+                <input v-model="cancelForm(l).date" dir="ltr" style="width: 7.5rem" :aria-label="t('تاریخ ابطال', 'Date cancelled')" />
+                <input v-model="cancelForm(l).reason" maxlength="500" style="width: 12rem" :placeholder="t('علت ابطال', 'Reason')" :aria-label="t(`علت ابطال ${l.number}`, `Reason for cancelling ${l.number}`)" />
+                <button type="button" class="tr-secondary danger" :disabled="busy" @click="cancel(l)">{{ t('ابطال شود', 'Cancel it') }}</button>
+                <button type="button" class="tr-link" @click="cancelForm(l).open = false">{{ t('انصراف', 'Back') }}</button>
+              </div>
+            </template>
+            <span v-else class="muted small">—</span>
           </td>
         </tr>
       </tbody>

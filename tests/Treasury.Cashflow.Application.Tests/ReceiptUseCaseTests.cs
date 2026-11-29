@@ -122,6 +122,21 @@ public sealed class FakePaymentRequests : IPaymentRequestLookup
         return Task.CompletedTask;
     }
 
+    public Task ReversePartAsync(Guid requestId, string paymentKey, decimal amount, string reversalKey, CancellationToken cancellationToken)
+    {
+        if (Payments.ContainsKey(reversalKey))
+        {
+            return Task.CompletedTask;
+        }
+
+        Payments[reversalKey] = (requestId, 0);
+        var (id, paid) = Payments[paymentKey];
+        Payments[paymentKey] = (id, paid - amount);
+        var r = Requests[id];
+        Requests[id] = r with { PaidAmount = r.PaidAmount - amount, State = "Approved" };
+        return Task.CompletedTask;
+    }
+
     public Task ReversePaymentAsync(Guid requestId, string paymentKey, CancellationToken cancellationToken)
     {
         var (id, amount) = Payments[paymentKey];

@@ -174,6 +174,14 @@ public sealed class PaymentPostgresTests : IDisposable
         Assert.True((await payments.DeliverChequeAsync(new(Key(), chequeId, "1405/09/08", "رضا"), CancellationToken.None)).IsSuccess);
         var (m, b) = await uow.ExecuteAsync(ct => balances.WithBackupAsync(main, ct), CancellationToken.None);
         Assert.Equal((1_000_000m, 5_000_000m), (m.Amount, b!.Amount));
+
+        // Owner's answer to QP12: the beneficiary hands it back and it is cancelled; the account no longer pays it (the backup draw stays done).
+        Assert.True((await payments.CancelIssuedAsync(new(Key(), chequeId, "1405/09/08", "ذینفع چک را برگرداند"), CancellationToken.None)).IsSuccess);
+        (m, b) = await uow.ExecuteAsync(ct => balances.WithBackupAsync(main, ct), CancellationToken.None);
+        Assert.Equal((5_000_000m, 5_000_000m), (m.Amount, b!.Amount));
+        var cancelled = await uow.ExecuteAsync(ct => new PostgresInstrumentRepository().GetAsync(chequeId, ct), CancellationToken.None);
+        Assert.Equal(InstrumentState.Cancelled, cancelled!.State);
+        Assert.NotNull(cancelled.History[^1].Details!.PurposeGroupId);
     }
 
     private sealed class Small(Dictionary<Guid, decimal> amounts) : IOpeningBalanceLookup
@@ -204,6 +212,8 @@ public sealed class PaymentPostgresTests : IDisposable
         public Task RecordPaymentAsync(Guid requestId, RequestPaymentInput payment, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task ReversePaymentAsync(Guid requestId, string paymentKey, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task ReversePartAsync(Guid requestId, string paymentKey, decimal amount, string reversalKey, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class Banks : IBankAccountLookup
