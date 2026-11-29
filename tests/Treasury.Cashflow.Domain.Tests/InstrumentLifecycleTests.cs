@@ -111,8 +111,9 @@ public sealed class ReceivedInstrumentTests
         returned.ReturnToIssuer(D("1405/08/02"), User);
         Assert.Equal(InstrumentState.ReturnedToIssuer, returned.State);
 
-        var endorsed = ReceivedCheque();
-        endorsed.Endorse(new Endorsement("300200", "شرکت پیمانکار ب", Guid.NewGuid(), "خرید مواد", "SY-1", Guid.NewGuid()), D("1405/08/02"), User);
+        // Owner, 19 Nov 2026: a cheque is transferred from the cash desk once it is «ثبت صیادی شد», on the request written for it.
+        var endorsed = RegisteredCheque();
+        endorsed.Endorse(new Endorsement("300200", "شرکت پیمانکار ب", Guid.NewGuid(), "خرید مواد", "SY-1", Guid.NewGuid(), endorsed.Id, SheetNumber: 1), D("1405/08/02"), User);
         Assert.Equal(InstrumentState.Endorsed, endorsed.State);
         Assert.Equal("شرکت پیمانکار ب", endorsed.Destination);
 
@@ -321,7 +322,10 @@ public sealed class LifecycleTableTests
             InstrumentState.SayadRegistered, InstrumentState.InLegal];
 
         // «ابطال شده» ends both lives: an issued cheque before delivery, a received one by management's order (owner's item 14 (f)).
-        foreach (var t in InstrumentLifecycle.All)
+        // The one step out of it is the replacement of a cancelled received cheque (owner's answer to Q62, 19 Nov 2026).
+        var afterCancel = Assert.Single(InstrumentLifecycle.All, t => t.From == InstrumentState.Cancelled);
+        Assert.Equal((InstrumentDirection.Received, InstrumentAction.Replace, InstrumentState.Replaced), (afterCancel.Direction, afterCancel.Action, afterCancel.To));
+        foreach (var t in InstrumentLifecycle.All.Where(t => t != afterCancel))
         {
             Assert.Equal(t.Direction == InstrumentDirection.Received, received.Contains(t.From));
             if (t.To != InstrumentState.Cancelled)

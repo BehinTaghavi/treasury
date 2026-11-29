@@ -1,5 +1,6 @@
 using Treasury.Accounts.Domain.BankAccounts;
 using Treasury.Accounts.Domain.CashDesks;
+using Treasury.Accounts.Domain.CompanyCards;
 using Treasury.Accounts.Domain.PettyCash;
 
 namespace Treasury.Accounts.Application.Abstractions;
@@ -41,6 +42,21 @@ public interface ICashDeskRepository
     Task<IReadOnlyList<CashDesk>> ListAsync(bool includeInactive, CancellationToken cancellationToken);
 }
 
+/// <summary>The company's bank cards without a bank account (owner's answer to Q69, 20 Nov 2026).</summary>
+public interface ICompanyCardRepository
+{
+    Task<CompanyCard?> GetAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Is this card number (16 digits) already another company card?</summary>
+    Task<bool> NumberTakenAsync(string cardNumber, Guid? exceptId, CancellationToken cancellationToken);
+
+    Task AddAsync(CompanyCard card, CancellationToken cancellationToken);
+
+    Task SaveAsync(CompanyCard card, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<CompanyCard>> ListAsync(bool includeInactive, CancellationToken cancellationToken);
+}
+
 public interface IPettyCashRepository
 {
     Task<PettyCashFund?> GetAsync(Guid id, CancellationToken cancellationToken);
@@ -78,11 +94,14 @@ public interface IReferenceLookup
     /// <summary>A purpose group of reference-svc; null when unknown.</summary>
     Task<PurposeGroupFact?> PurposeGroupAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>One of «دارندگان امضای مجاز» of Basic Information (owner's report no. 8); null when unknown.</summary>
+    Task<SignatoryFact?> SignatoryAsync(Guid id, CancellationToken cancellationToken);
+
     /// <summary>Name of a تفصیل (e.g. the holder of a cash desk); null when unknown.</summary>
     Task<string?> DetailNameAsync(string code, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Tells reference-svc that a bank account is about to name this entry (<paramref name="list"/>: banks, cities, currencies),
+    /// Tells reference-svc that a bank account is about to name this entry (<paramref name="list"/>: banks, cities, currencies, signatories),
     /// so it can no longer be deleted there. Called before the save; false when the entry no longer exists.
     /// </summary>
     Task<bool> MarkInUseAsync(string list, Guid id, CancellationToken cancellationToken);
