@@ -68,6 +68,9 @@ function body(): { body: Record<string, unknown> } | { error: string } {
   }
 }
 
+/** Declared before the watchers that read them. */
+const collective = ref<CollectiveRow[]>([])
+const adjustments = ref<AdjustmentRow[]>([])
 const preview = ref<Voucher | null>(null)
 const previewHint = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -83,8 +86,6 @@ async function refreshPreview() {
   previewHint.value = r.ok ? '' : translate(r.code, props.locale)
 }
 
-const collective = ref<CollectiveRow[]>([])
-const adjustments = ref<AdjustmentRow[]>([])
 const saving = ref(false)
 const savedCount = ref(0)
 const message = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)

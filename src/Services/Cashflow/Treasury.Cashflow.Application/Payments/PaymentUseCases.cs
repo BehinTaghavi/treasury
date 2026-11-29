@@ -44,6 +44,14 @@ public sealed record CollectiveInput(string DetailCode, Guid PurposeGroupId, str
 /// <summary>A deduction or addition on the voucher («کسورات و اضافات»): debit or credit, account, تفصیل, amount (Rial), description.</summary>
 public sealed record AdjustmentInput(bool IsDebit, string AccountCode, string? DetailCode, decimal Amount, string Description);
 
+/// <summary>«نقل و انتقال» or «کارت به کارت» (QP11).</summary>
+/// <param name="Amount">Empty: what remains of the request.</param>
+/// <param name="Destination">Empty: the Sheba, account or card of the request.</param>
+public sealed record PayTransferCommand(
+    string IdempotencyKey, Guid PaymentRequestId, string? Date, Guid BankAccountId, TransferMethod Method, string TrackingNumber, decimal? Amount = null,
+    decimal? RateToRial = null, string? Destination = null, string? SourceCardNumber = null, string? Note = null, IReadOnlyList<CollectiveInput>? Collective = null,
+    IReadOnlyList<AdjustmentInput>? Adjustments = null);
+
 /// <param name="Amount">Empty: what remains of the request.</param>
 public sealed record PayCashCommand(
     string IdempotencyKey, Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null,
@@ -88,7 +96,8 @@ public sealed record PaymentView(
         p.RequestDate.ToJalaliString(), p.RequestMethod, p.Beneficiary.DetailCode ?? string.Empty, p.Beneficiary.DisplayName, p.PurposeGroupId, p.PurposeGroupName,
         p.Purpose, p.Reference1, p.Reference2, p.DepartmentId, p.RequesterName, p.Currency, p.Total, p.TotalRial, p.CashDeskId, p.Amount?.RateToRial,
         p.InstrumentIds.Count, p.State.ToString(), p.Note, p.Signers, NotePaymentTermsView.From(p.NoteTerms), voucherConfirmed,
-        instruments?.Select(i => InstrumentView.From(i)).ToList(), p.Extras.CollectiveList, p.Extras.AdjustmentList, p.BankAccountId);
+        instruments?.Select(i => InstrumentView.From(i)).ToList(), p.Extras.CollectiveList, p.Extras.AdjustmentList, p.BankAccountId, p.Transfer?.Method.ToString(),
+        p.Transfer?.TrackingNumber, p.Transfer?.Destination, p.Transfer?.SourceCardNumber);
 }
 
 /// <summary>
@@ -152,6 +161,14 @@ public sealed class PaymentUseCases(
             return await SaveAsync(payment, [], ct).ConfigureAwait(false);
         }, cancellationToken);
 
+    public Task<Result<Guid>> PayTransferAsync(PayTransferCommand command, CancellationToken cancellationToken) =>
+        Run(command.IdempotencyKey, async ct =>
+        {
+            var payment = await BuildTransferAsync(command, preview: false, ct).ConfigureAwait(false);
+            await bankAccounts.MarkInUseAsync(command.BankAccountId, ct).ConfigureAwait(false);
+            return await SaveAsync(payment, [], ct).ConfigureAwait(false);
+        }, cancellationToken);
+
     public Task<Result<Guid>> PayNotesAsync(PayNotesCommand command, CancellationToken cancellationToken) =>
         Run(command.IdempotencyKey, async ct =>
         {
@@ -207,6 +224,9 @@ public sealed class PaymentUseCases(
 
     public Task<Result<VoucherView>> PreviewCashAsync(PayCashCommand command, CancellationToken cancellationToken) =>
         PreviewAsync(async ct => (await BuildCashAsync(command, preview: true, ct).ConfigureAwait(false)).Payment, cancellationToken);
+
+    public Task<Result<VoucherView>> PreviewTransferAsync(PayTransferCommand command, CancellationToken cancellationToken) =>
+        PreviewAsync(ct => BuildTransferAsync(command, preview: true, ct), cancellationToken);
 
     public Task<Result<VoucherView>> PreviewNotesAsync(PayNotesCommand command, CancellationToken cancellationToken) =>
         PreviewAsync(async ct =>
@@ -421,6 +441,26 @@ public sealed class PaymentUseCases(
         return (payment, desk);
     }
 
+    private async Task<Payment> BuildTransferAsync(PayTransferCommand command, bool preview, CancellationToken ct)
+    {
+        var (header, request) = await HeaderAsync(command.PaymentRequestId, command.Date, PaymentKind.Transfer, command.Note, ct).ConfigureAwait(false);
+        var account = await accounts.BankAccountAsync(command.BankAccountId, ct).ConfigureAwait(false)
+            ?? throw new DomainException("Payment.BankAccountNotFound", "Choose the bank account the money is paid from.");
+        var amount = new MoneyInput(command.Amount ?? request.Remaining, account.CurrencyCode.Trim().ToUpperInvariant(), command.RateToRial).ToMoney();
+        var destination = string.IsNullOrWhiteSpace(command.Destination)
+            ? (command.Method == TransferMethod.CardToCard ? request.CardNumber : request.TransferAccount) ?? string.Empty
+            : command.Destination;
+        var details = new TransferDetails(command.Method, command.TrackingNumber ?? string.Empty, destination, command.SourceCardNumber);
+
+        var number = preview ? 1 : await payments.NextNumberAsync(header.Date.JalaliYear, PaymentKind.Transfer, ct).ConfigureAwait(false);
+        var extras = await ExtrasAsync(command.Collective, command.Adjustments, ct).ConfigureAwait(false);
+        var payment = Payment.RecordTransfer(SheetIdOf(command.IdempotencyKey), number, header, account, amount, details, currentUser.UserId, _clock.GetUtcNow(), extras);
+
+        // Owner's answers to QP2 and QP3 (29 Nov 2026): a bank account never goes below zero; Iranian banks give no overdraft.
+        (await balances.OfAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind.BankAccount, account.Id, ct).ConfigureAwait(false)).EnsureCovers(amount.Amount);
+        return payment;
+    }
+
     private async Task<(Payment Payment, List<Instrument> Created, IReadOnlyCollection<BlankNoteBook> Books)> BuildNotesAsync(
         PayNotesCommand command, bool preview, CancellationToken ct)
     {
@@ -510,7 +550,7 @@ public sealed class PaymentUseCases(
         var request = new PaidRequestFact(
             fact.Id, fact.Number, string.IsNullOrWhiteSpace(fact.Date) ? throw new DomainException("Payment.RequestRequired", "The request has no date.") : FiscalDate.ParseJalali(fact.Date),
             fact.State, fact.Method ?? string.Empty, fact.BeneficiaryDetailCode, fact.BeneficiaryName, fact.PurposeGroupId, fact.Purpose, fact.Amount, fact.Currency,
-            fact.PaidAmount, fact.Reference1, fact.Reference2, fact.DepartmentId, fact.RequesterName, fact.HasMainBeneficiaries);
+            fact.PaidAmount, fact.Reference1, fact.Reference2, fact.DepartmentId, fact.RequesterName, fact.HasMainBeneficiaries, fact.TransferAccount, fact.CardNumber);
         var today = IranClock.Today(_clock);
         var date = string.IsNullOrWhiteSpace(dateText) ? today : FiscalDate.ParseJalali(dateText);
         if (!await fiscalPeriods.IsOpenAsync(date, ct).ConfigureAwait(false))
@@ -553,7 +593,7 @@ public sealed class PaymentUseCases(
         }
 
         var banks = new Dictionary<Guid, LedgerSide>();
-        foreach (var bankId in lines.Select(l => l.BankAccountId).OfType<Guid>().Distinct())
+        foreach (var bankId in lines.Select(l => l.BankAccountId).Append(payment.BankAccountId).OfType<Guid>().Distinct())
         {
             if (await bankAccounts.GetAsync(bankId, ct).ConfigureAwait(false) is { } b)
             {

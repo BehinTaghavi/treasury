@@ -2,8 +2,7 @@
 /**
  * «درخواست‌های وجه آماده پرداخت» (new-version manual «فهرست درخواست وجه های تایید شده جهت پرداخت»): the requests approved for payment,
  * sorted by payment method and then priority (or by priority alone), filtered by the kind of payment. Clicking a row shows the request in
- * full; «پرداخت» opens the form of its method (cheque, cash or note) with the request already filled in. Methods without a form yet
- * (transfer, card to card) are listed but cannot be paid here.
+ * full; «پرداخت» opens the form of its method (cheque, cash, note, or transfer and card to card) with the request already filled in.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { createApi, formatAmount, searchKey, todayJalali, translate, type Locale } from '@treasury/ui-kit'
@@ -28,7 +27,7 @@ const yearChoices = computed<Choice[]>(() => Array.from({ length: 6 }, (_, i) =>
 const kind = ref('')
 const kindChoices = computed<Choice[]>(() => [
   { value: 'Cheques', label: t('چک (روز، مدت‌دار، انتظامی)', 'Cheques') }, { value: 'Cash', label: t('نقدی (صندوق)', 'Cash') },
-  { value: 'Notes', label: t('سفته (عادی، انتظامی)', 'Notes') }, { value: 'other', label: t('سایر (نقل و انتقال، کارت به کارت)', 'Other (transfer, card)') },
+  { value: 'Notes', label: t('سفته (عادی، انتظامی)', 'Notes') }, { value: 'Transfer', label: t('نقل و انتقال، کارت به کارت', 'Transfer, card to card') },
 ])
 const order = ref('method')
 const orderChoices = computed<Choice[]>(() => [
@@ -46,7 +45,7 @@ const payFrom = (r: PaidRequest) => {
 }
 const shown = computed(() => {
   const key = searchKey(search.value)
-  let list = A.approved.value.filter(r => !kind.value || (kind.value === 'other' ? kindOf(r.method) === null : kindOf(r.method) === kind.value))
+  let list = A.approved.value.filter(r => !kind.value || kindOf(r.method) === kind.value)
   if (key) list = list.filter(r => searchKey(`${r.number} ${r.requesterName} ${r.beneficiaryName} ${r.beneficiaryDetailCode} ${r.purpose} ${r.purposeGroupName}`).includes(key))
   if (order.value === 'priority') list = [...list].sort((a, b) => a.priority - b.priority || a.number - b.number)
   return list

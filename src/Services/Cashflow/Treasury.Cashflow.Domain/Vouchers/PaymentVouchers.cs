@@ -35,6 +35,19 @@ public static class PaymentVouchers
             return WithExtras(payment, instruments, cashDesk, banks, purposeGroupAccount, template, title);
         }
 
+        if (payment.Kind == PaymentKind.Transfer)
+        {
+            // Dr the purpose group with the beneficiary / Cr the bank account paid from (QP11).
+            var amount = payment.TotalRial;
+            decimal? fx = payment.Amount is { IsRial: false } m ? m.Amount : null;
+            var cur = fx is null ? null : payment.Currency;
+            var text = $"{TransferName(payment)} – {title}";
+            var bank = payment.BankAccountId is { } paidFrom && banks is not null && banks.TryGetValue(paidFrom, out var b) ? b : null;
+            lines.Add(new VoucherLine(true, purposeGroupAccount, beneficiary, amount, text, null, fx, cur));
+            lines.Add(new VoucherLine(false, bank?.AccountCode, bank?.DetailCode, amount, text, null, fx, cur));
+            return new Voucher(Operation(payment), payment.Date, lines);
+        }
+
         if (payment.Kind == PaymentKind.Cash)
         {
             var amount = payment.TotalRial;
@@ -179,8 +192,21 @@ public static class PaymentVouchers
     {
         PaymentKind.Cash => "پرداخت نقدی",
         PaymentKind.Notes => "پرداخت سفته",
+        PaymentKind.Transfer => "پرداخت انتقال وجه",
         _ => "پرداخت چک",
     };
+
+    /// <summary>«پایا – پیگیری 123456», as the bank statement shows it, so the voucher line is found against it.</summary>
+    public static string TransferName(Payment p) => p.Transfer is { } t
+        ? (t.Method switch
+        {
+            TransferMethod.Paya => "پایا",
+            TransferMethod.Satna => "ساتنا",
+            TransferMethod.Pol => "پل",
+            TransferMethod.Internal => "انتقال داخلی",
+            _ => "کارت به کارت",
+        }) + $" – پیگیری {t.TrackingNumber}"
+        : "انتقال وجه";
 
     private static string Operation(Payment p) => $"{OperationName(p.Kind)} – برگ پرداخت {p.Number}";
 

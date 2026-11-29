@@ -8,7 +8,7 @@
 import { computed } from 'vue'
 import { amountInWords, formatAmount, toPersianDigits, type Locale } from '@treasury/ui-kit'
 import { attachmentNames, checkNames, formNames, maturityNames } from '../notes'
-import { chequeKindNames, guaranteeReturnText, noteHandOverText, sheetNames, type PaymentSheet } from './payments'
+import { chequeKindNames, guaranteeReturnText, noteHandOverText, sheetNames, transferMethodNames, type PaymentSheet } from './payments'
 
 const props = withDefaults(defineProps<{
   sheet: PaymentSheet; locale?: Locale; companyName?: string; companyNationalId?: string; logoUrl?: string | null; departmentName?: string; deskName?: string
@@ -24,7 +24,7 @@ const terms = computed(() => props.sheet.noteTerms)
 const time = computed(() => new Date(props.sheet.recordedAt).toLocaleTimeString(fa.value ? 'fa-IR' : 'en-GB', { hour: '2-digit', minute: '2-digit' }))
 const chequeKind = (k: string, due: string | null, issued: string) =>
   k === 'GuaranteeCheque' ? pick(chequeKindNames, 'Guarantee') : due && due !== issued ? pick(chequeKindNames, 'PostDated') : pick(chequeKindNames, 'Current')
-const signers = computed(() => (props.sheet.signers.length ? props.sheet.signers : props.sheet.kind === 'Cash' ? [] : [{ id: '', name: '', position: null }]))
+const signers = computed(() => (props.sheet.signers.length ? props.sheet.signers : props.sheet.kind === 'Cash' || props.sheet.kind === 'Transfer' ? [] : [{ id: '', name: '', position: null }]))
 const currency = computed(() => (props.sheet.currency === 'IRR' ? t('ریال', 'Rial') : props.sheet.currency))
 const checked = (key: string) => lines.value.length > 0 && lines.value.every(n => (n.details?.checks as Record<string, boolean> | null | undefined)?.[key])
 </script>
@@ -62,6 +62,21 @@ const checked = (key: string) => lines.value.length > 0 && lines.value.every(n =
         <tbody>
           <tr><th>{{ t('پرداخت نقدی از محل (صندوق)', 'Paid from (cash desk)') }}</th><td>{{ deskName }}</td>
             <th>{{ t('مبلغ', 'Amount') }}</th><td class="amount">{{ money(sheet.total) }} {{ currency }}</td></tr>
+          <tr><td colspan="4">{{ t('مبلغ به حروف:', 'In words:') }} <strong>{{ amountInWords(sheet.total) }} {{ currency }}</strong></td></tr>
+        </tbody>
+      </table>
+    </template>
+
+    <template v-else-if="sheet.kind === 'Transfer'">
+      <h4>{{ sheet.transferMethod === 'CardToCard' ? t('کارت به کارت', 'Card to card') : t('نقل و انتقال وجه', 'Bank transfer') }}</h4>
+      <table>
+        <tbody>
+          <tr><th>{{ t('پرداخت از حساب بانکی', 'Paid from (bank account)') }}</th><td>{{ accountTitle(sheet.bankAccountId ?? null) }}</td>
+            <th>{{ t('روش انتقال', 'Method') }}</th><td>{{ pick(transferMethodNames, sheet.transferMethod ?? '') }}</td></tr>
+          <tr><th>{{ sheet.transferMethod === 'CardToCard' ? t('به کارت', 'To card') : t('به شبا / حساب', 'To Sheba / account') }}</th><td dir="ltr">{{ sheet.destinationAccount }}</td>
+            <th>{{ t('کد پیگیری بانک', 'Tracking no.') }}</th><td dir="ltr">{{ sheet.trackingNumber }}</td></tr>
+          <tr v-if="sheet.sourceCardNumber"><th>{{ t('از کارت شرکت', "From the company's card") }}</th><td dir="ltr" colspan="3">{{ sheet.sourceCardNumber }}</td></tr>
+          <tr><th>{{ t('مبلغ', 'Amount') }}</th><td class="amount" colspan="3">{{ money(sheet.total) }} {{ currency }}</td></tr>
           <tr><td colspan="4">{{ t('مبلغ به حروف:', 'In words:') }} <strong>{{ amountInWords(sheet.total) }} {{ currency }}</strong></td></tr>
         </tbody>
       </table>

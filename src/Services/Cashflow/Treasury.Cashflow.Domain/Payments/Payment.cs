@@ -15,7 +15,38 @@ public enum PaymentKind
     Cheques,
     Cash,
     Notes,
+
+    /// <summary>
+    /// «نقل و انتقال» and «کارت به کارت» from one of the company's bank accounts (owner's answer to QP11, 29 Nov 2026); one sheet kind,
+    /// numbered together, the method says which.
+    /// </summary>
+    Transfer,
 }
+
+/// <summary>How money leaves the company's bank account on a transfer sheet (the payment twins of the receipt's deposit methods).</summary>
+public enum TransferMethod
+{
+    /// <summary>«پایا»: to a Sheba of another bank.</summary>
+    Paya,
+
+    /// <summary>«ساتنا»: to a Sheba of another bank, large amounts.</summary>
+    Satna,
+
+    /// <summary>«پل»: instant transfer to a Sheba.</summary>
+    Pol,
+
+    /// <summary>«انتقال داخلی»: to an account of the same bank.</summary>
+    Internal,
+
+    /// <summary>«کارت به کارت»: from the company's bank card to the beneficiary's card.</summary>
+    CardToCard,
+}
+
+/// <summary>
+/// What a transfer sheet records besides the amount: the method, the bank's tracking number («کد رهگیری / شماره پیگیری») and where the
+/// money went (a Sheba, an account number or a card number, from the request unless corrected); for card to card, the company's card.
+/// </summary>
+public sealed record TransferDetails(TransferMethod Method, string TrackingNumber, string Destination, string? SourceCardNumber = null);
 
 public enum PaymentState
 {
@@ -29,7 +60,7 @@ public enum PaymentState
 public sealed record PaidRequestFact(
     Guid Id, int Number, FiscalDate Date, string State, string Method, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId,
     string Purpose, decimal Amount, string Currency, decimal PaidAmount, string? Reference1 = null, string? Reference2 = null, Guid? DepartmentId = null,
-    string? RequesterName = null, bool HasMainBeneficiaries = false)
+    string? RequesterName = null, bool HasMainBeneficiaries = false, string? TransferAccount = null, string? CardNumber = null)
 {
     public decimal Remaining => Amount - PaidAmount;
 }
@@ -64,13 +95,14 @@ public static class PaymentMethods
 {
     /// <summary>
     /// The sheet that pays a request of this method (manual: «نوع پرداختها: نقد – فرم پرداخت های نقدی، چک روز/مدت دار/انتظامی – فرم صدور
-    /// چک، سفته/سفته انتظامی – فرم صدور سفته»); null for the kinds not built yet (transfer, card to card).
+    /// چک، سفته/سفته انتظامی – فرم صدور سفته»); transfer and card to card have one transfer sheet (QP11).
     /// </summary>
     public static PaymentKind? KindFor(string? method) => method switch
     {
         "CurrentCheque" or "PostDatedCheque" or "GuaranteeCheque" => PaymentKind.Cheques,
         "Cash" => PaymentKind.Cash,
         "PromissoryNote" or "GuaranteeNote" => PaymentKind.Notes,
+        "Transfer" or "CardToCard" => PaymentKind.Transfer,
         _ => null,
     };
 
@@ -223,6 +255,9 @@ public sealed class Payment : AggregateRoot<Guid>
     /// <summary>Bank transfer and card to card: the bank account paid from.</summary>
     public Guid? BankAccountId { get; private init; }
 
+    /// <summary>A transfer sheet only: method, tracking number, destination.</summary>
+    public TransferDetails? Transfer { get; private init; }
+
     /// <summary>Cash: the amount, in the request's currency.</summary>
     public Money? Amount { get; private init; }
 
@@ -269,6 +304,51 @@ public sealed class Payment : AggregateRoot<Guid>
         payment.Settle(header.Request, [amount], extras);
         return payment;
     }
+
+    /// <summary>
+    /// «نقل و انتقال» or «کارت به کارت» from one of the company's bank accounts (owner's answer to QP11, 29 Nov 2026). A request for card to
+    /// card is paid card to card from an account that has a bank card; a transfer request by Paya, Satna, Pol or an internal transfer. The
+    /// bank's tracking number is kept; Paya, Satna and Pol go to a Sheba (IR and 24 digits), card to card to a 16-digit card.
+    /// </summary>
+    public static Payment RecordTransfer(Guid id, int number, PaymentHeader header, ReceiptAccountFact bankAccount, Money amount, TransferDetails details,
+        string userId, DateTimeOffset at, PaymentExtras? extras = null)
+    {
+        ArgumentNullException.ThrowIfNull(bankAccount);
+        ArgumentNullException.ThrowIfNull(amount);
+        ArgumentNullException.ThrowIfNull(details);
+        Validate(header, PaymentKind.Transfer, number, userId);
+        Require(bankAccount.Kind == ReceiptAccountKind.BankAccount, "Payment.BankAccountNotFound", "A transfer is paid from one of the company's bank accounts.");
+        Require(bankAccount.IsActive, "Payment.BankAccountInactive", $"Bank account {bankAccount.Name} is switched off.");
+        Require(string.Equals(bankAccount.CurrencyCode.Trim(), amount.Currency, StringComparison.OrdinalIgnoreCase), "Payment.CurrencyMismatch",
+            "The bank account, the amount and the request must be in one currency.");
+        var card = header.Request.Method == "CardToCard";
+        Require(card == (details.Method == TransferMethod.CardToCard), "Payment.TransferMethodMismatch",
+            card ? "A card-to-card request is paid card to card." : "A transfer request is paid by Paya, Satna, Pol or an internal transfer.");
+        Require(!card || bankAccount.HasCards, "Payment.AccountHasNoCard", "Card to card is paid from a bank account that has a bank card.");
+        var tracking = details.TrackingNumber?.Trim() ?? string.Empty;
+        Require(tracking.Length is > 0 and <= 40, "Payment.TrackingNumberRequired", "Enter the bank's tracking number of the transfer.");
+        var destination = Compact(details.Destination);
+        Require(destination.Length > 0, "Payment.DestinationRequired", "Enter where the money is sent (Sheba, account or card number).");
+        Require(details.Method switch
+        {
+            TransferMethod.CardToCard => IsDigits(destination, 16),
+            TransferMethod.Internal => destination.Length <= 34,
+            _ => destination.Length == 26 && destination.StartsWith("IR", StringComparison.Ordinal) && IsDigits(destination[2..], 24),
+        }, "Payment.DestinationInvalid", details.Method == TransferMethod.CardToCard ? "A card number has 16 digits." : "A Sheba is IR and 24 digits.");
+        var source = string.IsNullOrWhiteSpace(details.SourceCardNumber) ? null : Compact(details.SourceCardNumber);
+        Require(source is null || (card && IsDigits(source, 16)), "Payment.SourceCardInvalid", "The company's card number has 16 digits (card to card only).");
+        var payment = new Payment(id, PaymentKind.Transfer, number, header, userId, at)
+        {
+            BankAccountId = bankAccount.Id, Amount = amount, Transfer = new TransferDetails(details.Method, tracking, destination, source),
+        };
+        payment.Settle(header.Request, [amount], extras);
+        return payment;
+    }
+
+    private static string Compact(string? text) =>
+        new string((text ?? string.Empty).Where(c => !char.IsWhiteSpace(c) && c != '-').Select(c => char.IsDigit(c) ? (char)('0' + (int)char.GetNumericValue(c)) : char.ToUpperInvariant(c)).ToArray());
+
+    private static bool IsDigits(string s, int length) => s.Length == length && s.All(char.IsAsciiDigit);
 
     /// <summary>
     /// Cheques on one sheet (manual «پرداخت چک (صدور چک)»: one or more cheques, from one or more bank accounts, to the request's beneficiary;
@@ -331,13 +411,14 @@ public sealed class Payment : AggregateRoot<Guid>
     public static Payment Restore(
         Guid id, PaymentKind kind, int number, PaymentHeader header, string recordedBy, DateTimeOffset recordedAt, Guid? cashDeskId, Money? amount,
         IEnumerable<Guid> instrumentIds, NotePaymentTerms? noteTerms, IReadOnlyList<ReceiptSigner>? signers, decimal total, decimal totalRial, PaymentState state,
-        long version, Guid? bankAccountId = null, PaymentExtras? extras = null)
+        long version, Guid? bankAccountId = null, PaymentExtras? extras = null, TransferDetails? transfer = null)
     {
         ArgumentNullException.ThrowIfNull(header);
         var p = new Payment(id, kind, number, header, recordedBy, recordedAt)
         {
             CashDeskId = cashDeskId,
             BankAccountId = bankAccountId,
+            Transfer = transfer,
             Extras = extras ?? PaymentExtras.None,
             Amount = amount,
             NoteTerms = noteTerms,

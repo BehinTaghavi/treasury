@@ -75,6 +75,15 @@ public sealed record ChequePaymentRequest(Guid PaymentRequestId, string? Date, I
     IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null);
 
 /// <summary>The cash payment form («پرداخت نقدی از صندوق»).</summary>
+public sealed record TransferPaymentRequest(
+    Guid PaymentRequestId, string? Date, Guid BankAccountId, Treasury.Cashflow.Domain.Payments.TransferMethod Method, string TrackingNumber, decimal? Amount = null,
+    decimal? RateToRial = null, string? Destination = null, string? SourceCardNumber = null, string? Note = null,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null)
+{
+    public Treasury.Cashflow.Application.Payments.PayTransferCommand Command(string key) =>
+        new(key, PaymentRequestId, Date, BankAccountId, Method, TrackingNumber, Amount, RateToRial, Destination, SourceCardNumber, Note, Collective, Adjustments);
+}
+
 public sealed record CashPaymentRequest(Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null,
     IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null);
 
@@ -243,6 +252,13 @@ public static class Endpoints
 
         api.MapPost("/payments/cash/voucher-preview", async (CashPaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
             Preview(await u.PreviewCashAsync(new("preview", r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false)));
+
+        // «نقل و انتقال» and «کارت به کارت» (owner's answer to QP11).
+        api.MapPost("/payments/transfer", async (TransferPaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.PayTransferAsync(r.Command(Key(http)), ct).ConfigureAwait(false), id => $"/api/cashflow/payments/{id}"));
+
+        api.MapPost("/payments/transfer/voucher-preview", async (TransferPaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewTransferAsync(r.Command("preview"), ct).ConfigureAwait(false)));
 
         api.MapPost("/payments/notes", async (NotePaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
             ToHttp(await u.PayNotesAsync(new(Key(http), r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false),

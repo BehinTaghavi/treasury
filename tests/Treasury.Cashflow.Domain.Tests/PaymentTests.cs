@@ -51,6 +51,43 @@ public sealed class PaymentTests
         [FixedAccount.GuaranteeNotesByCompany] = "9302",
     });
 
+    private static readonly ReceiptAccountFact Mellat = new(ReceiptAccountKind.BankAccount, Bank, "0202-3572", "IRR", true, "1102", "600001", HasCards: true);
+    private const string Sheba = "IR120170000000123456789012";
+
+    [Fact]
+    public void A_transfer_is_paid_from_a_bank_account_with_its_tracking_number_and_booked_Dr_purpose_group_Cr_bank_QP11()
+    {
+        var p = Payment.RecordTransfer(Guid.NewGuid(), 1, Header(Request("Transfer")), Mellat, Money.Rials(100_000_000),
+            new TransferDetails(TransferMethod.Satna, " 140509051234 ", "IR12 0170 0000 0012 3456 7890 12"), User, TickedAt);
+        Assert.Equal((PaymentKind.Transfer, Bank, TransferMethod.Satna, "140509051234", Sheba), (p.Kind, p.BankAccountId!.Value, p.Transfer!.Method, p.Transfer.TrackingNumber, p.Transfer.Destination));
+        var v = PaymentVouchers.ForPayment(p, [], null, new Dictionary<Guid, LedgerSide> { [Bank] = new("1102", "600001") }, "2101", Template());
+        Assert.Equal([(true, "2101", "300001", 100_000_000m), (false, "1102", "600001", 100_000_000m)],
+            v.Lines.Select(l => (l.IsDebit, l.AccountCode!, l.DetailCode!, l.AmountRial)));
+        Assert.True(v.Lines[0].Description.StartsWith("ساتنا – پیگیری 140509051234", StringComparison.Ordinal), v.Lines[0].Description);
+
+        var card = Payment.RecordTransfer(Guid.NewGuid(), 2, Header(Request("CardToCard")), Mellat, Money.Rials(5_000_000),
+            new TransferDetails(TransferMethod.CardToCard, "887766", "6037-9912-3456-7890", "6104337712345678"), User, TickedAt);
+        Assert.Equal(("6037991234567890", "6104337712345678"), (card.Transfer!.Destination, card.Transfer.SourceCardNumber));
+    }
+
+    [Fact]
+    public void A_transfer_follows_its_request_method_needs_a_tracking_number_and_a_valid_destination()
+    {
+        string Pay(string method, TransferDetails d, ReceiptAccountFact? account = null) =>
+            Code(() => Payment.RecordTransfer(Guid.NewGuid(), 1, Header(Request(method)), account ?? Mellat, Money.Rials(1_000), d, User, TickedAt));
+        Assert.Equal("Payment.TransferMethodMismatch", Pay("Transfer", new(TransferMethod.CardToCard, "1", "6037991234567890")));
+        Assert.Equal("Payment.TransferMethodMismatch", Pay("CardToCard", new(TransferMethod.Paya, "1", Sheba)));
+        Assert.Equal("Payment.TrackingNumberRequired", Pay("Transfer", new(TransferMethod.Paya, " ", Sheba)));
+        Assert.Equal("Payment.DestinationRequired", Pay("Transfer", new(TransferMethod.Paya, "1", "")));
+        Assert.Equal("Payment.DestinationInvalid", Pay("Transfer", new(TransferMethod.Paya, "1", "IR12017")));
+        Assert.Equal("Payment.DestinationInvalid", Pay("CardToCard", new(TransferMethod.CardToCard, "1", "6037")));
+        Assert.Equal("Payment.SourceCardInvalid", Pay("Transfer", new(TransferMethod.Paya, "1", Sheba, "6104337712345678")));
+        Assert.Equal("Payment.AccountHasNoCard", Pay("CardToCard", new(TransferMethod.CardToCard, "1", "6037991234567890"), Mellat with { HasCards = false }));
+        Assert.Equal("Payment.BankAccountInactive", Pay("Transfer", new(TransferMethod.Internal, "1", "0202-9999"), Mellat with { IsActive = false }));
+        Assert.Equal("Payment.BankAccountNotFound", Pay("Transfer", new(TransferMethod.Internal, "1", "0202-9999"), Desk));
+        Assert.Equal("Payment.MethodMismatch", Pay("Cash", new(TransferMethod.Paya, "1", Sheba)));
+    }
+
     [Fact]
     public void Cash_is_paid_from_a_cash_desk_and_booked_Dr_purpose_group_Cr_cash_desk_manual_and_owner_table()
     {

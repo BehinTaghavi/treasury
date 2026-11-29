@@ -44,6 +44,23 @@ public sealed class PaymentPostgresTests : IDisposable
     }
 
     [Fact]
+    public async Task A_transfer_sheet_is_numbered_stored_and_counted_in_the_bank_balance()
+    {
+        // db/postgres/046_cashflow_transfer_payments.sql; owner's answer to QP11.
+        var account = Guid.NewGuid();
+        var r = await _payments.PayTransferAsync(new(Key(), Request("Transfer", 7_000), "1405/09/06", account, Treasury.Cashflow.Domain.Payments.TransferMethod.Satna, "S-1",
+            Destination: "IR120170000000123456789012"), CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        var v = (await _payments.GetAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal(("Transfer", "Satna", "S-1", account), (v.Kind, v.TransferMethod!, v.TrackingNumber!, v.BankAccountId!.Value));
+        Assert.Contains(await _payments.ListAsync(1405, Treasury.Cashflow.Domain.Payments.PaymentKind.Transfer, CancellationToken.None), p => p.Id == r.Value);
+        var movements = new PostgresBalanceMovements();
+        var moved = await new PostgresUnitOfWork(_dataSource).ExecuteAsync(ct => movements.SinceAsync(
+            Treasury.Cashflow.Domain.Balances.BalanceAccountKind.BankAccount, account, Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali("1405/09/01"), Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali("1405/09/08"), ct), CancellationToken.None);
+        Assert.Equal(-7_000m, moved);
+    }
+
+    [Fact]
     public async Task Blank_notes_are_registered_taken_once_by_a_note_sheet_voided_and_deleted_while_unused()
     {
         // db/postgres/045_cashflow_blank_notes.sql; owner's answer to QP10 (29 Nov 2026).
@@ -205,7 +222,8 @@ public sealed class PaymentPostgresTests : IDisposable
         public Task<ReceiptAccountFact?> CashDeskAsync(Guid id, CancellationToken cancellationToken) =>
             Task.FromResult<ReceiptAccountFact?>(new(ReceiptAccountKind.CashDesk, id, "صندوق", "IRR", true, "1101", "500001"));
 
-        public Task<ReceiptAccountFact?> BankAccountAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<ReceiptAccountFact?>(null);
+        public Task<ReceiptAccountFact?> BankAccountAsync(Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult<ReceiptAccountFact?>(new(ReceiptAccountKind.BankAccount, id, "0202-3572", "IRR", true, "1102", "600001", HasCards: true));
     }
 
     private sealed class Reference : IReceiptReferenceLookup

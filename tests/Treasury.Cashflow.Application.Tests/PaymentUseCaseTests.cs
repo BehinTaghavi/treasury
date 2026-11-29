@@ -188,6 +188,33 @@ public sealed class PaymentUseCaseTests : IDisposable
     }
 
     [Fact]
+    public async Task A_transfer_pays_the_request_to_its_Sheba_from_a_bank_account_that_covers_it_QP11()
+    {
+        var request = Request("Transfer");
+        _requests.Requests[request] = _requests.Requests[request] with { TransferAccount = "IR120170000000123456789012" };
+        var cmd = new PayTransferCommand(Key(), request, "1405/09/05", FakeReceiptAccounts.RialBank, TransferMethod.Paya, "PAYA-778899");
+        var preview = await _payments.PreviewTransferAsync(cmd, CancellationToken.None);
+        Assert.True(preview.IsSuccess, preview.ErrorCode);
+        Assert.Equal(2, preview.Value!.Lines.Count);
+        var r = await _payments.PayTransferAsync(cmd, CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        var v = (await _payments.GetAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal(("Transfer", 100_000_000m, "Paya", "PAYA-778899", "IR120170000000123456789012"), (v.Kind, v.Total, v.TransferMethod, v.TrackingNumber, v.DestinationAccount));
+        Assert.Equal(FakeReceiptAccounts.RialBank, v.BankAccountId);
+        Assert.Equal("Paid", _requests.Requests[request].State);
+        Assert.Contains(FakeReceiptAccounts.RialBank, _banks.InUse);
+
+        // QP2/QP3: 150 million opening, 100 million paid: 60 million more would make the account negative.
+        var card = Request("CardToCard", 60_000_000);
+        _requests.Requests[card] = _requests.Requests[card] with { CardNumber = "6037991234567890" };
+        Assert.Equal("Payment.InsufficientBalance", (await _payments.PayTransferAsync(
+            new(Key(), card, "1405/09/06", FakeReceiptAccounts.RialBank, TransferMethod.CardToCard, "1"), CancellationToken.None)).ErrorCode);
+        var ok = await _payments.PayTransferAsync(new(Key(), card, "1405/09/06", FakeReceiptAccounts.RialBank, TransferMethod.CardToCard, "1", 50_000_000), CancellationToken.None);
+        Assert.True(ok.IsSuccess, ok.ErrorCode);
+        Assert.Equal("6037991234567890", (await _payments.GetAsync(ok.Value, CancellationToken.None))!.DestinationAccount);
+    }
+
+    [Fact]
     public async Task Notes_are_taken_from_the_blank_note_register_once_and_never_above_its_ceiling()
     {
         // Owner's answer to QP10 (29 Nov 2026): «دفتر سفته‌های سفید».
@@ -288,7 +315,7 @@ public sealed class PaymentUseCaseTests : IDisposable
     {
         public Dictionary<Guid, decimal> Amounts { get; } = new()
         {
-            [FakeReceiptAccounts.Desk] = 1_000_000_000, [Banks.Melli] = 1_000_000_000, [Banks.Mellat] = 50_000_000, [Banks.MellatBackup] = 300_000_000,
+            [FakeReceiptAccounts.Desk] = 1_000_000_000, [FakeReceiptAccounts.RialBank] = 150_000_000, [Banks.Melli] = 1_000_000_000, [Banks.Mellat] = 50_000_000, [Banks.MellatBackup] = 300_000_000,
         };
 
         public Task<OpeningBalanceFact?> FindAsync(BalanceAccountKind kind, Guid accountId, int fiscalYear, CancellationToken cancellationToken) =>

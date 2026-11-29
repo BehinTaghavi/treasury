@@ -13,6 +13,8 @@ export interface PaidRequest {
   reference1: string | null; reference2: string | null; amount: number; currency: string; method: string; priority: number; payFromKind: string | null
   payFromId: string | null; dueDate: string | null; departmentId: string | null; hasMainBeneficiaries: boolean; attachments: number; note: string | null
   state: string; paidAmount: number; files: { id: string; fileName: string }[] | null
+  /** Transfer: the Sheba or account to send to; card to card: the beneficiary's card. */
+  transferAccount?: string | null; cardNumber?: string | null
 }
 
 export interface IssuedLine {
@@ -26,7 +28,7 @@ export interface IssuedLine {
 export interface PaymentSigner { id: string; name: string; position: string | null }
 
 export interface PaymentSheet {
-  id: string; kind: 'Cheques' | 'Cash' | 'Notes'; fiscalYear: number; number: number; date: string; recordedAt: string; recordedBy: string
+  id: string; kind: 'Cheques' | 'Cash' | 'Notes' | 'Transfer'; fiscalYear: number; number: number; date: string; recordedAt: string; recordedBy: string
   paymentRequestId: string; requestNumber: number; requestDate: string; requestMethod: string; beneficiaryDetailCode: string; beneficiaryName: string
   purposeGroupId: string; purposeGroupName: string; purpose: string; reference1: string | null; reference2: string | null; departmentId: string | null
   requesterName: string | null; currency: string; total: number; totalRial: number; cashDeskId: string | null; rateToRial: number | null
@@ -54,6 +56,7 @@ export function kindOf(method: string): SheetKind | null {
   if (method === 'CurrentCheque' || method === 'PostDatedCheque' || method === 'GuaranteeCheque') return 'Cheques'
   if (method === 'Cash') return 'Cash'
   if (method === 'PromissoryNote' || method === 'GuaranteeNote') return 'Notes'
+  if (method === 'Transfer' || method === 'CardToCard') return 'Transfer'
   return null
 }
 
@@ -61,6 +64,12 @@ export const isGuarantee = (method: string) => method === 'GuaranteeCheque' || m
 
 export const sheetNames: Record<SheetKind, [string, string]> = {
   Cheques: ['برگ پرداخت چک', 'Cheque payment sheet'], Cash: ['برگ پرداخت نقدی', 'Cash payment sheet'], Notes: ['برگ پرداخت (تحویل) سفته', 'Note payment sheet'],
+  Transfer: ['برگ پرداخت انتقال وجه', 'Transfer payment sheet'],
+}
+
+/** How the money leaves the bank account on a transfer sheet (owner's answer to QP11). */
+export const transferMethodNames: Record<string, [string, string]> = {
+  Paya: ['پایا', 'Paya'], Satna: ['ساتنا', 'Satna'], Pol: ['پل', 'Pol'], Internal: ['انتقال داخلی (همان بانک)', 'Internal (same bank)'], CardToCard: ['کارت به کارت', 'Card to card'],
 }
 
 /** Kinds of a cheque on the cheque payment form (manual «نوع چک»). */

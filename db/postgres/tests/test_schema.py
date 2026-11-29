@@ -967,7 +967,7 @@ def test_a_payment_sheet_is_numbered_once_per_kind_written_once_and_has_its_vouc
         c.execute(voucher, (uuid.uuid4(), sheet, 0))
         for statement, args, error in (
             (add, (uuid.uuid4(), "Cash", 1, uuid.uuid4()), psycopg.errors.UniqueViolation),       # a number once per kind and year
-            (add, (uuid.uuid4(), "Transfer", 2, uuid.uuid4()), psycopg.errors.CheckViolation),    # not built yet
+            (add, (uuid.uuid4(), "Wire", 2, uuid.uuid4()), psycopg.errors.CheckViolation),        # an unknown kind (046 added Transfer)
             (voucher, (uuid.uuid4(), uuid.uuid4(), 1), psycopg.errors.CheckViolation),            # a sheet's voucher is step 0
             (voucher, (uuid.uuid4(), sheet, 0), psycopg.errors.UniqueViolation),                  # and confirmed once
             ("UPDATE cashflow.payment SET total = 1", (), psycopg.errors.InsufficientPrivilege),   # written once
@@ -1034,6 +1034,22 @@ def test_a_blank_note_is_used_once_a_batch_keeps_its_range_and_used_notes_stay(d
             ("UPDATE cashflow.blank_note_sheet SET reason = 'x'", (), psycopg.errors.InsufficientPrivilege),
         ):
             with pytest.raises(error):
+                with c.transaction():
+                    c.execute(statement, args)
+        c.rollback()
+
+
+def test_a_transfer_sheet_is_a_payment_kind_numbered_on_its_own(db):
+    # 046_cashflow_transfer_payments.sql: «نقل و انتقال» and «کارت به کارت» (owner's answer to QP11).
+    add = """INSERT INTO cashflow.payment (fiscal_year, id, kind, number, payment_date, payment_request_id, beneficiary_detail_code, total, currency,
+                                         total_rial, state, data, recorded_by, recorded_at)
+             VALUES (1405, %s, %s, 1, '2026-11-29', %s, '300001', 1000, 'IRR', 1000, 'Recorded', '{}', 'treasurer', now())"""
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE cashflow_svc")
+        c.execute(add, (uuid.uuid4(), "Transfer", uuid.uuid4()))
+        c.execute("INSERT INTO cashflow.payment_number (fiscal_year, kind, last_number) VALUES (1405, 'Transfer', 1)")
+        for statement, args in ((add, (uuid.uuid4(), "Transfer", uuid.uuid4())), (add, (uuid.uuid4(), "Wire", uuid.uuid4()))):
+            with pytest.raises((psycopg.errors.UniqueViolation, psycopg.errors.CheckViolation)):
                 with c.transaction():
                     c.execute(statement, args)
         c.rollback()

@@ -84,7 +84,7 @@ onMounted(async () => { await Promise.all([L.load(), load()]) })
           <tr v-for="s in shown" :key="s.id" :class="['clickable', { selected: open?.id === s.id }]" @click="show(s)">
             <td>{{ fa ? sheetNames[s.kind][0] : sheetNames[s.kind][1] }}</td><td class="num">{{ num(s.number) }}</td><td class="num">{{ s.date }}</td>
             <td class="num">{{ num(s.requestNumber) }}</td><td>{{ s.beneficiaryName }}</td><td class="small">{{ s.purpose }}</td>
-            <td class="num">{{ money(s.total) }} {{ s.currency }}</td><td class="num">{{ s.kind === 'Cash' ? '—' : num(s.instrumentCount) }}</td>
+            <td class="num">{{ money(s.total) }} {{ s.currency }}</td><td class="num">{{ s.kind === 'Cash' || s.kind === 'Transfer' ? '—' : num(s.instrumentCount) }}</td>
             <td><span :class="['tr-tag', s.voucherConfirmed ? 'current' : 'later']">{{ s.voucherConfirmed ? t('تایید شده', 'Confirmed') : t('پیش‌نویس', 'Draft') }}</span></td>
           </tr>
           <tr v-if="!shown.length"><td colspan="9" class="muted">{{ t('برگ پرداختی ثبت نشده است.', 'No payment sheet yet.') }}</td></tr>
