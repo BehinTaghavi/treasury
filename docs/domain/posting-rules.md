@@ -76,4 +76,4 @@ accounts of the bank accounts with their collection and bounced accounts, cash d
 line needs an account of the lowest level, its تفصیل when the account lists تفصیل types (of an allowed type), an amount in whole Rials
 and a description; the voucher must balance (old program: `Form_Po_vouch`, «سند موازنه نيست»). A voucher with no purpose-group line
 (for example the deposit of a cheque at the bank) is confirmed as proposed. The edit is sent with «تایید سند»; the confirmed voucher
-keeps the edited lines (`Treasury.Cashflow.Domain.Vouchers.VoucherEditing`). Confirmed by the owner the same day (answers to Q48 and Q49); open: Q50.
+keeps the edited lines (`Treasury.Cashflow.Domain.Vouchers.VoucherEditing`). Confirmed by the owner the same day (answers to Q48–Q50).

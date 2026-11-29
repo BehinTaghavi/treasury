@@ -31,7 +31,7 @@ The MVC version is not repaired. The system is rebuilt, and each part runs besid
 
 ## Latest changes
 
-**29 Nov 2026 — editing a treasury voucher before it is confirmed (owner):** «ویرایش سند» beside «تایید سند» opens the lines that come from the purpose group (گروه بابت): their account, تفصیل, amount and description can be changed, they can be split, and other debit and credit lines added. Bank, cash desk and template lines stay locked, and «تایید سند» works only when the voucher balances. Try it: Receipts → receipts list → open a receipt → «ویرایش سند». Q48 and Q49 answered (as built); Q50 open.
+**29 Nov 2026 — editing a treasury voucher before it is confirmed (owner):** «ویرایش سند» beside «تایید سند» opens the lines that come from the purpose group (گروه بابت): their account, تفصیل, amount and description can be changed, they can be split, and other debit and credit lines added. Bank, cash desk and template lines stay locked, and «تایید سند» works only when the voucher balances. Try it: Receipts → receipts list → open a receipt → «ویرایش سند». Q48–Q50 answered by the owner (as built).
 
 By 15 Nov 2026 eight pull requests were merged into `main`. The CI run of the latest one, #8, was green before it was merged.
 
