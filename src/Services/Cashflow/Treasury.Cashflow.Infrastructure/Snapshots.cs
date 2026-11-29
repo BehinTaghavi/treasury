@@ -44,7 +44,7 @@ public sealed record InstrumentSnapshot(
         i.IssueDate.Value, i.DueDate?.Value, i.Counterparty.Id, i.Counterparty.DisplayName, i.Purpose, i.Destination,
         i.State, i.OriginFiscalYear,
         i.History.Select(h => new HistorySnapshot(h.Action, h.From, h.To, h.Date.Value, h.UserId, h.Reference, h.Note, StepDetailsSnapshot.From(h.Details))).ToList(),
-        version, i.ReceiptId, i.Direction == InstrumentDirection.Received ? i.Details : null, i.Counterparty.DetailCode, i.CollectionAccountId,
+        version, i.ReceiptId, i.Direction == InstrumentDirection.Received || i.Kind.IsNote() ? i.Details : null, i.Counterparty.DetailCode, i.CollectionAccountId,
         i.SayadRegistration?.At, i.SayadRegistration?.UserId);
 
     public Instrument ToDomain() => Instrument.Restore(
@@ -154,5 +154,32 @@ public sealed class FiscalDateJsonConverter : JsonConverter<FiscalDate>
     {
         ArgumentNullException.ThrowIfNull(writer);
         writer.WriteStringValue(value.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+    }
+}
+
+/// <summary>Flat, storable form of a payment sheet («برگ پرداخت»); dates are ISO dates. Kept as JSON in cashflow.payment.data.</summary>
+public sealed record PaymentSnapshot(
+    Guid Id, Treasury.Cashflow.Domain.Payments.PaymentKind Kind, int FiscalYear, int Number, DateOnly Date, Guid RequestId, int RequestNumber, DateOnly RequestDate,
+    string RequestMethod, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId, string PurposeGroupName, string Purpose, string? Reference1,
+    string? Reference2, Guid? DepartmentId, string? RequesterName, string Currency, string? Note, string RecordedBy, DateTimeOffset RecordedAt, Guid? CashDeskId,
+    decimal? Amount, decimal? RateToRial, IReadOnlyList<Guid> InstrumentIds, Treasury.Cashflow.Domain.Payments.NotePaymentTerms? NoteTerms,
+    IReadOnlyList<ReceiptSigner>? Signers, decimal Total, decimal TotalRial, Treasury.Cashflow.Domain.Payments.PaymentState State, long Version)
+{
+    public static PaymentSnapshot From(Treasury.Cashflow.Domain.Payments.Payment p, long version) => new(
+        p.Id, p.Kind, p.FiscalYear, p.Number, p.Date.Value, p.RequestId, p.RequestNumber, p.RequestDate.Value, p.RequestMethod, p.Beneficiary.DetailCode ?? string.Empty,
+        p.Beneficiary.DisplayName, p.PurposeGroupId, p.PurposeGroupName, p.Purpose, p.Reference1, p.Reference2, p.DepartmentId, p.RequesterName, p.Currency, p.Note,
+        p.RecordedBy, p.RecordedAt, p.CashDeskId, p.Amount?.Amount, p.Amount?.RateToRial, [.. p.InstrumentIds], p.NoteTerms, p.Signers, p.Total, p.TotalRial, p.State,
+        version);
+
+    public Treasury.Cashflow.Domain.Payments.Payment ToDomain()
+    {
+        var request = new Treasury.Cashflow.Domain.Payments.PaidRequestFact(
+            RequestId, RequestNumber, new FiscalDate(RequestDate), "Approved", RequestMethod, BeneficiaryDetailCode, BeneficiaryName, PurposeGroupId, Purpose, Total,
+            Currency, 0, Reference1, Reference2, DepartmentId, RequesterName);
+        var header = new Treasury.Cashflow.Domain.Payments.PaymentHeader(
+            new FiscalDate(Date), request, new PurposeGroupFact(PurposeGroupId, PurposeGroupName, false, true), new FiscalDate(Date), null, Note);
+        var amount = Amount is { } a ? (Currency == Money.Rial ? Money.Rials(a) : Money.Foreign(a, Currency, RateToRial ?? 0)) : null;
+        return Treasury.Cashflow.Domain.Payments.Payment.Restore(
+            Id, Kind, Number, header, RecordedBy, RecordedAt, CashDeskId, amount, InstrumentIds, NoteTerms, Signers, Total, TotalRial, State, Version);
     }
 }

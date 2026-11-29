@@ -1,0 +1,99 @@
+using Treasury.Cashflow.Domain.Instruments;
+using Treasury.Cashflow.Domain.Payments;
+
+namespace Treasury.Cashflow.Domain.Vouchers;
+
+/// <summary>
+/// Vouchers of payment sheets, from the owner's template table («شابلون اسناد خزانه داری», docs/domain/posting-rules.md), one pair of lines per
+/// cheque or note:
+/// <list type="bullet">
+/// <item>«پرداخت نقدی»: Dr purpose group (beneficiary) / Cr cash desk (its holder, «صندوقدار»).</item>
+/// <item>«پرداخت چک نقدی»: Dr purpose group (beneficiary) / Cr the bank account's معین (the bank account's تفصیل).</item>
+/// <item>«پرداخت چک مدت دار»: Dr purpose group (beneficiary) / Cr «اسناد پرداختنی» (beneficiary).</item>
+/// <item>«پرداخت سفته عادی»: Dr purpose group (beneficiary) / Cr «اسناد پرداختنی» (beneficiary).</item>
+/// <item>«پرداخت چک انتظامی» / «پرداخت سفته انتظامی»: Dr «طرف حساب انتظامی» (beneficiary) / Cr «چک (سفته) انتظامی به عهده شرکت» (beneficiary).</item>
+/// </list>
+/// The table's second تفصیل of «اسناد پرداختنی» (the bank) and the rows of a bank account with a backup account («حساب پشتیبان») follow when
+/// vouchers carry a second تفصیل and backup accounts are drawn on (open questions QP).
+/// </summary>
+public static class PaymentVouchers
+{
+    /// <param name="cashDesk">Cash: the cash desk's معین and its holder's تفصیل.</param>
+    /// <param name="banks">Cheques: each bank account's معین and تفصیل, by id.</param>
+    public static Voucher ForPayment(Payment payment, IReadOnlyList<Instrument> instruments, LedgerSide? cashDesk, IReadOnlyDictionary<Guid, LedgerSide>? banks,
+        string? purposeGroupAccount, VoucherTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(payment);
+        ArgumentNullException.ThrowIfNull(instruments);
+        ArgumentNullException.ThrowIfNull(template);
+        var beneficiary = payment.Beneficiary.DetailCode;
+        var title = $"{payment.Purpose} – {payment.Beneficiary.DisplayName} – درخواست وجه {payment.RequestNumber}";
+        var lines = new List<VoucherLine>();
+        if (payment.Kind == PaymentKind.Cash)
+        {
+            var amount = payment.TotalRial;
+            decimal? fx = payment.Amount is { IsRial: false } m ? m.Amount : null;
+            var cur = fx is null ? null : payment.Currency;
+            lines.Add(new VoucherLine(true, purposeGroupAccount, beneficiary, amount, title, null, fx, cur));
+            lines.Add(new VoucherLine(false, cashDesk?.AccountCode, cashDesk?.DetailCode, amount, title, null, fx, cur));
+            return new Voucher(Operation(payment), payment.Date, lines);
+        }
+
+        foreach (var i in instruments)
+        {
+            var text = $"{Name(i)} – {title}";
+            var rial = i.Amount.ToRial();
+            decimal? fx = i.Amount.IsRial ? null : i.Amount.Amount;
+            var cur = fx is null ? null : i.Amount.Currency;
+            if (i.Kind.IsGuarantee())
+            {
+                lines.Add(Fixed(true, template, FixedAccount.GuaranteeCounterpart, beneficiary, rial, text, fx, cur));
+                lines.Add(Fixed(false, template, i.Kind.IsNote() ? FixedAccount.GuaranteeNotesByCompany : FixedAccount.GuaranteeChequesByCompany, beneficiary, rial, text, fx, cur));
+                continue;
+            }
+
+            lines.Add(new VoucherLine(true, purposeGroupAccount, beneficiary, rial, text, null, fx, cur));
+            if (IsPayable(i))
+            {
+                lines.Add(Fixed(false, template, FixedAccount.NotesPayable, beneficiary, rial, text, fx, cur));
+            }
+            else
+            {
+                var bank = i.BankAccountId is { } id && banks is not null && banks.TryGetValue(id, out var b) ? b : null;
+                lines.Add(new VoucherLine(false, bank?.AccountCode, bank?.DetailCode, rial, text, null, fx, cur));
+            }
+        }
+
+        return new Voucher(Operation(payment), payment.Date, lines);
+    }
+
+    /// <summary>
+    /// Booked to «اسناد پرداختنی» rather than the bank: an ordinary note, and a cheque due after the day it is written («چک مدت دار»). A
+    /// current cheque («چک روز / نقدی») is due on its issue date.
+    /// </summary>
+    public static bool IsPayable(Instrument i) =>
+        !i.Kind.IsGuarantee() && (i.Kind.IsNote() || (i.DueDate is { } due && due > i.IssueDate));
+
+    /// <summary>The operation's name without the sheet number (the form's preview, before a number is taken).</summary>
+    public static string OperationName(PaymentKind kind) => kind switch
+    {
+        PaymentKind.Cash => "پرداخت نقدی",
+        PaymentKind.Notes => "پرداخت سفته",
+        _ => "پرداخت چک",
+    };
+
+    private static string Operation(Payment p) => $"{OperationName(p.Kind)} – برگ پرداخت {p.Number}";
+
+    private static string Name(Instrument i) => i.Kind switch
+    {
+        InstrumentKind.GuaranteeCheque => $"چک انتظامی {i.Number}",
+        InstrumentKind.GuaranteeNote => $"سفته انتظامی {i.Number}",
+        InstrumentKind.PromissoryNote => $"سفته {i.Number}" + (i.DueDate is { } d ? $" سررسید {d.ToJalaliString()}" : " عندالمطالبه"),
+        _ => $"چک {i.Number}" + (i.DueDate is { } due && due > i.IssueDate ? $" سررسید {due.ToJalaliString()}" : string.Empty),
+    };
+
+    private static VoucherLine Fixed(bool debit, VoucherTemplate t, FixedAccount account, string? detail, decimal amount, string text, decimal? foreign, string? currency) =>
+        t.CodeOf(account) is { } code
+            ? new VoucherLine(debit, code, detail, amount, text, null, foreign, currency)
+            : new VoucherLine(debit, null, detail, amount, text, account, foreign, currency);
+}

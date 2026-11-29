@@ -20,6 +20,8 @@ public sealed class InMemoryDatabase : IDisposable
     internal readonly Dictionary<Guid, InstrumentSnapshot> Instruments = [];
     internal readonly Dictionary<Guid, ReceiptSnapshot> Receipts = [];
     internal readonly Dictionary<(int Year, ReceiptKind Kind), int> ReceiptNumbers = [];
+    internal readonly Dictionary<Guid, PaymentSnapshot> Payments = [];
+    internal readonly Dictionary<(int Year, Treasury.Cashflow.Domain.Payments.PaymentKind Kind), int> PaymentNumbers = [];
     internal readonly Dictionary<Guid, ChequeBookSnapshot> ChequeBooks = [];
     internal readonly Dictionary<Guid, ChequeFormatSnapshot> ChequeFormats = [];
     internal readonly Dictionary<Guid, (string Type, byte[] Data)> ChequeImages = [];
@@ -48,6 +50,10 @@ internal sealed class PendingChanges
     public Dictionary<Guid, ReceiptSnapshot> Receipts { get; } = [];
 
     public Dictionary<(int Year, ReceiptKind Kind), int> ReceiptNumbers { get; } = [];
+
+    public Dictionary<Guid, PaymentSnapshot> Payments { get; } = [];
+
+    public Dictionary<(int Year, Treasury.Cashflow.Domain.Payments.PaymentKind Kind), int> PaymentNumbers { get; } = [];
 
     public Dictionary<Guid, ChequeBookSnapshot> ChequeBooks { get; } = [];
 
@@ -92,6 +98,16 @@ public sealed class InMemoryUnitOfWork(InMemoryDatabase db) : IUnitOfWork
                 foreach (var (key, n) in pending.ReceiptNumbers)
                 {
                     db.ReceiptNumbers[key] = n;
+                }
+
+                foreach (var (id, s) in pending.Payments)
+                {
+                    db.Payments[id] = s;
+                }
+
+                foreach (var (key, n) in pending.PaymentNumbers)
+                {
+                    db.PaymentNumbers[key] = n;
                 }
 
                 foreach (var (id, s) in pending.ChequeBooks)
@@ -222,6 +238,17 @@ public sealed class InMemoryInstrumentRepository(InMemoryDatabase db) : IInstrum
             var staged = InMemoryUnitOfWork.Pending?.Instruments ?? [];
             IReadOnlyList<Instrument> list = db.Instruments.Values.Where(s => !staged.ContainsKey(s.Id)).Concat(staged.Values)
                 .Where(s => s.ReceiptId == receiptId).Select(s => s.ToDomain()).ToList();
+            return Task.FromResult(list);
+        }
+    }
+
+    public Task<IReadOnlyList<Instrument>> ListByPaymentAsync(Guid paymentId, CancellationToken cancellationToken)
+    {
+        lock (db.Gate)
+        {
+            var staged = InMemoryUnitOfWork.Pending?.Instruments ?? [];
+            IReadOnlyList<Instrument> list = db.Instruments.Values.Where(s => !staged.ContainsKey(s.Id)).Concat(staged.Values)
+                .Where(s => s.PaymentId == paymentId && s.Direction == InstrumentDirection.Issued).Select(s => s.ToDomain()).ToList();
             return Task.FromResult(list);
         }
     }

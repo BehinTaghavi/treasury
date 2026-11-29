@@ -312,15 +312,19 @@ public sealed class Instrument : AggregateRoot<Guid>
         FiscalDate? dueDate,
         CounterpartyRef payee,
         string purpose,
-        Guid bankAccountId,
+        Guid? bankAccountId,
         Guid paymentId,
-        string userId)
+        string userId,
+        ReceivedInstrumentDetails? details = null)
     {
         Require(kind.IsValidFor(InstrumentDirection.Issued), "Instrument.KindNotValidForDirection", $"{kind} cannot be issued.");
-        ValidateCommon(kind, payee, purpose, dueDate);
-        if (kind.RequiresDueNotBeforeIssue() && dueDate < issueDate)
+        var checkedDetails = (details ?? ReceivedInstrumentDetails.None).Validated(kind);
+        ValidateCommon(kind, payee, purpose, dueDate, checkedDetails.OnDemand);
+        Require(!checkedDetails.OnDemand || dueDate is null, "Instrument.OnDemandHasDueDate", "A note payable on demand has no due date.");
+        Require(kind.IsNote() || bankAccountId is not null, "Instrument.BankAccountRequired", "Choose the bank account the cheque is drawn on.");
+        if ((kind.RequiresDueNotBeforeIssue() || kind.IsNote()) && dueDate < issueDate)
         {
-            throw new DomainException("Instrument.DueBeforeIssue", "Due date cannot be earlier than the issue date."); // rule R6
+            throw new DomainException("Instrument.DueBeforeIssue", "Due date cannot be earlier than the issue date."); // rule R6; notes too (payment form)
         }
 
         var instrument = new Instrument(id, InstrumentDirection.Issued, kind, amount, issueDate, dueDate, payee, purpose.Trim(), null)
@@ -329,6 +333,7 @@ public sealed class Instrument : AggregateRoot<Guid>
             PaymentId = paymentId,
             State = InstrumentState.BeingIssued,
             OriginFiscalYear = issueDate.JalaliYear,
+            Details = checkedDetails,
         };
         instrument.Record(InstrumentAction.PrepareIssue, null, InstrumentState.BeingIssued, issueDate, userId, paymentId.ToString(), null);
         return instrument;
@@ -524,6 +529,17 @@ public sealed class Instrument : AggregateRoot<Guid>
             ChequeBookId = chequeBookId;
             Number = sheetNumber;
         });
+    }
+
+    /// <summary>
+    /// A promissory note the company issues gets the number printed on the blank note (Treasury serial «شماره خزانه»); notes come from
+    /// no cheque book (payment form «پرداخت سفته», 29 Nov 2026).
+    /// </summary>
+    public void IssueNote(string number, FiscalDate date, string userId)
+    {
+        Require(Kind.IsNote(), "Instrument.KindNotAllowedForAction", "Only a promissory note is issued without a cheque book.");
+        Require(!string.IsNullOrWhiteSpace(number), "Instrument.NumberRequired", "Note number is required.");
+        Apply(InstrumentAction.Issue, date, userId, number.Trim(), null, () => Number = number.Trim());
     }
 
     /// <summary>

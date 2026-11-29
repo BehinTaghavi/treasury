@@ -57,6 +57,17 @@ public sealed record NoteReceiptRequest(
 
 public sealed record CancelReceiptRequest(string Date, string Reason, long Version);
 
+/// <summary>The cheque payment form («پرداخت از طریق چک»).</summary>
+public sealed record ChequePaymentRequest(Guid PaymentRequestId, string? Date, IReadOnlyList<Treasury.Cashflow.Application.Payments.ChequeLineInput> Cheques,
+    IReadOnlyList<Guid>? SignerIds = null, string? Note = null);
+
+/// <summary>The cash payment form («پرداخت نقدی از صندوق»).</summary>
+public sealed record CashPaymentRequest(Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null);
+
+/// <summary>The note payment form («پرداخت سفته»), the reverse of the note receipt.</summary>
+public sealed record NotePaymentRequest(Guid PaymentRequestId, string? Date, Treasury.Cashflow.Application.Payments.NotePaymentTermsInput Terms,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.NotePaymentLineInput> Notes, IReadOnlyList<Guid>? SignerIds = null, string? Note = null);
+
 public static class Endpoints
 {
     private const string IdempotencyHeader = "Idempotency-Key";
@@ -197,6 +208,40 @@ public static class Endpoints
         api.MapPost("/receipts/instruments/voucher-preview", async (InstrumentReceiptRequest r, ReceiptUseCases u, CancellationToken ct) =>
             Preview(await u.PreviewInstrumentsAsync(new RecordInstrumentReceiptCommand("preview", r.Header, r.Instruments), ct).ConfigureAwait(false)));
 
+        // Payments (29 Nov 2026): payment sheets for approved payment requests — cheques, cash from a cash desk and promissory notes, with the
+        // voucher shown under each form and the treasurer's confirmation.
+        api.MapGet("/payments", async (int year, Treasury.Cashflow.Domain.Payments.PaymentKind? kind, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Results.Ok(await u.ListAsync(year, kind, ct).ConfigureAwait(false)));
+
+        api.MapGet("/payments/{id:guid}", async (Guid id, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            await u.GetAsync(id, ct).ConfigureAwait(false) is { } view ? Results.Ok(view) : Results.NotFound());
+
+        api.MapPost("/payments/cheques", async (ChequePaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.PayChequesAsync(new(Key(http), r.PaymentRequestId, r.Date, r.Cheques, r.SignerIds, r.Note), ct).ConfigureAwait(false), id => $"/api/cashflow/payments/{id}"));
+
+        api.MapPost("/payments/cheques/voucher-preview", async (ChequePaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewChequesAsync(new("preview", r.PaymentRequestId, r.Date, r.Cheques, r.SignerIds, r.Note), ct).ConfigureAwait(false)));
+
+        api.MapPost("/payments/cash", async (CashPaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.PayCashAsync(new(Key(http), r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note), ct).ConfigureAwait(false),
+                id => $"/api/cashflow/payments/{id}"));
+
+        api.MapPost("/payments/cash/voucher-preview", async (CashPaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewCashAsync(new("preview", r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note), ct).ConfigureAwait(false)));
+
+        api.MapPost("/payments/notes", async (NotePaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.PayNotesAsync(new(Key(http), r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note), ct).ConfigureAwait(false),
+                id => $"/api/cashflow/payments/{id}"));
+
+        api.MapPost("/payments/notes/voucher-preview", async (NotePaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewNotesAsync(new("preview", r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note), ct).ConfigureAwait(false)));
+
+        api.MapGet("/payments/{id:guid}/voucher", async (Guid id, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            await u.VoucherAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());
+
+        api.MapPost("/payments/{id:guid}/voucher/confirm", async (Guid id, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.ConfirmVoucherAsync(Key(http), id, ct).ConfigureAwait(false), _ => $"/api/cashflow/payments/{id}/voucher"));
+
         // Cheque books screen (Basic Information, manual item 6).
         api.MapGet("/cheque-books", async (Guid? bankAccountId, bool? includeInactive, ChequeBookUseCases useCases, CancellationToken ct) =>
             Results.Ok(await useCases.ListAsync(bankAccountId, includeInactive ?? false, ct).ConfigureAwait(false)));
@@ -279,9 +324,10 @@ public static class Endpoints
         var status = result.ErrorCode switch
         {
             "Request.IdempotencyKeyRequired" or "Request.UnknownChange" => StatusCodes.Status400BadRequest,
-            "Instrument.NotFound" or "ChequeBook.NotFound" or "ChequeFormat.NotFound" or "Receipt.NotFound" or "Instrument.AttachmentNotFound" => StatusCodes.Status404NotFound,
+            "Instrument.NotFound" or "ChequeBook.NotFound" or "ChequeFormat.NotFound" or "Receipt.NotFound" or "Instrument.AttachmentNotFound" or "Payment.NotFound"
+                => StatusCodes.Status404NotFound,
             "Concurrency.Conflict" => StatusCodes.Status409Conflict,
-            "Accounts.Unavailable" or "Reference.Unavailable" => StatusCodes.Status503ServiceUnavailable,
+            "Accounts.Unavailable" or "Reference.Unavailable" or "Requests.Unavailable" => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status422UnprocessableEntity,
         };
         return Results.Problem(

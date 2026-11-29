@@ -97,8 +97,16 @@ public sealed class FakePaymentRequests : IPaymentRequestLookup
 
     public Task<PaymentRequestFact?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(Requests.GetValueOrDefault(id));
 
+    /// <summary>An error code requests-svc answers every payment with, as when it refuses one; null: payments are accepted.</summary>
+    public string? Refuse { get; set; }
+
     public Task RecordPaymentAsync(Guid requestId, RequestPaymentInput payment, CancellationToken cancellationToken)
     {
+        if (Refuse is { } code)
+        {
+            throw new DomainException(code, "requests-svc refused the payment");
+        }
+
         if (!Payments.ContainsKey(payment.Key))
         {
             var r = Requests[requestId];

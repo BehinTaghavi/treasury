@@ -1,7 +1,10 @@
 <script setup lang="ts">
-const { t } = useShell()
+const { locale, fiscalYear } = useShell()
+const { $apiBase } = useNuxtApp()
 </script>
 
 <template>
-  <p class="muted">{{ t('این صفحه در فازهای بعدی به‌صورت یک micro-frontend جداگانه اضافه می‌شود.', 'This area will be added as a separate micro-frontend in a later phase.') }}</p>
+  <!-- Payments (پرداخت‌ها) come with the receipts micro-frontend (frontend/remotes/receipts, module "Payments"), loaded at run time:
+       both are screens of cashflow-svc and share its vouchers and printed sheets. -->
+  <RemoteArea module="receipts/Payments" :component-props="{ locale, apiBase: $apiBase, fiscalYear }" :key="locale + fiscalYear" />
 </template>

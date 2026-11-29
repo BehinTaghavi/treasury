@@ -64,4 +64,11 @@ cancelled, and handing a note back («استرداد»): a guarantee note revers
 (the معین of its receipt's purpose group, obligor) and credits «اسناد نزد صندوق / اسناد دریافتنی» (owner's answer to QN14) — the same
 voucher as a cheque returned to its payer. A legal action on a guarantee note credits «سفته انتظامی به نفع شرکت», the account the
 note is in (for a guarantee cheque: «چک انتظامی به نفع شرکت»); a protested ordinary note in legal action follows the cheque's voucher.
-Next with their screens: payments, petty cash and the other operations of the table. Confirmed vouchers are sent to the accounting system in Phase F.
+Payments (29 Nov 2026, `Treasury.Cashflow.Domain.Vouchers.PaymentVouchers`), one voucher per payment sheet, a pair of lines for each
+cheque or note: «پرداخت نقدی» Dr purpose group (beneficiary) / Cr the cash desk's معین (its holder); «پرداخت چک نقدی» Dr purpose group
+(beneficiary) / Cr the bank account's معین (its تفصیل); «پرداخت چک مدت دار» and «پرداخت سفته عادی» Dr purpose group (beneficiary) / Cr
+«اسناد پرداختنی» (beneficiary); «پرداخت چک انتظامی» and «پرداخت سفته انتظامی» Dr «طرف حساب انتظامی» / Cr «چک انتظامی به عهده شرکت» or
+«سفته انتظامی به عهده شرکت» (beneficiary on both). Three fixed accounts are new on the template: «اسناد پرداختنی», «چک انتظامی به عهده شرکت»,
+«سفته انتظامی به عهده شرکت». Not yet: the backup-account rows, the second تفصیل (bank) of «اسناد پرداختنی», collective payments and
+deductions (questions QP4, QP5, QP7, QP8).
+Next with their screens: transfers, card to card, petty cash, the steps of issued cheques and the other operations of the table. Confirmed vouchers are sent to the accounting system in Phase F.

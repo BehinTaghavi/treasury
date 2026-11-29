@@ -17,3 +17,11 @@ Amendment (15 Nov 2026, replacement of a received cheque, owner's item 14 (d)): 
 instruments and the replaced cheque («تعویض شده») are saved in one transaction (`ReceiptUseCases.ReplaceAsync`). The replaced cheque is
 an existing aggregate, saved with its version check, so a concurrent step on it makes the whole replacement fail and nothing is left
 half-done; doing it in two commands would leave new cheques with the old one still «نزد صندوق».
+
+Amendment (29 Nov 2026, payment sheets): a payment sheet («برگ پرداخت», `PaymentUseCases`) is saved in one transaction with the new cheques
+or notes it issues and the cheque books whose sheets it takes (each loaded `FOR UPDATE` and saved with its version check; a sheet may take
+cheques from several books). Only the books are existing aggregates, and they are locked, so two sheets never take the same cheque. The
+payment is then recorded on the request in requests-svc over its API, as for an endorsed cheque (answer to Q36); its key is
+`payment:{sheet id}` and the sheet's id is derived from the command's idempotency key, so a command retried after requests-svc answered
+records the same payment, which requests-svc does not count twice. If requests-svc refuses, the local transaction is rolled back and nothing
+is left: no sheet, no cheque, no sheet taken from a book.

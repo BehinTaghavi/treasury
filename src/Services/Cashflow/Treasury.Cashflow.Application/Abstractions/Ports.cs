@@ -25,6 +25,9 @@ public interface IInstrumentRepository
     /// <summary>The cheques and notes received on one receipt, in the order they were entered.</summary>
     Task<IReadOnlyList<Instrument>> ListByReceiptAsync(Guid receiptId, CancellationToken cancellationToken);
 
+    /// <summary>The cheques and notes issued on one payment sheet, in the order they were entered.</summary>
+    Task<IReadOnlyList<Instrument>> ListByPaymentAsync(Guid paymentId, CancellationToken cancellationToken);
+
     /// <summary>The latest state of the cheques and notes of several receipts (the «وضعیت» column of the receipts list).</summary>
     Task<IReadOnlyList<ReceiptChequeStatus>> ListStatusesByReceiptsAsync(IReadOnlyCollection<Guid> receiptIds, CancellationToken cancellationToken);
 }
@@ -72,6 +75,23 @@ public interface IReceiptRepository
 
     /// <summary>Receipts of a year, newest first; of one kind or all.</summary>
     Task<IReadOnlyList<Receipt>> ListAsync(int fiscalYear, ReceiptKind? kind, CancellationToken cancellationToken);
+}
+
+/// <summary>Payment sheets («برگ پرداخت») of one fiscal year, numbered per kind.</summary>
+public interface IPaymentRepository
+{
+    Task<Treasury.Cashflow.Domain.Payments.Payment?> GetAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>The next serial number of <paramref name="kind"/> in <paramref name="fiscalYear"/>; taken numbers are never reused.</summary>
+    Task<int> NextNumberAsync(int fiscalYear, Treasury.Cashflow.Domain.Payments.PaymentKind kind, CancellationToken cancellationToken);
+
+    /// <summary>The date of the latest sheet of <paramref name="kind"/> in <paramref name="fiscalYear"/>; null when there is none.</summary>
+    Task<FiscalDate?> LastDateAsync(int fiscalYear, Treasury.Cashflow.Domain.Payments.PaymentKind kind, CancellationToken cancellationToken);
+
+    Task AddAsync(Treasury.Cashflow.Domain.Payments.Payment payment, CancellationToken cancellationToken);
+
+    /// <summary>Sheets of a year, newest first; of one kind or all.</summary>
+    Task<IReadOnlyList<Treasury.Cashflow.Domain.Payments.Payment>> ListAsync(int fiscalYear, Treasury.Cashflow.Domain.Payments.PaymentKind? kind, CancellationToken cancellationToken);
 }
 
 /// <summary>The company's codes of the fixed accounts of the voucher template (owner's report no. 4, item 8).</summary>
@@ -202,12 +222,15 @@ public interface ICurrentUser
 }
 
 /// <summary>What requests-svc says about a payment request (answer to Q36: an endorsed cheque pays an approved request).</summary>
+/// <param name="Date">The request's date as Jalali text; <paramref name="Method"/> its «نوع پرداخت» (requests-svc PaymentMethod).</param>
 public sealed record PaymentRequestFact(
     Guid Id, int Number, string State, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId, string Purpose, decimal Amount,
-    string Currency, decimal PaidAmount);
+    string Currency, decimal PaidAmount, string? Date = null, string? Method = null, string? Reference1 = null, string? Reference2 = null,
+    Guid? DepartmentId = null, string? RequesterName = null);
 
-/// <summary>A payment made by a received cheque on a request; <see cref="Key"/> makes a repeated call harmless.</summary>
-public sealed record RequestPaymentInput(string Key, Guid InstrumentId, string Reference, decimal Amount, string Currency, string Date);
+/// <summary>A payment made on a request (an endorsed cheque or a payment sheet); <see cref="Key"/> makes a repeated call harmless.</summary>
+/// <param name="Kind">What paid it: "EndorsedCheque", or the kind of payment sheet ("Cheques", "Cash", "Notes").</param>
+public sealed record RequestPaymentInput(string Key, Guid? InstrumentId, string Reference, decimal Amount, string Currency, string Date, string Kind = "EndorsedCheque");
 
 /// <summary>Payment requests in requests-svc, over its API (ADR 0001).</summary>
 public interface IPaymentRequestLookup

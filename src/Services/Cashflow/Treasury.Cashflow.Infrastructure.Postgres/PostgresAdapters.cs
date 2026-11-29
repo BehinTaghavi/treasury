@@ -23,6 +23,7 @@ public static class PostgresRegistration
         services.AddSingleton<IInstrumentRepository, PostgresInstrumentRepository>();
         services.AddSingleton<IChequeBookRepository, PostgresChequeBookRepository>();
         services.AddSingleton<IReceiptRepository, PostgresReceiptRepository>();
+        services.AddSingleton<IPaymentRepository, PostgresPaymentRepository>();
         services.AddSingleton<IVoucherTemplateRepository, PostgresVoucherTemplateRepository>();
         services.AddSingleton<IConfirmedVoucherRepository, PostgresConfirmedVoucherRepository>();
         services.AddSingleton<IChequeFormatRepository, PostgresChequeFormatRepository>();
@@ -343,6 +344,29 @@ public sealed class PostgresInstrumentRepository : IInstrumentRepository
         await using (var cmd = PostgresUnitOfWork.Current.Command("SELECT id FROM cashflow.instrument WHERE receipt_id = @receipt ORDER BY created_at, number"))
         {
             cmd.Parameters.AddWithValue("receipt", receiptId);
+            await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                ids.Add(r.GetGuid(0));
+            }
+        }
+
+        var list = new List<Instrument>();
+        foreach (var id in ids)
+        {
+            list.Add((await GetAsync(id, cancellationToken).ConfigureAwait(false))!);
+        }
+
+        return list;
+    }
+
+    public async Task<IReadOnlyList<Instrument>> ListByPaymentAsync(Guid paymentId, CancellationToken cancellationToken)
+    {
+        var ids = new List<Guid>();
+        await using (var cmd = PostgresUnitOfWork.Current.Command(
+            "SELECT id FROM cashflow.instrument WHERE payment_id = @payment AND direction = 'Issued' ORDER BY created_at, number"))
+        {
+            cmd.Parameters.AddWithValue("payment", paymentId);
             await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
             {

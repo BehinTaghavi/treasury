@@ -1,0 +1,191 @@
+using Treasury.BuildingBlocks.Domain;
+using Treasury.Cashflow.Domain.Common;
+using Treasury.Cashflow.Domain.Instruments;
+using Treasury.Cashflow.Domain.Payments;
+using Treasury.Cashflow.Domain.Receipts;
+using Treasury.Cashflow.Domain.Vouchers;
+using Xunit;
+using static Treasury.Cashflow.Domain.Tests.TestData;
+
+namespace Treasury.Cashflow.Domain.Tests;
+
+/// <summary>
+/// Payment sheets («برگ پرداخت»): cheques, cash from a cash desk and promissory notes paid on approved payment requests (new-version manual
+/// «ج-عملیات پرداخت»; the note payment is the reverse of the owner's note receipt form), with the vouchers of the owner's template table.
+/// </summary>
+public sealed class PaymentTests
+{
+    private static readonly PurposeGroupFact Purchases = new(Guid.NewGuid(), "خرید مواد", false, true, "2101");
+    private static readonly Guid Bank = Guid.NewGuid();
+
+    private static PaidRequestFact Request(string method, decimal amount = 100_000_000, decimal paid = 0, string state = "Approved", string date = "1405/09/01") =>
+        new(Guid.NewGuid(), 12, D(date), state, method, "300001", "پیمانکار الف", Purchases.Id, "خرید مواد اولیه", amount, "IRR", paid);
+
+    private static PaymentHeader Header(PaidRequestFact r, string date = "1405/09/05", string today = "1405/09/08", string? last = null) =>
+        new(D(date), r, Purchases, D(today), last is null ? null : D(last));
+
+    private static readonly ReceiptAccountFact Desk = new(ReceiptAccountKind.CashDesk, Guid.NewGuid(), "صندوق مرکزی", "IRR", true, "1101", "500001");
+
+    private static Instrument Cheque(Guid paymentId, InstrumentKind kind = InstrumentKind.OrdinaryCheque, decimal amount = 60_000_000, string date = "1405/09/05",
+        string? due = "1405/09/05", string number = "000101")
+    {
+        var c = Instrument.PrepareIssue(Guid.NewGuid(), kind, Money.Rials(amount), D(date), due is null ? null : D(due), CounterpartyRef.ForDetail("300001", "پیمانکار الف"),
+            "خرید مواد اولیه", Bank, paymentId, User);
+        c.Issue(Guid.NewGuid(), number, D(date), User);
+        return c;
+    }
+
+    private static Instrument Note(Guid paymentId, InstrumentKind kind = InstrumentKind.PromissoryNote, string? due = "1405/12/01", bool onDemand = false,
+        NoteChecks? checks = null, string number = "N-1", decimal amount = 40_000_000)
+    {
+        var n = Instrument.PrepareIssue(Guid.NewGuid(), kind, Money.Rials(amount), D("1405/09/05"), due is null ? null : D(due), CounterpartyRef.ForDetail("300001", "پیمانکار الف"),
+            "خرید مواد اولیه", null, paymentId, User,
+            new ReceivedInstrumentDetails(WrittenOn: D("1405/09/05").Value, OnDemand: onDemand, Checks: checks ?? new NoteChecks(true, true, true, true, !onDemand)));
+        n.IssueNote(number, D("1405/09/05"), User);
+        return n;
+    }
+
+    private static VoucherTemplate Template() => new(new Dictionary<FixedAccount, string>
+    {
+        [FixedAccount.NotesPayable] = "3101", [FixedAccount.GuaranteeCounterpart] = "9201", [FixedAccount.GuaranteeChequesByCompany] = "9301",
+        [FixedAccount.GuaranteeNotesByCompany] = "9302",
+    });
+
+    [Fact]
+    public void Cash_is_paid_from_a_cash_desk_and_booked_Dr_purpose_group_Cr_cash_desk_manual_and_owner_table()
+    {
+        var p = Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk, Money.Rials(100_000_000), User, TickedAt);
+        Assert.Equal((PaymentKind.Cash, 100_000_000m, 1405, "300001"), (p.Kind, p.Total, p.FiscalYear, p.Beneficiary.DetailCode));
+        Assert.Single(p.PendingEvents.OfType<PaymentRecorded>());
+
+        var v = PaymentVouchers.ForPayment(p, [], new LedgerSide("1101", "500001"), null, "2101", Template());
+        Assert.True(v.IsComplete);
+        Assert.Equal([(true, "2101", "300001"), (false, "1101", "500001")], v.Lines.Select(l => (l.IsDebit, l.AccountCode!, l.DetailCode!)));
+        Assert.Equal("پرداخت نقدی – برگ پرداخت 1", v.Operation);
+    }
+
+    [Fact]
+    public void Only_an_approved_request_of_the_right_method_is_paid_rule_R7()
+    {
+        Assert.Equal("Payment.RequestNotApproved", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash", state: "Registered")), Desk, Money.Rials(1), User, TickedAt)));
+        Assert.Equal("Payment.MethodMismatch", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("CurrentCheque")), Desk, Money.Rials(1), User, TickedAt)));
+        Assert.Equal("Payment.RequestPaid", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash", paid: 100_000_000)), Desk, Money.Rials(1), User, TickedAt)));
+        Assert.Equal("Payment.MoreThanRemaining",
+            Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash", paid: 60_000_000)), Desk, Money.Rials(50_000_000), User, TickedAt)));
+        Assert.Equal("Payment.CashDeskInactive",
+            Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk with { IsActive = false }, Money.Rials(1), User, TickedAt)));
+        Assert.Equal("Payment.CurrencyMismatch",
+            Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk with { CurrencyCode = "USD" }, Money.Foreign(10, "USD", 600_000), User, TickedAt)));
+    }
+
+    [Fact]
+    public void The_date_is_not_before_the_request_nor_the_last_sheet_nor_after_today_manual()
+    {
+        Payment Pay(PaymentHeader h) => Payment.RecordCash(Guid.NewGuid(), 1, h, Desk, Money.Rials(1_000), User, TickedAt);
+        Assert.Equal("Payment.BeforeRequest", Code(() => Pay(Header(Request("Cash"), date: "1405/08/30"))));
+        Assert.Equal("Payment.DateInFuture", Code(() => Pay(Header(Request("Cash"), date: "1405/09/09"))));
+        Assert.Equal("Payment.BeforeLastSheet", Code(() => Pay(Header(Request("Cash"), last: "1405/09/06"))));
+        Assert.Equal(1_000m, Pay(Header(Request("Cash"), last: "1405/09/05")).Total);
+    }
+
+    [Fact]
+    public void Several_cheques_from_several_accounts_pay_one_request_current_to_the_bank_post_dated_to_notes_payable_owner_table()
+    {
+        var r = Request("CurrentCheque");
+        var id = Guid.NewGuid();
+        var current = Cheque(id, amount: 60_000_000);
+        var later = Cheque(id, InstrumentKind.PostDatedCheque, 40_000_000, due: "1405/11/01", number: "000102");
+        var p = Payment.RecordCheques(id, 3, Header(r), [current, later], User, TickedAt);
+        Assert.Equal((100_000_000m, 2), (p.Total, p.InstrumentIds.Count));
+
+        var v = PaymentVouchers.ForPayment(p, [current, later], null, new Dictionary<Guid, LedgerSide> { [Bank] = new("1102", "600001") }, "2101", Template());
+        Assert.True(v.IsComplete);
+        Assert.Equal([(true, "2101", "300001", 60_000_000m), (false, "1102", "600001", 60_000_000m), (true, "2101", "300001", 40_000_000m), (false, "3101", "300001", 40_000_000m)],
+            v.Lines.Select(l => (l.IsDebit, l.AccountCode!, l.DetailCode!, l.AmountRial)));
+    }
+
+    [Fact]
+    public void A_guarantee_request_is_paid_with_guarantee_cheques_only_off_balance_owner_table()
+    {
+        var id = Guid.NewGuid();
+        Assert.Equal("Payment.ChequeKindMismatch", Code(() => Payment.RecordCheques(id, 1, Header(Request("GuaranteeCheque")), [Cheque(id)], User, TickedAt)));
+        Assert.Equal("Payment.ChequeKindMismatch",
+            Code(() => Payment.RecordCheques(id, 1, Header(Request("CurrentCheque")), [Cheque(id, InstrumentKind.GuaranteeCheque, due: null)], User, TickedAt)));
+
+        var g = Cheque(id, InstrumentKind.GuaranteeCheque, 100_000_000, due: null);
+        var p = Payment.RecordCheques(id, 1, Header(Request("GuaranteeCheque")), [g], User, TickedAt);
+        var v = PaymentVouchers.ForPayment(p, [g], null, null, "2101", Template());
+        Assert.Equal([(true, "9201"), (false, "9301")], v.Lines.Select(l => (l.IsDebit, l.AccountCode!)));
+    }
+
+    [Fact]
+    public void Cheques_must_be_issued_on_this_sheet_to_the_beneficiary()
+    {
+        var id = Guid.NewGuid();
+        Assert.Equal("Payment.InstrumentMismatch", Code(() => Payment.RecordCheques(id, 1, Header(Request("CurrentCheque")), [Cheque(Guid.NewGuid())], User, TickedAt)));
+        Assert.Equal("Payment.NoCheques", Code(() => Payment.RecordCheques(id, 1, Header(Request("CurrentCheque")), [], User, TickedAt)));
+        Assert.Equal("Payment.MoreThanRemaining",
+            Code(() => Payment.RecordCheques(id, 1, Header(Request("CurrentCheque", amount: 50_000_000)), [Cheque(id)], User, TickedAt)));
+    }
+
+    [Fact]
+    public void Notes_the_company_issues_are_checked_like_a_received_note_and_booked_to_notes_payable_reverse_of_note_receipt()
+    {
+        var id = Guid.NewGuid();
+        var terms = new NotePaymentTerms(NoteForm.Paper, NoteMaturity.Fixed, CommitmentSubject: "x", ReceivedBy: "رضا محمدی", ReceiverNationalCode: "0012345679");
+        var n1 = Note(id);
+        var n2 = Note(id, number: "N-2", amount: 60_000_000);
+        var p = Payment.RecordNotes(id, 1, Header(Request("PromissoryNote")), terms, [n1, n2], User, TickedAt);
+        Assert.Equal((100_000_000m, "رضا محمدی", (string?)null), (p.Total, p.NoteTerms!.ReceivedBy, p.NoteTerms.CommitmentSubject)); // only a guarantee has a subject
+
+        var v = PaymentVouchers.ForPayment(p, [n1, n2], null, null, "2101", Template());
+        Assert.Equal([(true, "2101"), (false, "3101"), (true, "2101"), (false, "3101")], v.Lines.Select(l => (l.IsDebit, l.AccountCode!)));
+
+        var unchecked1 = Note(id, checks: new NoteChecks(true, true, false, true, true));
+        Assert.Equal("Payment.NoteChecksIncomplete", Code(() => Payment.RecordNotes(id, 1, Header(Request("PromissoryNote")), terms, [unchecked1], User, TickedAt)));
+        Assert.Equal("Payment.NoteKindMismatch", Code(() => Payment.RecordNotes(id, 1, Header(Request("GuaranteeNote")), terms, [Note(id)], User, TickedAt)));
+        Assert.Equal("Payment.ReceiverNationalCodeInvalid",
+            Code(() => Payment.RecordNotes(id, 1, Header(Request("PromissoryNote")), terms with { ReceiverNationalCode = "123" }, [Note(id)], User, TickedAt)));
+    }
+
+    [Fact]
+    public void Guarantee_notes_on_demand_have_no_due_date_and_go_off_balance()
+    {
+        var id = Guid.NewGuid();
+        var g = Note(id, InstrumentKind.GuaranteeNote, due: null, onDemand: true, amount: 100_000_000);
+        Assert.Null(g.DueDate);
+        var p = Payment.RecordNotes(id, 1, Header(Request("GuaranteeNote")), new NotePaymentTerms(NoteForm.Paper, NoteMaturity.OnDemand, "حسن انجام کار"), [g], User, TickedAt);
+        Assert.Equal("حسن انجام کار", p.NoteTerms!.CommitmentSubject);
+        var v = PaymentVouchers.ForPayment(p, [g], null, null, "2101", Template());
+        Assert.Equal([(true, "9201"), (false, "9302")], v.Lines.Select(l => (l.IsDebit, l.AccountCode!)));
+
+        Assert.Equal("Instrument.OnDemandHasDueDate", Code(() => Note(id, InstrumentKind.GuaranteeNote, due: "1405/12/01", onDemand: true)));
+        Assert.Equal("Instrument.DueBeforeIssue", Code(() => Note(id, due: "1405/09/01")));
+    }
+
+    [Fact]
+    public void A_payable_account_not_set_leaves_the_voucher_incomplete()
+    {
+        var id = Guid.NewGuid();
+        var n = Note(id, amount: 100_000_000);
+        var p = Payment.RecordNotes(id, 1, Header(Request("PromissoryNote")), new NotePaymentTerms(NoteForm.Paper, NoteMaturity.Fixed), [n], User, TickedAt);
+        var v = PaymentVouchers.ForPayment(p, [n], null, null, "2101", new VoucherTemplate());
+        Assert.False(v.IsComplete);
+        Assert.Equal(FixedAccount.NotesPayable, v.Lines.Single(l => !l.IsDebit).Missing);
+    }
+
+    [Fact]
+    public void An_issued_note_gets_its_number_without_a_cheque_book_and_can_be_delivered()
+    {
+        var n = Note(Guid.NewGuid());
+        Assert.Equal((InstrumentState.Issued, "N-1", (Guid?)null), (n.State, n.Number, n.ChequeBookId));
+        n.Deliver(D("1405/09/05"), User, "رضا محمدی"); // a note is not in Sayad: no tick needed
+        Assert.Equal(InstrumentState.Delivered, n.State);
+        var cheque = Instrument.PrepareIssue(Guid.NewGuid(), InstrumentKind.OrdinaryCheque, Money.Rials(1), D("1405/09/05"), D("1405/09/05"), Drawer, "x", Bank, Guid.NewGuid(), User);
+        Assert.Equal("Instrument.KindNotAllowedForAction", Assert.Throws<DomainException>(() => cheque.IssueNote("1", D("1405/09/05"), User)).Code);
+        Assert.Equal("Instrument.BankAccountRequired",
+            Code(() => Instrument.PrepareIssue(Guid.NewGuid(), InstrumentKind.OrdinaryCheque, Money.Rials(1), D("1405/09/05"), D("1405/09/05"), Drawer, "x", null, Guid.NewGuid(), User)));
+    }
+
+    private static string Code(Func<object> act) => Assert.Throws<DomainException>(() => act()).Code;
+}

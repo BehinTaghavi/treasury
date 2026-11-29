@@ -46,6 +46,18 @@ public enum FixedAccount
 
     /// <summary>«سفته های در جریان وصول»: notes at the bank for collection, with the bank account's تفصیل (owner's table «واگذاری سفته به بانک»).</summary>
     NotesInCollection,
+
+    /// <summary>
+    /// «اسناد پرداختنی»: post-dated cheques and ordinary notes the company issued, with the beneficiary's تفصیل (owner's table «پرداخت چک مدت
+    /// دار» and «پرداخت سفته عادی»).
+    /// </summary>
+    NotesPayable,
+
+    /// <summary>«چک انتظامی به عهده شرکت»: guarantee cheques the company issued (owner's table «پرداخت چک انتظامی»).</summary>
+    GuaranteeChequesByCompany,
+
+    /// <summary>«سفته انتظامی به عهده شرکت»: guarantee notes the company issued (owner's table «پرداخت سفته انتظامی»).</summary>
+    GuaranteeNotesByCompany,
 }
 
 /// <summary>A cheque receipt that replaces a cheque: the old cheque and where it was when replaced (owner's item 14 (d)).</summary>
@@ -399,6 +411,9 @@ public enum VoucherSource
 {
     Receipt,
     ChequeStep,
+
+    /// <summary>A payment sheet («برگ پرداخت»): cheques, cash or notes paid on an approved payment request; step 0.</summary>
+    Payment,
 }
 
 /// <summary>

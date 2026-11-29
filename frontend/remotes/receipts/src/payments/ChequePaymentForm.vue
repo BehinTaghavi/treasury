@@ -1,0 +1,247 @@
+<script setup lang="ts">
+/**
+ * «پرداخت از طریق چک» (new-version manual «پرداخت چک (صدور چک)»): an approved request to be paid by cheque is chosen and its details are
+ * carried to the form. One request may be paid with several cheques from several bank accounts («ثبت چک بعدی»), some current and some
+ * post-dated; the first cheque takes the remaining amount, each next one what is still left. Each cheque takes the next unused sheet of
+ * the chosen cheque book unless a sheet number is typed. The date is today's and may be moved back no earlier than the last cheque sheet
+ * and the request. The voucher is shown under the form while it is filled. After saving, each cheque is ticked «ثبت صیادی شد» and then
+ * handed to its beneficiary; the sheet can be printed for the signatures.
+ */
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { amountInWords, createApi, formatAmount, normaliseJalali, parseAmount, todayJalali, toLatinDigits, translate, type Locale } from '@treasury/ui-kit'
+import AmountInput from '@treasury/ui-kit/AmountInput.vue'
+import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
+import { useLookups } from '../lookups'
+import VoucherTable, { type Voucher } from '../VoucherTable.vue'
+import RequestPicker from './RequestPicker.vue'
+import SignerPicker from './SignerPicker.vue'
+import IssuedInstruments from './IssuedInstruments.vue'
+import PaymentPrint from './PaymentPrint.vue'
+import { chequeKindNames, remainingOf, useApproved, type PaymentSheet } from './payments'
+
+interface Book { id: string; bankAccountId: string; serial: string; nextSheet: number | null; remainingSheets: number; isActive: boolean; serialDigits: number }
+interface Line { key: number; accountId: string; bookId: string; kind: string; dueDate: string; amount: string; sheet: string; rate: string }
+
+const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; requestId?: string }>(),
+  { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, requestId: '' })
+const emit = defineEmits<{ saved: [id: string] }>()
+const api = createApi({ baseUrl: props.apiBase, token: props.token })
+const fa = computed(() => props.locale === 'fa')
+const t = (f: string, e: string) => (fa.value ? f : e)
+const money = (n: number) => formatAmount(n, props.locale)
+const num = (n: number) => (fa.value ? n.toLocaleString('fa-IR', { useGrouping: false }) : String(n))
+const L = useLookups(api)
+const A = useApproved(api)
+const year = computed(() => props.fiscalYear ?? Number(todayJalali().slice(0, 4)))
+
+const requestId = ref(props.requestId)
+const request = computed(() => A.approved.value.find(r => r.id === requestId.value) ?? null)
+const date = ref(todayJalali())
+const note = ref('')
+const signerIds = ref<string[]>([])
+const signersShort = ref(false)
+const books = ref<Book[]>([])
+const refTitle = (id: string | null | undefined) => L.references.value.find(r => r.id === id)?.name ?? ''
+const group = computed(() => L.groups.value.find(g => g.id === request.value?.purposeGroupId))
+const department = (id: string | null) => L.departments.value.find(d => d.id === id)?.name ?? ''
+const accountTitle = (id: string | null) => { const a = L.bankAccounts.value.find(x => x.id === id); return a ? L.accountTitle(a) : '' }
+
+/** Accounts with an active cheque book, in the request's currency. */
+const accountChoices = computed<Choice[]>(() => L.bankAccounts.value
+  .filter(a => a.isActive && books.value.some(b => b.bankAccountId === a.id && b.isActive) && (!request.value || a.currencyCode === request.value.currency))
+  .map(a => ({ value: a.id, label: L.accountTitle(a) })))
+const bookChoices = (l: Line): Choice[] => books.value.filter(b => b.bankAccountId === l.accountId && b.isActive)
+  .map(b => ({ value: b.id, label: t(`سری ${b.serial} – برگ بعدی ${b.nextSheet ?? '—'}`, `Series ${b.serial} – next ${b.nextSheet ?? '—'}`) }))
+const kindChoices = computed<Choice[]>(() => {
+  const guarantee = request.value?.method === 'GuaranteeCheque'
+  return Object.entries(chequeKindNames).filter(([k]) => (k === 'Guarantee') === guarantee).map(([value, [f, e]]) => ({ value, label: fa.value ? f : e }))
+})
+const foreign = computed(() => !!request.value && request.value.currency !== 'IRR')
+
+let nextKey = 1
+const defaultKind = () => (request.value?.method === 'GuaranteeCheque' ? 'Guarantee' : request.value?.method === 'PostDatedCheque' ? 'PostDated' : 'Current')
+const lines = ref<Line[]>([])
+const total = computed(() => lines.value.reduce((s, l) => s + (parseAmount(l.amount) ?? 0), 0))
+const left = computed(() => (request.value ? remainingOf(request.value) - total.value : 0))
+function blank(amount: number): Line {
+  const from = request.value?.payFromKind === 'BankAccount' ? request.value.payFromId ?? '' : ''
+  const accountId = accountChoices.value.some(c => c.value === from) ? from : (accountChoices.value[0]?.value ?? '')
+  const bookId = books.value.find(b => b.bankAccountId === accountId && b.isActive)?.id ?? ''
+  return { key: nextKey++, accountId, bookId, kind: defaultKind(), dueDate: defaultKind() === 'PostDated' ? request.value?.dueDate ?? '' : '', amount: amount > 0 ? String(amount) : '', sheet: '', rate: '' }
+}
+/** «ثبت چک بعدی»: the next cheque takes what is still left of the request, from the same account. */
+function nextLine() {
+  const last = lines.value[lines.value.length - 1]
+  const l = blank(left.value)
+  if (last) Object.assign(l, { accountId: last.accountId, bookId: last.bookId, kind: last.kind, rate: last.rate })
+  lines.value.push(l)
+}
+function onAccount(l: Line, id: string) {
+  l.accountId = id
+  l.bookId = books.value.find(b => b.bankAccountId === id && b.isActive)?.id ?? ''
+}
+watch(request, r => { lines.value = r ? [blank(remainingOf(r))] : []; preview.value = null })
+
+// ---- request, preview, save ----
+function body(): { body: Record<string, unknown> } | { error: string } {
+  if (!request.value) return { error: 'Payment.RequestRequired' }
+  if (!normaliseJalali(date.value)) return { error: 'FiscalDate.Invalid' }
+  if (!lines.value.length) return { error: 'Payment.NoCheques' }
+  for (const l of lines.value) {
+    if (!l.accountId) return { error: 'Payment.BankAccountNotFound' }
+    if (!l.bookId) return { error: 'Payment.ChequeBookNotFound' }
+    if (parseAmount(l.amount) === null) return { error: 'Money.NotPositive' }
+    if (l.kind === 'PostDated' && !normaliseJalali(l.dueDate)) return { error: 'Payment.PostDatedDueDate' }
+    if (foreign.value && !(parseAmount(l.rate) ?? 0)) return { error: 'Money.RateRequired' }
+  }
+  if (signersShort.value) return { error: 'Receipt.SignersTooFew' }
+  return {
+    body: {
+      paymentRequestId: request.value.id, date: normaliseJalali(date.value), note: note.value.trim() || null, signerIds: signerIds.value,
+      cheques: lines.value.map(l => ({
+        bankAccountId: l.accountId, chequeBookId: l.bookId, kind: l.kind, amount: parseAmount(l.amount), dueDate: l.kind === 'PostDated' ? normaliseJalali(l.dueDate) : null,
+        sheetNumber: l.sheet.trim() ? Number(toLatinDigits(l.sheet.trim())) : null, rateToRial: foreign.value ? parseAmount(l.rate) : null,
+      })),
+    },
+  }
+}
+
+const preview = ref<Voucher | null>(null)
+const previewHint = ref('')
+let timer: ReturnType<typeof setTimeout> | undefined
+let run = 0
+watch([lines, date, signerIds], () => { clearTimeout(timer); timer = setTimeout(refreshPreview, 400) }, { deep: true })
+async function refreshPreview() {
+  const mine = ++run
+  const req = body()
+  if ('error' in req) { preview.value = null; previewHint.value = translate(req.error, props.locale); return }
+  const r = await api.post<Voucher>('/api/cashflow/payments/cheques/voucher-preview', req.body)
+  if (mine !== run) return
+  preview.value = r.ok ? r.value : null
+  previewHint.value = r.ok ? '' : translate(r.code, props.locale)
+}
+
+const saving = ref(false)
+const message = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
+const saved = ref<PaymentSheet | null>(null)
+const printing = ref(false)
+async function reloadSaved() {
+  if (!saved.value) return
+  const r = await api.get<PaymentSheet>(`/api/cashflow/payments/${saved.value.id}`)
+  if (r.ok) saved.value = r.value
+}
+async function save(thenPrint = false) {
+  message.value = null
+  const req = body()
+  if ('error' in req) { message.value = { kind: 'error', text: translate(req.error, props.locale) }; return }
+  saving.value = true
+  try {
+    const r = await api.post<string>('/api/cashflow/payments/cheques', req.body)
+    if (!r.ok) { message.value = { kind: 'error', text: translate(r.code, props.locale) }; return }
+    const got = await api.get<PaymentSheet>(`/api/cashflow/payments/${r.value}`)
+    saved.value = got.ok ? got.value : null
+    printing.value = false
+    message.value = { kind: 'ok', text: t(`برگ پرداخت چک شمارهٔ ${got.ok ? num(got.value.number) : ''} ثبت شد. پس از ثبت هر چک در سامانهٔ صیاد، «ثبت صیادی شد» را تیک بزنید و سپس چک را تحویل دهید.`,
+      `Cheque payment sheet no. ${got.ok ? got.value.number : ''} saved. Tick «recorded in Sayad» for each cheque once it is recorded there, then hand it over.`) }
+    emit('saved', r.value)
+    requestId.value = ''
+    note.value = ''
+    await Promise.all([A.load(year.value), loadBooks()])
+    if (thenPrint && saved.value) await print()
+  } finally {
+    saving.value = false
+  }
+}
+async function print() { printing.value = true; await nextTick(); window.print() }
+async function loadBooks() {
+  const r = await api.get<Book[]>('/api/cashflow/cheque-books')
+  if (r.ok) books.value = r.value
+}
+function onKey(e: KeyboardEvent) { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void save() } }
+onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBooks()]); if (request.value) lines.value = [blank(remainingOf(request.value))] })
+</script>
+
+<template>
+  <form class="tr-form" @keydown="onKey" @submit.prevent="save()">
+    <RequestPicker v-model="requestId" :requests="A.ofKind('Cheques')" :locale="locale" :department-name="department"
+                   :ref-titles="[refTitle(group?.reference1Id), refTitle(group?.reference2Id)]" />
+
+    <fieldset>
+      <legend>{{ t('مشخصات برگ پرداخت', 'Payment sheet') }}</legend>
+      <label>{{ t('شماره سریال برگ پرداخت', 'Sheet no.') }} <span class="tr-box">{{ t('خودکار – پس از ثبت', 'Given when saved') }}</span></label>
+      <label class="req">{{ t('تاریخ صدور / پرداخت', 'Date') }} <input v-model="date" dir="ltr" placeholder="1405/09/08" /></label>
+      <label>{{ t('ساعت', 'Time') }} <span class="tr-box">{{ t('ساعت کامپیوتر هنگام ثبت', "The computer's time when saved") }}</span></label>
+    </fieldset>
+
+    <fieldset class="tr-block">
+      <legend>{{ t('چک‌های صادره', 'Cheques') }}</legend>
+      <p v-if="!request" class="muted small">{{ t('ابتدا درخواست وجه را انتخاب کنید.', 'Choose the payment request first.') }}</p>
+      <div v-else class="tr-scroll">
+        <table class="tr-table">
+          <thead>
+            <tr><th>{{ t('ردیف', 'No.') }}</th><th>{{ t('نوع چک', 'Kind') }}</th><th>{{ t('شماره حساب جاری', 'Current account') }}</th><th>{{ t('دسته چک', 'Cheque book') }}</th>
+              <th>{{ t('شماره چک', 'Cheque no.') }}</th><th>{{ t('سررسید', 'Due') }}</th><th>{{ t('مبلغ', 'Amount') }}</th><th v-if="foreign">{{ t('نرخ ارز', 'Rate') }}</th><th /></tr>
+          </thead>
+          <tbody>
+            <tr v-for="(l, i) in lines" :key="l.key">
+              <td class="num">{{ num(i + 1) }}</td>
+              <td style="min-width: 9rem"><SearchSelect v-model="l.kind" :options="kindChoices" :aria-label="t(`نوع چک ردیف ${num(i + 1)}`, `Kind of cheque ${i + 1}`)" /></td>
+              <td style="min-width: 14rem" class="req">
+                <SearchSelect :model-value="l.accountId" :options="accountChoices" required :aria-label="t(`حساب بانکی ردیف ${num(i + 1)}`, `Bank account of cheque ${i + 1}`)"
+                              :none-text="t('حساب جاری با دسته چک فعال تعریف نشده است', 'No account with an active cheque book')" @update:model-value="onAccount(l, $event)" />
+              </td>
+              <td style="min-width: 11rem"><SearchSelect v-model="l.bookId" :options="bookChoices(l)" required :aria-label="t(`دسته چک ردیف ${num(i + 1)}`, `Cheque book of cheque ${i + 1}`)" /></td>
+              <td><input v-model="l.sheet" dir="ltr" inputmode="numeric" :placeholder="t('خودکار', 'Next')" :aria-label="t(`شماره چک ردیف ${num(i + 1)}`, `Number of cheque ${i + 1}`)" /></td>
+              <td :class="{ req: l.kind === 'PostDated' }">
+                <input v-if="l.kind === 'PostDated'" v-model="l.dueDate" dir="ltr" placeholder="1405/12/01" :aria-label="t(`سررسید ردیف ${num(i + 1)}`, `Due date of cheque ${i + 1}`)" />
+                <input v-else class="ro" disabled :value="l.kind === 'Current' ? (normaliseJalali(date) ?? date) : t('ندارد', 'none')" />
+              </td>
+              <td class="req"><AmountInput v-model="l.amount" :decimals="foreign ? 2 : 0" :aria-label="t(`مبلغ ردیف ${num(i + 1)}`, `Amount of cheque ${i + 1}`)" /></td>
+              <td v-if="foreign" class="req"><AmountInput v-model="l.rate" :decimals="0" :aria-label="t(`نرخ ارز ردیف ${num(i + 1)}`, `Rate of cheque ${i + 1}`)" /></td>
+              <td><button type="button" class="tr-link danger" @click="lines.splice(i, 1)">{{ t('حذف', 'Remove') }}</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-if="request" class="tr-buttons" style="margin-top: .6rem">
+        <button type="button" class="tr-secondary" @click="nextLine">{{ t('+ ثبت چک بعدی', '+ Next cheque') }}</button>
+        <span class="muted small">{{ t('یک درخواست وجه ممکن است با چند چک و از چند حساب بانکی پرداخت شود.', 'One request may be paid with several cheques from several accounts.') }}</span>
+      </div>
+      <div v-if="request" class="tr-totals">
+        <span><span class="muted">{{ t('جمع چک‌ها:', 'Total:') }}</span> <strong class="num">{{ money(total) }} {{ request.currency }}</strong></span>
+        <span><span class="muted">{{ t('باقیماندهٔ درخواست پس از این برگ:', 'Left on the request after this sheet:') }}</span>
+          <strong :class="['num', { 'tr-missing': left < 0 }]">{{ money(left) }}</strong></span>
+        <span class="wide3"><span class="muted">{{ t('جمع به حروف:', 'In words:') }}</span> <strong>{{ amountInWords(total) }} {{ request.currency === 'IRR' ? t('ریال', 'Rial') : request.currency }}</strong></span>
+      </div>
+    </fieldset>
+
+    <fieldset class="tr-block">
+      <legend>{{ t('امضا و توضیحات', 'Signatures and remarks') }}</legend>
+      <SignerPicker v-model="signerIds" v-model:short="signersShort" :api="api" document="ChequePaymentSheet" :title="['برگ پرداخت چک', 'cheque payment sheet']" :locale="locale" />
+      <label style="margin-top: .6rem">{{ t('توضیحات', 'Remarks') }} <textarea v-model="note" rows="2" maxlength="500" /></label>
+      <p class="muted small" style="margin: .4rem 0 0">{{ t('چاپ مشخصات روی برگهٔ چک (حذف حواله‌کرد، در وجه حامل، غیر قابل انتقال …) با چاپ چک ساخته می‌شود.',
+        'Printing on the cheque itself (bearer, not transferable …) comes with cheque printing.') }}</p>
+    </fieldset>
+
+    <div class="tr-buttons">
+      <button type="submit" :disabled="saving">{{ t('ثبت برگ پرداخت (Ctrl+Enter)', 'Save sheet (Ctrl+Enter)') }}</button>
+      <button type="button" class="tr-secondary" :disabled="saving" @click="save(true)">{{ t('ثبت و چاپ برگ پرداخت', 'Save and print') }}</button>
+      <button v-if="saved" type="button" class="tr-secondary" @click="print">{{ t(`چاپ برگ پرداخت شمارهٔ ${num(saved.number)}`, `Print sheet no. ${saved.number}`) }}</button>
+    </div>
+    <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
+    <fieldset v-if="saved" class="tr-block">
+      <legend>{{ t(`چک‌های برگ پرداخت شمارهٔ ${num(saved.number)}`, `Cheques of sheet no. ${saved.number}`) }}</legend>
+      <IssuedInstruments :lines="saved.instruments ?? []" :api-base="apiBase" :locale="locale" :token="token" :account-title="accountTitle" @changed="reloadSaved" />
+    </fieldset>
+    <VoucherTable v-if="preview" :voucher="preview" :locale="locale" :account-name="L.accountName" />
+    <p v-else class="muted small">{{ t('سند حسابداری این پرداخت پس از تکمیل فرم اینجا نمایش داده می‌شود.', 'The voucher of this payment is shown here once the form is filled in.') }}
+      <template v-if="previewHint"> ({{ previewHint }})</template></p>
+    <PaymentPrint v-if="saved && printing" :api="api" :api-base="apiBase" :sheet="saved" :locale="locale" :account-title="accountTitle"
+                  :department-name="department(saved.departmentId)" />
+  </form>
+</template>
+
+<style scoped src="../receipts.css"></style>
+<style scoped>
+.tr-missing { color: #b42318; }
+</style>

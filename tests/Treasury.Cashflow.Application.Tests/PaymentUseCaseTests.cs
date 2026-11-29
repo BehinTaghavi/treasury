@@ -1,0 +1,274 @@
+using Treasury.BuildingBlocks.Domain;
+using Treasury.Cashflow.Application.Abstractions;
+using Treasury.Cashflow.Application.Payments;
+using Treasury.Cashflow.Domain.ChequeBooks;
+using Treasury.Cashflow.Domain.Instruments;
+using Treasury.Cashflow.Domain.Payments;
+using Treasury.Cashflow.Domain.Receipts;
+using Treasury.Cashflow.Domain.Vouchers;
+using Treasury.Cashflow.Infrastructure.InMemory;
+using Xunit;
+
+namespace Treasury.Cashflow.Application.Tests;
+
+/// <summary>
+/// Payments (new-version manual «ج-عملیات پرداخت»): approved payment requests paid on a sheet of their method — cheques from one or more
+/// bank accounts, cash from a cash desk, promissory notes the company issues (the reverse of the note receipt) — with the payment recorded
+/// on the request and the voucher of the owner's template table.
+/// </summary>
+public sealed class PaymentUseCaseTests : IDisposable
+{
+    private readonly InMemoryDatabase _db = new();
+    private readonly InMemoryVoucherStore _vouchers = new();
+    private readonly FakeReceiptReference _reference = new();
+    private readonly FakePaymentRequests _requests = new();
+    private readonly Banks _banks = new();
+    private readonly PaymentUseCases _payments;
+    private readonly Guid _book = Guid.NewGuid();
+    private readonly Guid _book2 = Guid.NewGuid();
+
+    public PaymentUseCaseTests()
+    {
+        var uow = new InMemoryUnitOfWork(_db);
+        _payments = new PaymentUseCases(
+            uow, new InMemoryPaymentRepository(_db), new InMemoryInstrumentRepository(_db), new InMemoryChequeBookRepository(_db), _banks, new FakeReceiptAccounts(),
+            _reference, _requests, new DevelopmentPolicies().OpenYear(1405), new InMemoryIdempotencyStore(_db), new User(),
+            new InMemoryVoucherTemplateRepository(_vouchers), new InMemoryConfirmedVoucherRepository(_vouchers), new Clock("1405/09/08"));
+        var books = new InMemoryChequeBookRepository(_db);
+        uow.ExecuteAsync(async ct =>
+        {
+            await books.AddAsync(ChequeBook.Register(_book, Banks.Mellat, "1234", 100100, 100124), ct);
+            await books.AddAsync(ChequeBook.Register(_book2, Banks.Melli, "5678", 567800, 567824), ct);
+            return 0;
+        }, CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    public void Dispose() => _db.Dispose();
+
+    private static string Key() => Guid.NewGuid().ToString();
+
+    private Guid Request(string method, decimal amount = 100_000_000, string currency = "IRR", string state = "Approved")
+    {
+        var id = Guid.NewGuid();
+        _requests.Requests[id] = new(id, 21, state, "300001", "پیمانکار الف", FakeReceiptReference.PaymentGroup, "خرید مواد اولیه", amount, currency, 0,
+            "1405/09/01", method, "فاکتور ۵۵");
+        return id;
+    }
+
+    private static NoteChecks All => new(true, true, true, true, true);
+
+    private static ChequeLineInput Line(Guid account, Guid book, IssuedChequeKind kind, decimal amount, string? due = null, long? SheetNumber = null) =>
+        new(account, book, kind, amount, due, SheetNumber);
+
+    [Fact]
+    public async Task Cheques_from_two_accounts_pay_one_request_take_the_next_sheets_and_record_the_payment_on_the_request_manual()
+    {
+        var request = Request("CurrentCheque");
+        var r = await _payments.PayChequesAsync(new(Key(), request, "1405/09/05",
+        [
+            new(Banks.Mellat, _book, IssuedChequeKind.Current, 60_000_000),
+            new(Banks.Melli, _book2, IssuedChequeKind.PostDated, 40_000_000, "1405/11/01"),
+        ]), CancellationToken.None);
+
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        var v = (await _payments.GetAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal(("Cheques", 1, 100_000_000m, 21, "پیمانکار الف"), (v.Kind, v.Number, v.Total, v.RequestNumber, v.BeneficiaryName));
+        Assert.Equal([("100100", "OrdinaryCheque", "1405/09/05", "Issued"), ("567800", "PostDatedCheque", "1405/11/01", "Issued")],
+            v.Instruments!.OrderBy(i => i.Number).Select(i => (i.Number!, i.Kind, i.DueDate!, i.State)));
+        Assert.All(v.Instruments!, i => Assert.True(i.SayadRegistrationRequired)); // delivered only after «ثبت صیادی شد»
+        Assert.Equal(("Paid", 100_000_000m), (_requests.Requests[request].State, _requests.Requests[request].PaidAmount));
+        Assert.Contains(Banks.Mellat, _banks.InUse);
+
+        // The next sheet of the cheque books is the one after.
+        var next = await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque"), "1405/09/06", [new(Banks.Mellat, _book, IssuedChequeKind.Current, 1_000)]),
+            CancellationToken.None);
+        var second = (await _payments.GetAsync(next.Value, CancellationToken.None))!;
+        Assert.Equal((2, "100101"), (second.Number, second.Instruments![0].Number));
+    }
+
+    [Fact]
+    public async Task The_voucher_of_a_cheque_sheet_follows_the_owner_table_and_is_confirmed_once()
+    {
+        var template = new InMemoryVoucherTemplateRepository(_vouchers);
+        await template.SaveAsync(new VoucherTemplate(new Dictionary<FixedAccount, string> { [FixedAccount.NotesPayable] = "3101" }), CancellationToken.None);
+        var cmd = new PayChequesCommand(Key(), Request("PostDatedCheque"), "1405/09/05", [new(Banks.Mellat, _book, IssuedChequeKind.PostDated, 100_000_000, "1405/12/01")]);
+        var preview = await _payments.PreviewChequesAsync(cmd, CancellationToken.None);
+        Assert.True(preview.IsSuccess, preview.ErrorCode);
+        Assert.Equal([(true, "2101", "300001"), (false, "3101", "300001")], preview.Value!.Lines.Select(l => (l.IsDebit, l.AccountCode!, l.DetailCode!)));
+        Assert.Empty(await _payments.ListAsync(1405, null, CancellationToken.None)); // a preview saves nothing
+
+        var id = (await _payments.PayChequesAsync(cmd, CancellationToken.None)).Value;
+        Assert.True((await _payments.ConfirmVoucherAsync(Key(), id, CancellationToken.None)).IsSuccess);
+        Assert.Equal("Voucher.AlreadyConfirmed", (await _payments.ConfirmVoucherAsync(Key(), id, CancellationToken.None)).ErrorCode);
+        Assert.NotNull((await _payments.VoucherAsync(id, CancellationToken.None))!.ConfirmedBy);
+        Assert.True((await _payments.ListAsync(1405, PaymentKind.Cheques, CancellationToken.None)).Single().VoucherConfirmed);
+    }
+
+    [Fact]
+    public async Task A_cheque_sheet_is_refused_when_the_rules_are_broken()
+    {
+        async Task<string?> Pay(Guid request, params ChequeLineInput[] lines) =>
+            (await _payments.PayChequesAsync(new(Key(), request, "1405/09/05", lines), CancellationToken.None)).ErrorCode;
+        var request = Request("CurrentCheque");
+        Assert.Equal("Payment.RequestNotApproved", await Pay(Request("CurrentCheque", state: "Registered"), Line(Banks.Mellat, _book, IssuedChequeKind.Current, 1)));
+        Assert.Equal("Payment.MethodMismatch", await Pay(Request("Cash"), Line(Banks.Mellat, _book, IssuedChequeKind.Current, 1)));
+        Assert.Equal("Payment.MoreThanRemaining", await Pay(request, Line(Banks.Mellat, _book, IssuedChequeKind.Current, 100_000_001)));
+        Assert.Equal("Payment.PostDatedDueDate", await Pay(request, Line(Banks.Mellat, _book, IssuedChequeKind.PostDated, 1, "1405/09/05")));
+        Assert.Equal("ChequeBook.WrongAccount", await Pay(request, Line(Banks.Melli, _book, IssuedChequeKind.Current, 1)));
+        Assert.Equal("Payment.BankAccountInactive", await Pay(request, Line(Banks.Closed, _book, IssuedChequeKind.Current, 1)));
+        Assert.Equal("ChequeBook.SheetOutOfRange", await Pay(request, Line(Banks.Mellat, _book, IssuedChequeKind.Current, 1, SheetNumber: 999)));
+        Assert.Equal("Payment.ChequeKindMismatch", await Pay(Request("GuaranteeCheque"), Line(Banks.Mellat, _book, IssuedChequeKind.Current, 1)));
+        Assert.Equal("Payment.NoCheques", await Pay(request));
+        Assert.Empty(await _payments.ListAsync(1405, null, CancellationToken.None));
+        Assert.Equal(0m, _requests.Requests[request].PaidAmount);
+
+        // A sheet already used is not given twice: the refused sheets above were never taken.
+        Assert.Null(await Pay(request, Line(Banks.Mellat, _book, IssuedChequeKind.Current, 1, SheetNumber: 100100)));
+        Assert.Equal("ChequeBook.SheetAlreadyUsed", await Pay(request, Line(Banks.Mellat, _book, IssuedChequeKind.Current, 1, SheetNumber: 100100)));
+    }
+
+    [Fact]
+    public async Task Cash_is_paid_from_a_cash_desk_for_what_remains_and_dated_on_or_after_the_last_cash_sheet_manual()
+    {
+        var request = Request("Cash", 30_000_000);
+        var first = await _payments.PayCashAsync(new(Key(), request, "1405/09/06", FakeReceiptAccounts.Desk, 10_000_000), CancellationToken.None);
+        Assert.True(first.IsSuccess, first.ErrorCode);
+        Assert.Equal("Payment.BeforeLastSheet", (await _payments.PayCashAsync(new(Key(), request, "1405/09/05", FakeReceiptAccounts.Desk), CancellationToken.None)).ErrorCode);
+        Assert.Equal("Payment.DateInFuture", (await _payments.PayCashAsync(new(Key(), request, "1405/09/09", FakeReceiptAccounts.Desk), CancellationToken.None)).ErrorCode);
+        Assert.Equal("Payment.CashDeskInactive", (await _payments.PayCashAsync(new(Key(), request, null, FakeReceiptAccounts.ClosedDesk), CancellationToken.None)).ErrorCode);
+
+        var rest = await _payments.PayCashAsync(new(Key(), request, null, FakeReceiptAccounts.Desk), CancellationToken.None); // today, the remaining 20 million
+        Assert.True(rest.IsSuccess, rest.ErrorCode);
+        var v = (await _payments.GetAsync(rest.Value, CancellationToken.None))!;
+        Assert.Equal((2, "1405/09/08", 20_000_000m, FakeReceiptAccounts.Desk), (v.Number, v.Date, v.Total, v.CashDeskId!.Value));
+        Assert.Equal("Paid", _requests.Requests[request].State);
+
+        var voucher = (await _payments.VoucherAsync(rest.Value, CancellationToken.None))!;
+        Assert.Equal([(true, "2101", "300001"), (false, "1101", "500001")], voucher.Lines.Select(l => (l.IsDebit, l.AccountCode!, l.DetailCode!)));
+    }
+
+    [Fact]
+    public async Task A_retried_command_records_the_same_sheet_and_does_not_pay_the_request_twice()
+    {
+        var request = Request("Cash", 30_000_000);
+        var key = Key();
+        var a = await _payments.PayCashAsync(new(key, request, null, FakeReceiptAccounts.Desk, 10_000_000), CancellationToken.None);
+        var b = await _payments.PayCashAsync(new(key, request, null, FakeReceiptAccounts.Desk, 10_000_000), CancellationToken.None);
+        Assert.Equal(a.Value, b.Value);
+        Assert.Equal(PaymentUseCases.SheetIdOf(key), a.Value);
+        Assert.Equal(10_000_000m, _requests.Requests[request].PaidAmount);
+        Assert.Single(await _payments.ListAsync(1405, PaymentKind.Cash, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Notes_the_company_issues_are_handed_over_on_the_sheet_reverse_of_the_note_receipt()
+    {
+        var request = Request("PromissoryNote");
+        var terms = new NotePaymentTermsInput(NoteForm.Paper, NoteMaturity.Fixed, ReceivedBy: "رضا محمدی", ReceiverNationalCode: "0012345679",
+            Attachments: new NoteAttachments(Contract: true));
+        var r = await _payments.PayNotesAsync(new(Key(), request, "1405/09/05", terms,
+            [new("T-1001", "1405/12/01", 60_000_000, All), new("T-1002", "1406/01/15", 40_000_000, All)]), CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        var v = (await _payments.GetAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal(("Notes", 100_000_000m, "رضا محمدی", true), (v.Kind, v.Total, v.NoteTerms!.ReceivedBy, v.NoteTerms.Attachments.Contract));
+        Assert.Equal([("T-1001", "PromissoryNote", "Delivered"), ("T-1002", "PromissoryNote", "Delivered")],
+            v.Instruments!.OrderBy(i => i.Number).Select(i => (i.Number!, i.Kind, i.State)));
+        Assert.All(v.Instruments!, i => Assert.False(i.SayadRegistrationRequired));
+        Assert.True(v.Instruments![0].Details!.Checks!.IsComplete(onDemand: false));
+        Assert.Equal("Paid", _requests.Requests[request].State);
+
+        Assert.Equal("Payment.NoteChecksIncomplete", (await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote"), null, terms,
+            [new("T-2", "1405/12/01", 1, new NoteChecks(true, true, true, false, true))]), CancellationToken.None)).ErrorCode);
+        Assert.Equal("Payment.SameInstrumentTwice", (await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote"), null, terms,
+            [new("T-3", "1405/12/01", 1, All), new("T-3", "1405/12/01", 1, All)]), CancellationToken.None)).ErrorCode);
+    }
+
+    [Fact]
+    public async Task Guarantee_notes_on_demand_follow_the_signature_rule_of_the_note_payment_sheet()
+    {
+        var ceo = new SignerFact(Guid.NewGuid(), "علی رضایی", "مدیر عامل");
+        _reference.NoteReceiptRule = null;
+        var rules = new Rules(_reference) { NotePaymentSheet = new SignatureRuleFact(1, [ceo], []) };
+        var payments = new PaymentUseCases(
+            new InMemoryUnitOfWork(_db), new InMemoryPaymentRepository(_db), new InMemoryInstrumentRepository(_db), new InMemoryChequeBookRepository(_db), _banks,
+            new FakeReceiptAccounts(), rules, _requests, new DevelopmentPolicies().OpenYear(1405), new InMemoryIdempotencyStore(_db), new User(),
+            new InMemoryVoucherTemplateRepository(_vouchers), new InMemoryConfirmedVoucherRepository(_vouchers), new Clock("1405/09/08"));
+        var terms = new NotePaymentTermsInput(NoteForm.Paper, NoteMaturity.OnDemand, CommitmentSubject: "حسن انجام قرارداد ۴۵");
+        var request = Request("GuaranteeNote");
+        Assert.Equal("Receipt.CompulsorySignerMissing",
+            (await payments.PayNotesAsync(new(Key(), request, null, terms, [new("G-1", null, 100_000_000, All with { PaymentDate = false })]), CancellationToken.None)).ErrorCode);
+        var r = await payments.PayNotesAsync(new(Key(), request, null, terms, [new("G-1", null, 100_000_000, All with { PaymentDate = false })], [ceo.Id]),
+            CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        var v = (await payments.GetAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal(("GuaranteeNote", (string?)null, "علی رضایی", "حسن انجام قرارداد ۴۵"),
+            (v.Instruments![0].Kind, v.Instruments[0].DueDate, v.Signers.Single().Name, v.NoteTerms!.CommitmentSubject));
+    }
+
+    [Fact]
+    public async Task Requests_service_refusals_stop_the_whole_sheet()
+    {
+        var request = Request("CurrentCheque");
+        _requests.Refuse = "PaymentRequest.Overpaid";
+        var r = await _payments.PayChequesAsync(new(Key(), request, null, [new(Banks.Mellat, _book, IssuedChequeKind.Current, 1)]), CancellationToken.None);
+        Assert.Equal("PaymentRequest.Overpaid", r.ErrorCode);
+        Assert.Empty(await _payments.ListAsync(1405, null, CancellationToken.None));
+        _requests.Refuse = null;
+        var again = await _payments.PayChequesAsync(new(Key(), request, null, [new(Banks.Mellat, _book, IssuedChequeKind.Current, 1)]), CancellationToken.None);
+        Assert.Equal("100100", (await _payments.GetAsync(again.Value, CancellationToken.None))!.Instruments![0].Number); // the sheet was not taken
+    }
+
+    /// <summary>Two Rial accounts with cheque books and their ledger accounts, and one switched off.</summary>
+    private sealed class Banks : IBankAccountLookup
+    {
+        public static readonly Guid Mellat = Guid.NewGuid();
+        public static readonly Guid Melli = Guid.NewGuid();
+        public static readonly Guid Closed = Guid.NewGuid();
+
+        public HashSet<Guid> InUse { get; } = [];
+
+        public Task<BankAccountFact?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<BankAccountFact?>(
+            id == Mellat ? new(id, "0202-1", true, true, "IRR", "1102", "600001")
+            : id == Melli ? new(id, "0303-2", true, true, "IRR", "1102", "600002")
+            : id == Closed ? new(id, "0404-3", false) : null);
+
+        public Task MarkInUseAsync(Guid id, CancellationToken cancellationToken)
+        {
+            InUse.Add(id);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>reference-svc with a signature rule for the note payment sheet.</summary>
+    private sealed class Rules(FakeReceiptReference inner) : IReceiptReferenceLookup
+    {
+        public SignatureRuleFact? NotePaymentSheet { get; set; }
+
+        public Task<PayerFact?> PayerAsync(string detailCode, CancellationToken cancellationToken) => inner.PayerAsync(detailCode, cancellationToken);
+
+        public Task<PurposeGroupFact?> PurposeGroupAsync(Guid id, CancellationToken cancellationToken) => inner.PurposeGroupAsync(id, cancellationToken);
+
+        public Task<string?> BankNameAsync(Guid id, CancellationToken cancellationToken) => inner.BankNameAsync(id, cancellationToken);
+
+        public Task<LedgerAccountFact?> LedgerAccountAsync(string code, CancellationToken cancellationToken) => inner.LedgerAccountAsync(code, cancellationToken);
+
+        public Task<SignatureRuleFact?> SignatureRuleAsync(string document, CancellationToken cancellationToken) =>
+            Task.FromResult(document == PaymentUseCases.NotePaymentSheetDocument ? NotePaymentSheet : null);
+
+        public Task MarkInUseAsync(string list, Guid id, CancellationToken cancellationToken) => inner.MarkInUseAsync(list, id, cancellationToken);
+
+        public Task<string?> CompanyCityAsync(CancellationToken cancellationToken) => inner.CompanyCityAsync(cancellationToken);
+    }
+
+    private sealed class Clock(string jalali) : TimeProvider
+    {
+        private readonly DateTimeOffset _now = new(FiscalDate.ParseJalali(jalali).Value.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+    }
+
+    private sealed class User : ICurrentUser
+    {
+        public string UserId => "treasurer-1";
+    }
+}

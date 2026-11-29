@@ -183,7 +183,8 @@ def test_the_scripts_can_run_again_over_data_that_uses_the_newest_states_account
             for state in ("SayadRegistered", "InLegal"):                                   # states of 033
                 insert_instrument(c, 1405, state=state)
             for key in ("ProtestedChequesInLegal", "GuaranteeChequesInLegal",              # fixed accounts of 035
-                        "GuaranteeNotesForCompany", "NotesInCollection"):                  # and of 039 and 041
+                        "GuaranteeNotesForCompany", "NotesInCollection",                   # and of 039 and 041
+                        "NotesPayable", "GuaranteeChequesByCompany", "GuaranteeNotesByCompany"):  # and of 043
                 c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES (%s, '1')", (key,))
             c.execute(                                                                     # receipt kind of 039
                 """INSERT INTO cashflow.receipt (fiscal_year, id, kind, number, receipt_date, payer_id, payer_name, payer_detail_code,
@@ -944,3 +945,35 @@ def test_signatories_are_unique_and_a_signature_rule_keeps_its_numbers_together(
                 c.execute("SELECT 1 FROM reference.signatory")
         c.rollback()
 
+
+
+def test_a_payment_sheet_is_numbered_once_per_kind_written_once_and_has_its_voucher(db):
+    # 043_cashflow_payments.sql: payment sheets («برگ پرداخت») of cheques, cash and notes; their vouchers are step 0 like a receipt's.
+    add = """INSERT INTO cashflow.payment (fiscal_year, id, kind, number, payment_date, payment_request_id, beneficiary_detail_code, total, currency,
+                 total_rial, state, data, recorded_by, recorded_at)
+             VALUES (1405, %s, %s, %s, '2026-11-29', %s, '300001', 1000, 'IRR', 1000, 'Recorded', '{}', 'treasurer', now())"""
+    voucher = """INSERT INTO cashflow.voucher (fiscal_year, id, source, source_id, step, operation, voucher_date, lines, total_rial, confirmed_by, confirmed_at)
+                 VALUES (1405, %s, 'Payment', %s, %s, 'پرداخت نقدی', '2026-11-29', '[]', 1000, 'treasurer', now())"""
+    with psycopg.connect(db) as c:
+        names = {r[0] for r in c.execute("SELECT relname FROM pg_class WHERE relname LIKE 'payment_fy14%'")}
+        assert {"payment_fy1404", "payment_fy1405"} <= names
+        c.execute("SET ROLE cashflow_svc")
+        sheet = uuid.uuid4()
+        c.execute(add, (sheet, "Cash", 1, uuid.uuid4()))
+        c.execute(add, (uuid.uuid4(), "Cheques", 1, uuid.uuid4()))          # every kind has its own numbers
+        c.execute(voucher, (uuid.uuid4(), sheet, 0))
+        for statement, args, error in (
+            (add, (uuid.uuid4(), "Cash", 1, uuid.uuid4()), psycopg.errors.UniqueViolation),       # a number once per kind and year
+            (add, (uuid.uuid4(), "Transfer", 2, uuid.uuid4()), psycopg.errors.CheckViolation),    # not built yet
+            (voucher, (uuid.uuid4(), uuid.uuid4(), 1), psycopg.errors.CheckViolation),            # a sheet's voucher is step 0
+            (voucher, (uuid.uuid4(), sheet, 0), psycopg.errors.UniqueViolation),                  # and confirmed once
+            ("UPDATE cashflow.payment SET total = 1", (), psycopg.errors.InsufficientPrivilege),   # written once
+            ("DELETE FROM cashflow.payment", (), psycopg.errors.InsufficientPrivilege),
+        ):
+            with pytest.raises(error):
+                with c.transaction():
+                    c.execute(statement, args)
+        c.execute("INSERT INTO cashflow.payment_number (fiscal_year, kind, last_number) VALUES (1405, 'Notes', 1)")
+        c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES ('NotesPayable', '3101') "
+                  "ON CONFLICT (account_key) DO NOTHING")
+        c.rollback()
