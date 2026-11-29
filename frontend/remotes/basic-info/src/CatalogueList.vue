@@ -16,6 +16,7 @@ import { createApi, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from './text'
 import type { ListSpec } from './types'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Item { id: string; parentId: string | null; name: string; code: string | null; isActive: boolean; version: number; isInUse: boolean }
 
@@ -216,7 +217,7 @@ onMounted(async () => {
         <input v-model="form.code" maxlength="3" dir="ltr" autocomplete="off" />
       </label>
       <label>{{ t('نام', 'Name') }} {{ label(spec.singular) }}
-        <input v-model="form.name" maxlength="100" autocomplete="off" />
+        <VoiceInput v-model="form.name" maxlength="100" autocomplete="off" :locale="locale" />
       </label>
       <button type="submit" :disabled="busy">{{ t('افزودن', 'Add') }}</button>
     </form>

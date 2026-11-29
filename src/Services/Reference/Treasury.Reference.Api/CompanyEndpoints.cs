@@ -4,13 +4,9 @@ using Treasury.Reference.Domain.Company;
 
 namespace Treasury.Reference.Api;
 
-/// <param name="Version">The version the user saw; 0 when the profile is entered for the first time.</param>
-public sealed record CompanyProfileRequest(CompanyProfileForm Form, long Version);
+public sealed record CompanyEditRequest(CompanyForm Form, long Version);
 
-/// <summary>
-/// «مشخصات شرکت» under /api/reference/company: the company's name, addresses, official details and logo (owner, 16 and 18 Nov 2026).
-/// The shell reads the name and logo for the top of every screen; the receipt screen reads the company's city.
-/// </summary>
+/// <summary>«اطلاعات شرکت» (owner, 16 Nov 2026): the company's name, official details and logo under /api/reference/company.</summary>
 public static class CompanyEndpoints
 {
     public static void MapCompanyEndpoints(this IEndpointRouteBuilder app, bool requireAuthorization)
@@ -21,10 +17,10 @@ public static class CompanyEndpoints
             api.RequireAuthorization();
         }
 
-        api.MapGet("/", async (CompanyUseCases u, CancellationToken ct) => Results.Ok(await u.GetAsync(ct).ConfigureAwait(false)));
+        api.MapGet(string.Empty, async (CompanyUseCases u, CancellationToken ct) => Results.Ok(await u.GetAsync(ct).ConfigureAwait(false)));
 
-        api.MapPut("/", async (CompanyProfileRequest r, HttpRequest http, CompanyUseCases u, CancellationToken ct) =>
-            ToHttp(await u.SetAsync(Key(http), r.Form, r.Version, ct).ConfigureAwait(false)));
+        api.MapPut(string.Empty, async (CompanyEditRequest r, HttpRequest http, CompanyUseCases u, CancellationToken ct) =>
+            ToHttp(await u.SaveAsync(Key(http), r.Form, r.Version, ct).ConfigureAwait(false)));
 
         // The logo: multipart form with "file" and "version"; at most 1 MB (checked again by the domain).
         api.MapPost("/logo", async (IFormFile file, [Microsoft.AspNetCore.Mvc.FromForm] long version, HttpRequest http, CompanyUseCases u, CancellationToken ct) =>

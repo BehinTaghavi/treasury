@@ -9,6 +9,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { createApi, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 type Direction = 'Receipt' | 'Payment'
 interface Group {
@@ -196,7 +197,7 @@ onMounted(async () => {
           <label><input v-model="form.direction" type="radio" value="Payment" :disabled="editingGroup?.isInUse" /> {{ t('پرداخت', 'Payment') }}</label>
         </div>
         <label class="req"><span>{{ t('شرح گروه بابت', 'Description') }} <span class="star">*</span></span>
-          <input v-model="form.name" maxlength="100" autocomplete="off" :placeholder="t('مثلاً پیش دریافت', 'e.g. Advance received')" />
+          <VoiceInput v-model="form.name" maxlength="100" autocomplete="off" :placeholder="t('مثلاً پیش دریافت', 'e.g. Advance received')" :locale="locale" />
         </label>
         <label class="req"><span>{{ t('معین / معین در معین', 'Ledger account') }} <span class="star">*</span></span>
           <SearchSelect v-model="form.ledgerAccountCode" :options="ledgerChoices" required :aria-label="t('معین / معین در معین', 'Ledger account')" :none-text="t('حسابی پیدا نشد', 'No account found')" />
@@ -243,6 +244,7 @@ onMounted(async () => {
             </td>
             <td class="tr-actions">
               <button type="button" class="tr-link" @click="choose(g)">{{ t('بابت‌ها', 'Purposes') }}</button>
+              <!-- Owner, 19 Nov 2026 (answer to Q61): a used group stays correctable; only its kind is fixed. -->
               <button type="button" class="tr-link" @click="startEdit(g)">{{ t('ویرایش', 'Edit') }}</button>
               <button type="button" class="tr-link" @click="changeGroup(g, g.isActive ? 'deactivate' : 'activate')">{{ g.isActive ? t('غیرفعال کردن', 'Switch off') : t('فعال کردن', 'Switch on') }}</button>
               <button v-if="!g.isInUse" type="button" class="tr-link danger" @click="changeGroup(g, 'delete')">{{ t('حذف', 'Delete') }}</button>
@@ -256,7 +258,7 @@ onMounted(async () => {
     <section v-if="current" class="tr-purposes">
       <h4>{{ t(`بابت‌های گروه «${current.name}»`, `Purposes of "${current.name}"`) }} <small class="muted">({{ dirLabel(current.direction) }})</small></h4>
       <form class="tr-inline-form" @submit.prevent="addPurpose">
-        <label>{{ t('شرح بابت جدید', 'New purpose') }}<input v-model="newPurpose" maxlength="150" autocomplete="off" :disabled="!current.isActive" /></label>
+        <label>{{ t('شرح بابت جدید', 'New purpose') }}<VoiceInput v-model="newPurpose" maxlength="150" autocomplete="off" :disabled="!current.isActive" :locale="locale" /></label>
         <button type="submit" :disabled="busy || !current.isActive">{{ t('افزودن', 'Add') }}</button>
         <label>{{ t('جستجو', 'Search') }}<input v-model="purposeSearch" type="search" autocomplete="off" /></label>
       </form>
@@ -307,7 +309,6 @@ label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
 .tr-radio { display: flex; flex-direction: column; gap: .3rem; font-size: .85rem; }
 .tr-radio label { flex-direction: row; align-items: center; gap: .35rem; }
 input:not([type=radio]) { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; background: #fff; }
-.req > input { border-color: #d64545; box-shadow: inset 0 0 0 1px #f5c2c2; }
 .star { color: #d64545; font-weight: 700; }
 button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }

@@ -28,9 +28,6 @@ GUARANTEE_KINDS = {"GuaranteeCheque", "GuaranteeNote"}
 
 # Allowed steps — must stay identical to InstrumentLifecycle.All in the .NET domain (checked by test_lifecycle_matches_dotnet).
 TRANSITIONS = {
-    # Owner, 16 Nov 2026: an ordinary promissory note goes from the cash desk to the bank (a note is not in Sayad). The .NET table
-    # allows this step for notes only; a cheque needs «ثبت صیادی» first (rule N3, see LEGACY_TRANSITIONS).
-    (RECEIVED, "InCashDesk", "DepositForCollection"): "DepositedForCollection",
     (RECEIVED, "DepositedForCollection", "RecordCleared"): "Cleared",
     (RECEIVED, "DepositedForCollection", "RecordBounced"): "Bounced",
     (RECEIVED, "InCashDesk", "ReturnToIssuer"): "ReturnedToIssuer",
@@ -40,9 +37,6 @@ TRANSITIONS = {
     (RECEIVED, "ReturnedFromBank", "DepositForCollection"): "DepositedForCollection",
     (RECEIVED, "ReturnedFromBank", "RecordBounced"): "Bounced",
     (RECEIVED, "ReturnedFromBank", "ReturnToIssuer"): "ReturnedToIssuer",
-    (RECEIVED, "InCashDesk", "Replace"): "Replaced",
-    (RECEIVED, "ReturnedFromBank", "Replace"): "Replaced",
-    (RECEIVED, "Bounced", "Replace"): "Replaced",
     (RECEIVED, "InCashDesk", "Cancel"): "Cancelled",
     (RECEIVED, "ReturnedFromBank", "Cancel"): "Cancelled",
     (RECEIVED, "Bounced", "Cancel"): "Cancelled",
@@ -52,16 +46,19 @@ TRANSITIONS = {
     (RECEIVED, "SayadRegistered", "DepositForCollection"): "DepositedForCollection",
     (RECEIVED, "SayadRegistered", "ReturnToIssuer"): "ReturnedToIssuer",
     (RECEIVED, "SayadRegistered", "Endorse"): "Endorsed",
-    (RECEIVED, "SayadRegistered", "Replace"): "Replaced",
-    (RECEIVED, "SayadRegistered", "Cancel"): "Cancelled",
+    # Owner's report no. 6, item 19: a cheque registered in Sayad is not cancelled (no SayadRegistered -> Cancel).
     (RECEIVED, "Bounced", "SendToLegal"): "InLegal",
-    (RECEIVED, "InLegal", "Replace"): "Replaced",
     (RECEIVED, "InLegal", "Cancel"): "Cancelled",
+    # Owner, 19 Nov 2026 (answer to Q62): a cheque is replaced only after it was cancelled.
+    (RECEIVED, "Cancelled", "Replace"): "Replaced",
     # Owner's answer to Q38 (18 Nov 2026): legal action, unlikely as it is, on a cheque still in the cash desk.
     (RECEIVED, "InCashDesk", "SendToLegal"): "InLegal",
     (RECEIVED, "SayadRegistered", "SendToLegal"): "InLegal",
     # Owner's answer to Q38 (2): a cheque in legal action that became collectable goes back to the cash desk.
     (RECEIVED, "InLegal", "ReturnFromLegal"): "InCashDesk",
+    # A promissory note has no Sayad registration, so an ordinary note goes to the bank straight from the cash desk
+    # (owner, 16 and 18 Nov 2026). The .NET table allows this step for notes only; this copy does not check kinds.
+    (RECEIVED, "InCashDesk", "DepositForCollection"): "DepositedForCollection",
     (ISSUED, "BeingIssued", "Issue"): "Issued",
     (ISSUED, "Issued", "Deliver"): "Delivered",
     (ISSUED, "BeingIssued", "Cancel"): "Cancelled",
@@ -77,11 +74,9 @@ TRANSITIONS = {
 
 # Steps the old program allowed that new operations no longer do; old history is migrated as it was recorded.
 # Rule N3 (owner, 18 Nov 2026): a cheque is deposited at the bank only after «ثبت صیادی». The old program had no such step
-# (D_Check_Vag_m: 11 -> 12), and most old cheques are from before the Sayad system. New operations keep this step for promissory
-# notes only (TRANSITIONS above); the migration does not look at the kind, so old cheques pass by this entry.
-LEGACY_TRANSITIONS = {
-    (RECEIVED, "InCashDesk", "DepositForCollection"): "DepositedForCollection",
-}
+# (D_Check_Vag_m: 11 -> 12), and most old cheques are from before the Sayad system. That step (InCashDesk -> DepositForCollection)
+# is in TRANSITIONS since notes use it (a note has no Sayad registration), so old cheques are migrated with it as recorded.
+LEGACY_TRANSITIONS: dict[tuple[str, str, str], str] = {}
 
 
 @dataclass(frozen=True)

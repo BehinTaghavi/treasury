@@ -50,21 +50,63 @@ public sealed class ChequeStatusTests
     private static (bool, string?, string?)[] Lines(Voucher? v) => [.. v!.Lines.Select(l => (l.IsDebit, l.AccountCode, l.DetailCode))];
 
     [Fact]
+    public void A_note_has_no_Sayad_registration_and_goes_to_the_bank_straight_from_the_cash_desk()
+    {
+        // Owner, 16 Nov 2026 (واگذاری سفته به بانک) and 18 Nov 2026 when the notes (#10) and rule N3 were joined: Sayad is for cheques
+        // only, so an ordinary note is deposited from «نزد صندوق»; a cheque needs «ثبت صیادی» first.
+        var note = Cheque(InstrumentKind.PromissoryNote);
+        Assert.Contains(InstrumentAction.DepositForCollection, note.AllowedActions());
+        Assert.DoesNotContain(InstrumentAction.RegisterSayad, note.AllowedActions());
+        Assert.Equal("Instrument.KindNotAllowedForAction", Assert.Throws<DomainException>(() => note.RegisterSayad(D("1405/08/02"), User)).Code);
+        note.DepositForCollection(new CollectionAccount(Guid.NewGuid(), "0101", "IRR", true), D("1405/08/05"), User);
+        Assert.Equal(InstrumentState.DepositedForCollection, note.State);
+
+        var cheque = Cheque();
+        Assert.Equal("Instrument.SayadRegistrationRequired",
+            Assert.Throws<DomainException>(() => cheque.DepositForCollection(new CollectionAccount(Guid.NewGuid(), "0101", "IRR", true), D("1405/08/05"), User)).Code);
+
+        // A guarantee note is still not deposited.
+        Assert.DoesNotContain(InstrumentAction.DepositForCollection, Cheque(InstrumentKind.GuaranteeNote, due: null).AllowedActions());
+    }
+
+    [Fact]
     public void A_cheque_in_the_cash_desk_is_registered_in_Sayad_and_stays_in_the_cash_desk()
     {
         var c = Cheque();
         var before = c.AllowedActions().Where(a => a != InstrumentAction.RegisterSayad).ToList();
         Assert.DoesNotContain(InstrumentAction.DepositForCollection, before); // rule N3: not before the registration
+        Assert.DoesNotContain(InstrumentAction.Endorse, before);              // nor is it transferred («ثبت انتقال», owner, 19 Nov 2026)
         c.RegisterSayad(D("1405/08/02"), User, " SY-100 ", "تایید شد");
         Assert.Equal((InstrumentState.SayadRegistered, "SY-100", "SY-100"), (c.State, c.History[^1].Reference, c.History[^1].Details!.SayadTracking));
         Assert.True(c.State.IsInCashDesk());
 
-        // Every step of «نزد صندوق» stays open and the deposit at the bank opens (rule N3); the registration itself is recorded once.
-        Assert.Equal([InstrumentAction.DepositForCollection, .. before], c.AllowedActions());
+        // The steps of «نزد صندوق» stay open — except «ابطال» (owner's report no. 6, item 19) — and the deposit at the bank (rule N3) and
+        // the transfer open; the registration itself is recorded once.
+        Assert.Equal(before.Where(a => a != InstrumentAction.Cancel).Concat([InstrumentAction.DepositForCollection, InstrumentAction.Endorse]).Order(), c.AllowedActions().Order());
         Assert.Equal("Instrument.InvalidTransition", Assert.Throws<DomainException>(() => c.RegisterSayad(D("1405/08/03"), User)).Code);
 
         // No voucher: only the latest status changes (owner's answer to Q37, 18 Nov 2026).
         Assert.Null(ReceiptVouchers.ForStep(c, 2, Bank, null, Template()));
+    }
+
+    [Fact]
+    public void A_cheque_registered_in_Sayad_is_not_cancelled_report_6_item_19()
+    {
+        // Owner's report no. 6, item 19: «چک نزد صندوق "در صیادی ثبت شده" قابل ابطال نخواهد بود».
+        var c = Cheque();
+        Assert.Contains(InstrumentAction.Cancel, c.AllowedActions()); // before the registration it is
+        c.RegisterSayad(D("1405/08/02"), User);
+        Assert.DoesNotContain(InstrumentAction.Cancel, c.AllowedActions());
+        Assert.Null(InstrumentLifecycle.Find(InstrumentDirection.Received, InstrumentState.SayadRegistered, InstrumentAction.Cancel));
+        Assert.Equal("Instrument.SayadRegisteredNotCancelled",
+            Assert.Throws<DomainException>(() => c.CancelReceived(D("1405/08/10"), User, "م-12", D("1405/08/09"), "دستور مدیریت")).Code);
+        Assert.Equal(InstrumentState.SayadRegistered, c.State);
+
+        // It can still be handed back to its payer, and once it is back from the bank or bounced it is cancelled as before.
+        Assert.Contains(InstrumentAction.ReturnToIssuer, c.AllowedActions());
+        c.DepositForCollection(new CollectionAccount(Guid.NewGuid(), "0101", "IRR", true), D("1405/08/05"), User, "F-1");
+        c.ReturnFromBank(D("1405/08/06"), User, "مدارک ناقص");
+        Assert.Contains(InstrumentAction.Cancel, c.AllowedActions());
     }
 
     [Fact]
@@ -100,7 +142,7 @@ public sealed class ChequeStatusTests
         c.SendToLegal(D("1405/09/10"), User, " تحویل به وکیل شرکت جهت طرح دعوی ", Certificate);
         Assert.Equal((InstrumentState.InLegal, D("1405/09/10"), "تحویل به وکیل شرکت جهت طرح دعوی"), (c.State, c.History[^1].Date, c.History[^1].Note));
         Assert.Equal(5, c.LegalActionStep);
-        Assert.Equal([InstrumentAction.Replace, InstrumentAction.Cancel, InstrumentAction.ReturnFromLegal], c.AllowedActions());
+        Assert.Equal([InstrumentAction.Cancel, InstrumentAction.ReturnFromLegal], c.AllowedActions());
 
         // Owner's answer to Q38 (18 Nov 2026): Dr «اسناد واخواست شده حقوقی شده» / Cr «اسناد واخواست شده», the payer on both sides.
         var v = ReceiptVouchers.ForStep(c, 5, Bank, null, Template());
@@ -147,15 +189,8 @@ public sealed class ChequeStatusTests
         var v = ReceiptVouchers.ForStep(cheque, 2, Bank, null, Template());
         Assert.Equal([(true, "9102", "200015"), (false, "9101", "200015")], Lines(v));
         Assert.Equal("اقدام حقوقی چک تضمینی", v!.Operation);
-        // A guarantee note is in its own memorandum account, «سفته انتظامی به نفع شرکت» (owner's table «دریافت سفته انتظامی», 16 Nov 2026):
-        // the legal action credits that account, and handing the note back to the cash desk debits it again.
-        var noteVoucher = ReceiptVouchers.ForStep(note, 2, Bank, null, Template());
-        Assert.Equal([(true, "9102", "200015"), (false, "9103", "200015")], Lines(noteVoucher));
-        Assert.Equal("اقدام حقوقی سفته تضمینی", noteVoucher!.Operation);
-        var handedBack = Cheque(InstrumentKind.GuaranteeNote, due: null);
-        handedBack.SendToLegal(D("1405/08/10"), User, "اقدام حقوقی روی سفته تضمینی");
-        handedBack.ReturnFromLegal(D("1405/08/20"), User);
-        Assert.Equal([(true, "9103", "200015"), (false, "9102", "200015")], Lines(ReceiptVouchers.ForStep(handedBack, 3, Bank, null, Template())));
+        // A guarantee note leaves its own account «سفته انتظامی به نفع شرکت» (#10, owner's answer to Q37 of the note questions).
+        Assert.Equal([(true, "9102", "200015"), (false, "9103", "200015")], Lines(ReceiptVouchers.ForStep(note, 2, Bank, null, Template())));
 
         // Cancelled in legal action: out of the account it is in now (answer to the owner's point 3).
         cheque.CancelReceived(D("1405/09/01"), User, "م-3", D("1405/08/30"), "پایان دعوی");
@@ -208,9 +243,16 @@ public sealed class ChequeStatusTests
                 CounterpartyRef.ForDetail("200015", "شرکت نمونه"), "فروش", User, new ReceivedInstrumentDetails(SayadId: "1234567890123456"), receiptId),
         };
         var receipt = Receipt.RecordInstruments(receiptId, 3, header, created, User, old);
+        // Owner, 19 Nov 2026 (answer to Q62): replaced only after it was cancelled. The legal action moved the cheque to «اسناد واخواست
+        // شده حقوقی شده» (answer to Q38), so its cancellation credits that account; the replacement then takes it out of «مطالبات سوخت شده».
+        Assert.DoesNotContain(InstrumentAction.Replace, old.AllowedActions());
+        old.CancelReceived(D("1405/10/01"), User, "م-9", D("1405/09/30"), "تعویض");
+        Assert.Equal([(true, "8101", "200015"), (false, "1204", "200015")], Lines(ReceiptVouchers.ForStep(old, old.History.Count, Bank, null, Template())));
         old.Replace(receipt.Id, receipt.Date, User);
-        Assert.Equal((InstrumentState.Replaced, (InstrumentState?)InstrumentState.InLegal), (old.State, old.History[^1].From));
-        // The legal action moved the cheque to «اسناد واخواست شده حقوقی شده» (answer to Q38), so that account is credited now.
+        Assert.Equal((InstrumentState.Replaced, (InstrumentState?)InstrumentState.Cancelled), (old.State, old.History[^1].From));
+        Assert.Equal([(true, "1201", "200015"), (false, "8101", "200015")],
+            Lines(ReceiptVouchers.ForReceipt(receipt, created, null, "4101", Template(), new Replacement(old, InstrumentState.Cancelled))));
+        // A replacement recorded before that rule came straight from the legal action and credits its account.
         Assert.Equal([(true, "1201", "200015"), (false, "1204", "200015")],
             Lines(ReceiptVouchers.ForReceipt(receipt, created, null, "4101", Template(), new Replacement(old, InstrumentState.InLegal))));
 
@@ -335,11 +377,13 @@ public sealed class ChequeStatusTests
     }
 
     [Fact]
-    public void A_cheque_registered_in_Sayad_is_replaced_out_of_the_cash_desk_account()
+    public void A_cheque_in_the_cash_desk_is_cancelled_and_then_replaced_owner_answer_Q62()
     {
+        // The cheque is not registered in Sayad: once it is, it is no longer cancelled (owner's report no. 6, item 19).
         var old = Cheque();
-        old.RegisterSayad(D("1405/08/02"), User);
-        Assert.Contains(InstrumentAction.Replace, old.AllowedActions());
+        Assert.DoesNotContain(InstrumentAction.Replace, old.AllowedActions());
+        old.CancelReceived(D("1405/08/09"), User, "م-4", D("1405/08/08"), "تعویض");
+        Assert.Equal([(true, "8101", "200015"), (false, "1201", "200015")], Lines(ReceiptVouchers.ForStep(old, old.History.Count, Bank, null, Template())));
         var header = new ReceiptHeader(D("1405/08/10"), new PayerFact("200015", "شرکت نمونه", true), new PurposeGroupFact(Guid.NewGuid(), "فروش", true, true, "4101"), "تعویض");
         var receiptId = Guid.NewGuid();
         var created = new[]
@@ -349,8 +393,8 @@ public sealed class ChequeStatusTests
         };
         var receipt = Receipt.RecordInstruments(receiptId, 4, header, created, User, old);
         old.Replace(receipt.Id, receipt.Date, User);
-        var v = ReceiptVouchers.ForReceipt(receipt, created, null, "4101", Template(), new Replacement(old, InstrumentState.SayadRegistered));
-        Assert.Equal([(true, "1201", "200015"), (false, "1201", "200015")], Lines(v));
+        var v = ReceiptVouchers.ForReceipt(receipt, created, null, "4101", Template(), new Replacement(old, InstrumentState.Cancelled));
+        Assert.Equal([(true, "1201", "200015"), (false, "8101", "200015")], Lines(v));
     }
 
     [Fact]

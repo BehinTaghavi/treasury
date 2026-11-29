@@ -217,6 +217,17 @@ public sealed class InMemoryPaymentRequestRepository(InMemoryRequestsDatabase db
         }
     }
 
+    public Task<(FiscalDate? Before, FiscalDate? After)> NeighbourDatesAsync(int fiscalYear, int? number, CancellationToken cancellationToken)
+    {
+        lock (db.Gate)
+        {
+            var year = db.Requests.Values.Where(s => s.FiscalYear == fiscalYear).ToList();
+            var before = year.Where(s => number is null || s.Number < number).Select(s => (FiscalDate?)s.Data.Date).Max();
+            var after = number is null ? null : year.Where(s => s.Number > number).Select(s => (FiscalDate?)s.Data.Date).Min();
+            return Task.FromResult((before, after));
+        }
+    }
+
     public Task<IReadOnlyList<PaymentRequest>> ListAsync(int fiscalYear, PaymentRequestState? state, CancellationToken cancellationToken)
     {
         lock (db.Gate)
@@ -225,6 +236,20 @@ public sealed class InMemoryPaymentRequestRepository(InMemoryRequestsDatabase db
                 .Where(s => s.FiscalYear == fiscalYear && (state is null || s.Data.State == state))
                 .Select(s => s.ToDomain()).ToList();
             return Task.FromResult(list);
+        }
+    }
+
+    public Task<PaymentRequest?> OpenRequestOfChequeAsync(Guid instrumentId, CancellationToken cancellationToken)
+    {
+        static bool Open(PaymentRequestSnapshot s, Guid cheque) =>
+            s.Data.Cheque?.InstrumentId == cheque && s.Data.State is PaymentRequestState.Registered or PaymentRequestState.Approved;
+
+        lock (db.Gate)
+        {
+            var staged = InMemoryUnitOfWork.PendingOrNull?.Requests ?? [];
+            var found = staged.Values.Concat(db.Requests.Values.Where(s => !staged.ContainsKey(s.Id)))
+                .Where(s => Open(s, instrumentId)).OrderBy(s => s.FiscalYear).ThenBy(s => s.Number).FirstOrDefault();
+            return Task.FromResult(found?.ToDomain());
         }
     }
 

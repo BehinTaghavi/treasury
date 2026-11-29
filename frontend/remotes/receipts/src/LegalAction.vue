@@ -11,11 +11,14 @@
  * the bounce when the cheque has one). A cheque that becomes collectable is handed back to the cash desk («تحویل به صندوق») from here.
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { chequeStateName, createApi, formatAmount, normaliseJalali, searchKey, todayJalali, translate, type Locale } from '@treasury/ui-kit'
+import { chequeStateName, createApi, formatAmount, instrumentKindName, normaliseJalali, searchKey, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups } from './lookups'
 import { ACCEPT, MAX_BYTES, openLegalFile, sizeText, uploadLegalFile, type LegalFile } from './legalFiles'
-import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import VoucherTable, { type EditedLine, type Voucher } from './VoucherTable.vue'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
+import VoiceButton from '@treasury/ui-kit/VoiceButton.vue'
 
 interface Step { action: string; to: string; date: string; userId: string; reference: string | null; note: string | null
   details: { accountId: string | null; documentDate: string | null; trackingCode: string | null } | null }
@@ -27,6 +30,8 @@ interface Cheque {
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; chequeId?: string }>(),
   { apiBase: '', locale: 'fa', token: undefined, chequeId: undefined })
+/** A step was recorded: the receipts list under the screen reads the statuses again (owner's report no. 6, item 8). */
+const emit = defineEmits<{ changed: [] }>()
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
 const fa = computed(() => props.locale === 'fa')
@@ -39,11 +44,7 @@ const bounced = ref<Cheque[]>([])
 const inDesk = ref<Cheque[]>([])
 const withDesk = ref(false)
 const guarantee = (c: Cheque) => c.kind === 'GuaranteeCheque' || c.kind === 'GuaranteeNote'
-const kindNames: Record<string, [string, string]> = {
-  OrdinaryCheque: ['چک', 'Cheque'], BankCheque: ['چک بانکی', 'Bank cheque'], GuaranteeCheque: ['چک تضمینی', 'Guarantee cheque'],
-  PromissoryNote: ['سفته', 'Note'], GuaranteeNote: ['سفته تضمینی', 'Guarantee note'], Instalment: ['اقساط', 'Instalment'], Other: ['سایر', 'Other'],
-}
-const kindName = (c: Cheque) => (kindNames[c.kind] ? kindNames[c.kind]![fa.value ? 0 : 1] : c.kind)
+const kindName = (c: Cheque) => instrumentKindName(c.kind, props.locale)
 const inLegal = ref<Cheque[]>([])
 const busy = ref(false)
 const message = ref<{ kind: 'error' | 'ok' | 'warning'; text: string } | null>(null)
@@ -111,13 +112,23 @@ async function upload(chequeId: string, files: File[]): Promise<string[]> {
   return failed
 }
 
+/** The description was left empty when «ثبت اقدام حقوقی» was pressed (report no. 6, item 13). */
+const descriptionMissing = ref(false)
+const descriptionBox = ref<HTMLTextAreaElement | null>(null)
 async function record() {
   message.value = null
+  descriptionMissing.value = false
   const c = chosen.value
   if (!c) return show('error', t('چک را از فهرست انتخاب کنید.', 'Choose the cheque from the list.'))
   const date = normaliseJalali(form.date)
   if (!date) return show('error', translate('FiscalDate.Invalid', props.locale))
-  if (!form.description.trim()) return show('error', translate('Instrument.LegalActionDescriptionRequired', props.locale))
+  // Owner's report no. 6, item 13: without the description nothing is recorded, and the user did not see why — the box is framed in
+  // red (it is required), and when it is left empty the reason is written under it and the cursor is put in it.
+  if (!form.description.trim()) {
+    descriptionMissing.value = true
+    descriptionBox.value?.focus()
+    return show('error', translate('Instrument.LegalActionDescriptionRequired', props.locale))
+  }
   const certificateDate = form.certificateDate.trim() ? normaliseJalali(form.certificateDate) : null
   if (form.certificateDate.trim() && !certificateDate) return show('error', translate('FiscalDate.Invalid', props.locale))
   if (certificateRequired.value && !(form.certificateNo.trim() && certificateDate && form.certificateCode.trim()))
@@ -139,6 +150,7 @@ async function record() {
   form.description = ''
   form.date = todayJalali()
   queued.value = []
+  emit('changed')
   await load()
   await open(c.id)
 }
@@ -163,10 +175,10 @@ async function open(id: string) {
   const step = c ? c.history.map(h => h.action).lastIndexOf('SendToLegal') + 1 : 0
   voucher.value = (v.ok ? v.value : []).find(x => x.step === step) ?? null
 }
-async function confirmVoucher() {
+async function confirmVoucher(lines: EditedLine[] | null = null) {
   if (!opened.value || !voucher.value || confirming.value) return
   confirming.value = true
-  const r = await api.post<string>(`/api/cashflow/instruments/${opened.value.id}/vouchers/${voucher.value.step}/confirm`, {})
+  const r = await api.post<string>(`/api/cashflow/instruments/${opened.value.id}/vouchers/${voucher.value.step}/confirm`, lines ? { lines } : {})
   confirming.value = false
   if (!r.ok) return show('error', translate(r.code, props.locale))
   show('ok', t('سند اقدام حقوقی تایید شد.', 'The voucher of the legal action is confirmed.'))
@@ -198,6 +210,7 @@ async function returnToDesk() {
   handBack.open = false
   handBack.note = ''
   openId.value = ''
+  emit('changed')
   show('ok', t(`${kindName(c)} ${c.number} به صندوق تحویل شد و آخرین وضعیت آن «${chequeStateName('InCashDesk', props.locale)}» است؛ از این پس مانند یک چک جدید در «عملیات چک‌های دریافتی» ادامه می‌یابد. سند آن در کارت چک تایید می‌شود.`,
     `${kindName(c)} ${c.number} is back in the cash desk; it goes on like a new cheque on the steps screen. Confirm its voucher on the cheque card.`))
   await load()
@@ -246,7 +259,7 @@ onMounted(async () => {
             <div><dt>{{ t('بابت', 'Purpose') }}</dt><dd>{{ chosen.purpose }}</dd></div>
             <div><dt>{{ t('تاریخ دریافت', 'Received') }}</dt><dd class="num">{{ chosen.issueDate }}</dd></div>
             <div><dt>{{ t('سررسید', 'Due') }}</dt><dd class="num">{{ chosen.dueDate ?? '—' }}</dd></div>
-            <div><dt>{{ t('وضعیت فعلی', 'Status now') }}</dt><dd>{{ chequeStateName(chosen.state, locale) }}</dd></div>
+            <div><dt>{{ t('وضعیت فعلی', 'Status now') }}</dt><dd>{{ chequeStateName(chosen.state, locale, chosen.kind) }}</dd></div>
             <template v-if="chosen.state === 'Bounced'">
               <div><dt>{{ t('گواهی عدم پرداخت', 'Certificate of non-payment') }}</dt><dd class="num">{{ bounceOf(chosen).notice }} – {{ bounceOf(chosen).date }}</dd></div>
               <div><dt>{{ t('علت برگشت', 'Reason') }}</dt><dd>{{ bounceOf(chosen).reason || '—' }}</dd></div>
@@ -258,12 +271,18 @@ onMounted(async () => {
 
       <fieldset>
         <legend>{{ t('اقدام حقوقی', 'Legal action') }}</legend>
-        <label class="req">{{ t('تاریخ اقدام', 'Date of the action') }} <input v-model="form.date" dir="ltr" :disabled="!chosen" /></label>
+        <label class="req">{{ t('تاریخ اقدام', 'Date of the action') }} <DateInput v-model="form.date" :disabled="!chosen" :locale="locale" /></label>
         <label :class="{ req: certificateRequired }">{{ t('شمارهٔ گواهی عدم پرداخت', 'Certificate of non-payment no.') }} <input v-model="form.certificateNo" dir="ltr" :disabled="!chosen" /></label>
-        <label :class="{ req: certificateRequired }">{{ t('تاریخ گواهی عدم پرداخت', 'Date of the certificate') }} <input v-model="form.certificateDate" dir="ltr" placeholder="1405/08/27" :disabled="!chosen" /></label>
+        <label :class="{ req: certificateRequired }">{{ t('تاریخ گواهی عدم پرداخت', 'Date of the certificate') }} <DateInput v-model="form.certificateDate" placeholder="1405/08/27" :disabled="!chosen" :locale="locale" /></label>
         <label :class="{ req: certificateRequired }">{{ t('کد رهگیری گواهی عدم پرداخت', 'Tracking code of the certificate') }} <input v-model="form.certificateCode" dir="ltr" :disabled="!chosen" /></label>
-        <label class="full req">{{ t('شرح اقدام حقوقی', 'Description of the legal action') }}
-          <textarea v-model="form.description" rows="3" :disabled="!chosen" />
+        <!-- Owner's report no. 6, item 13: the description is required, so its box is red like every required field. -->
+        <label :class="['full', 'req', { missing: descriptionMissing }]">{{ t('شرح اقدام حقوقی (الزامی)', 'Description of the legal action (required)') }}
+          <span class="tr-voice-row">
+            <textarea ref="descriptionBox" v-model="form.description" rows="3" :disabled="!chosen" @input="descriptionMissing = false" />
+            <VoiceButton :locale="locale" :disabled="!chosen" @text="sp => { form.description = appendDictation(form.description, sp); descriptionMissing = false }" />
+          </span>
+          <small v-if="descriptionMissing" class="tr-missing" role="alert">{{ t('شرح اقدام حقوقی وارد نشده است؛ بدون آن وضعیت «اقدام حقوقی» ثبت نمی‌شود.',
+            'The description is empty; the legal action is not recorded without it.') }}</small>
         </label>
         <label class="full">{{ t('اسکن ضمائم اقدام حقوقی (PDF، JPG یا PNG، هر فایل حداکثر ۵ مگابایت)', 'Scans of the action\'s papers (PDF, JPG or PNG, up to 5 MB each)') }}
           <input ref="fileInput" type="file" :accept="ACCEPT" multiple :disabled="!chosen" @change="chooseFiles" />
@@ -339,12 +358,13 @@ onMounted(async () => {
       <label style="max-width: 32rem">{{ t('افزودن فایل (PDF، JPG یا PNG، حداکثر ۵ مگابایت)', 'Add files (PDF, JPG or PNG, up to 5 MB)') }}
         <input type="file" :accept="ACCEPT" multiple :disabled="busy" @change="addFiles" />
       </label>
-      <VoucherTable v-if="voucher" :voucher="voucher" :locale="locale" :account-name="L.accountName" can-confirm :busy="confirming" @confirm="confirmVoucher" />
+      <VoucherTable v-if="voucher" :voucher="voucher" :locale="locale" :account-name="L.accountName" can-confirm :busy="confirming"
+                    :ledger="L.ledger.value" :search-details="L.searchDetails" @confirm="confirmVoucher" />
       <div class="tr-buttons" style="margin-top: .75rem">
         <button v-if="!handBack.open" type="button" class="tr-secondary" @click="handBack.open = true">{{ t('تحویل به صندوق (چک قابل وصول شد)', 'Back to the cash desk (collectable)') }}</button>
         <template v-else>
-          <label>{{ t('تاریخ تحویل به صندوق', 'Date') }} <input v-model="handBack.date" dir="ltr" /></label>
-          <label style="flex: 1">{{ t('توضیحات', 'Note') }} <input v-model="handBack.note" /></label>
+          <label>{{ t('تاریخ تحویل به صندوق', 'Date') }} <DateInput v-model="handBack.date" :locale="locale" /></label>
+          <label style="flex: 1">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="handBack.note" :locale="locale" /></label>
           <button type="button" :disabled="busy" @click="returnToDesk">{{ t('ثبت تحویل به صندوق', 'Record') }}</button>
           <button type="button" class="tr-secondary" @click="handBack.open = false">{{ t('انصراف', 'Back') }}</button>
         </template>
@@ -357,6 +377,8 @@ onMounted(async () => {
 
 <style scoped src="./receipts.css"></style>
 <style scoped>
+.tr-voice-row { display: flex; gap: .3rem; align-items: flex-start; }
+.tr-voice-row > textarea { flex: 1 1 auto; min-width: 0; }
 .full { grid-column: 1 / -1; }
 .tr-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .35rem 1.25rem; margin: 0; padding: .6rem .75rem; background: #f8fafc; border-radius: 6px; }
 .tr-facts div { display: flex; gap: .5rem; align-items: baseline; }
@@ -366,5 +388,7 @@ onMounted(async () => {
 .tr-files li { display: flex; gap: .5rem; align-items: center; }
 .tr-card { margin-top: 1.25rem; padding: .75rem; border: 1px solid #d9e2ec; border-radius: 8px; }
 .tr-text { white-space: pre-wrap; }
+.missing > textarea { border-color: #b42318; box-shadow: 0 0 0 2px #f5c2c2; background: #fff5f5; }
+.tr-missing { color: #b42318; font-weight: 600; }
 textarea { resize: vertical; }
 </style>

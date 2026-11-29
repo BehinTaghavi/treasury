@@ -99,7 +99,7 @@ public sealed class NoteReceiptTests
     [InlineData(true, true, false, true, true)]
     [InlineData(true, true, true, false, true)]
     [InlineData(true, true, true, true, false)]
-    public void A_note_with_an_item_of_article_308_not_checked_is_not_received_owner_answer_QN4(bool signature, bool date, bool words, bool payee, bool paymentDate)
+    public void A_note_with_an_item_of_article_308_not_checked_is_not_received_owner_answer_Q40(bool signature, bool date, bool words, bool payee, bool paymentDate)
     {
         var id = Guid.NewGuid();
         var note = Note(id, Terms(), checks: new NoteChecks(signature, date, words, payee, paymentDate));
@@ -184,7 +184,7 @@ public sealed class NoteReceiptTests
     }
 
     [Fact]
-    public void The_chosen_signatories_meet_the_signature_rule_owner_answers_QN5_QN9_QN10()
+    public void The_chosen_signatories_meet_the_signature_rule_owner_answers_Q41_Q45_Q46()
     {
         var ceo = new SignerFact(Guid.NewGuid(), "علی رضایی", "مدیر عامل");
         var cfo = new SignerFact(Guid.NewGuid(), "بهرام کریمی", "مدیر مالی");
@@ -226,7 +226,9 @@ public sealed class NoteReceiptTests
         Assert.Equal([(true, "1201", "200015", 500_000_000m), (false, "4101", "200015", 500_000_000m)],
             v.Lines.Select(l => (l.IsDebit, l.AccountCode, l.DetailCode, l.AmountRial)));
         Assert.Equal("دریافت سفته – رسید 7", v.Operation);
-        Assert.Equal("سفته 123456 عندالمطالبه – شرکت نمونه بازرگانی", v.Lines[0].Description);
+        // Report no. 6, item 4: the receipt's purpose is written, as it is, in the description of each note or cheque.
+        Assert.Equal("بابت بدهی فاکتور ۱۲۳ – سفته 123456 عندالمطالبه – شرکت نمونه بازرگانی", v.Lines[0].Description);
+        Assert.StartsWith("بابت بدهی فاکتور ۱۲۳ – ", v.Lines[1].Description, StringComparison.Ordinal);
         Assert.True(v.IsComplete);
     }
 

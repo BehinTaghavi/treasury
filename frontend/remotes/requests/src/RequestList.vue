@@ -1,14 +1,15 @@
 <script setup lang="ts">
 /**
  * Payment requests of a fiscal year. In `approved` mode it is «فهرست درخواست وجه های تایید شده جهت پرداخت»: the requests treasury
- * is to pay, sorted by payment method and then priority (manual), or by priority alone. A person allowed to approve ticks
+ * is to pay, by priority (1 the highest) and then date (owner's report of 28 Nov 2026, item 9), or by payment method (manual). A person allowed to approve ticks
  * «تایید» (approve); the approval can be taken back while nothing is paid; a request is cancelled («ابطال») with a reason.
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createApi, formatAmount, searchKey, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
-import { methods, stateNames, useLookups } from './lookups'
+import { methods, priorityText, stateNames, useLookups } from './lookups'
 import { openFile, sizeText, type RequestFile } from './files'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Request {
   id: string; number: number; date: string; requesterName: string; beneficiaryName: string; beneficiaryDetailCode: string; purposeGroupName: string
@@ -17,10 +18,14 @@ interface Request {
   attachments: number; note: string | null; state: string; recordedBy: string; approvedBy: string | null; cancelReason: string | null; version: number
   files: RequestFile[] | null
   paidAmount: number; payments: { key: string; kind: string; reference: string | null; amount: number; date: string; userId: string }[] | null
+  /** «ثبت انتقال (خرج چک)»: the received cheque the request hands on (owner, 19 Nov 2026). */
+  cheque: { instrumentId: string; number: string; dueDate: string | null; payerName: string; bankName: string | null; sayadId: string | null } | null
 }
 
-const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; approved?: boolean }>(),
-  { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, approved: false })
+/** `refreshKey` reloads the list (a request saved on the form above it); `highlightId` marks that request's row. */
+const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; approved?: boolean
+  refreshKey?: number; highlightId?: string | null }>(),
+  { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, approved: false, refreshKey: 0, highlightId: null })
 const emit = defineEmits<{ edit: [id: string] }>()
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
@@ -34,11 +39,13 @@ const year = ref(String(props.fiscalYear ?? thisYear))
 const yearChoices = computed<Choice[]>(() => Array.from({ length: 6 }, (_, i) => thisYear - 4 + i).map(y => ({ value: String(y), label: num(y) })))
 const state = ref('')
 const stateChoices = computed<Choice[]>(() => Object.entries(stateNames).map(([value, [f, e]]) => ({ value, label: fa.value ? f : e })))
-const order = ref('method')
+// Owner's report of 28 Nov 2026, item 9: by priority (1 the highest), then date, as the server sends it; by method as an option.
+const order = ref('priority')
 const orderChoices = computed<Choice[]>(() => [
+  { value: 'priority', label: t('اولویت، سپس تاریخ', 'Priority, then date') },
   { value: 'method', label: t('نوع پرداخت، سپس اولویت', 'Payment method, then priority') },
-  { value: 'priority', label: t('اولویت', 'Priority') },
 ])
+const methodRank = (m: string) => methods.findIndex(x => x.value === m)
 const methodName = (m: string) => { const x = methods.find(y => y.value === m); return x ? (fa.value ? x.fa : x.en) : m }
 const stateName = (s: string) => (stateNames[s] ? (fa.value ? stateNames[s][0] : stateNames[s][1]) : s)
 
@@ -53,7 +60,9 @@ const shown = computed(() => {
   let list = key
     ? requests.value.filter(r => searchKey(`${r.number} ${r.requesterName} ${r.beneficiaryName} ${r.beneficiaryDetailCode} ${r.purpose} ${r.purposeGroupName} ${r.reference1 ?? ''}`).includes(key))
     : requests.value
-  if (props.approved && order.value === 'priority') list = [...list].sort((a, b) => a.priority - b.priority || a.number - b.number)
+  if (props.approved && order.value === 'method') {
+    list = [...list].sort((a, b) => methodRank(a.method) - methodRank(b.method) || a.priority - b.priority || a.date.localeCompare(b.date) || a.number - b.number)
+  }
   return list
 })
 const totals = computed(() => {
@@ -93,6 +102,7 @@ async function change(r: Request, what: 'approve' | 'withdraw-approval' | 'cance
 
 defineExpose({ load })
 watch([year, state], () => { selected.value = null; void load() })
+watch(() => props.refreshKey, () => { void load() })
 onMounted(async () => { await L.load(); await load() })
 </script>
 
@@ -124,16 +134,20 @@ onMounted(async () => { await L.load(); await load() })
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in shown" :key="r.id" :class="['clickable', { cancelled: r.state === 'Cancelled', selected: selected?.id === r.id }]" @click="selected = r">
+          <tr v-for="r in shown" :key="r.id" :class="['clickable', { cancelled: r.state === 'Cancelled', selected: selected?.id === r.id, fresh: highlightId === r.id }]" @click="selected = r">
             <td class="num">{{ num(r.number) }}</td>
             <td class="num">{{ r.date }}</td>
             <td>{{ r.requesterName }}</td>
-            <td>{{ r.beneficiaryName }} <span class="muted small">{{ r.beneficiaryDetailCode }}</span></td>
+            <!-- A transfer between the company's own accounts (answer to Q82) names the receiving bank account in place of a beneficiary. -->
+            <td><span v-if="r.method === 'OwnAccountTransfer'" class="muted small">{{ t('حساب مقصد (انتقال گیرنده):', 'Receiving account:') }} </span>{{ r.beneficiaryName }}
+              <span class="muted small">{{ r.beneficiaryDetailCode }}</span></td>
             <td>{{ r.purpose }} <span class="muted small">{{ r.purposeGroupName }}</span> <span v-if="r.files?.length" class="tr-tag" :title="t('تصاویر ضمائم', 'Scans')">📎 {{ num(r.files.length) }}</span></td>
-            <td>{{ methodName(r.method) }}</td>
+            <td>{{ methodName(r.method) }}
+              <div v-if="r.cheque" class="muted small">{{ t('چک', 'cheque') }} <span class="num">{{ r.cheque.number }}</span> · {{ t('سررسید', 'due') }} <span class="num">{{ r.cheque.dueDate }}</span></div>
+            </td>
             <td class="num">{{ money(r.amount) }} <span v-if="r.currency !== 'IRR'">{{ r.currency }}</span>
               <div v-if="r.paidAmount && r.state !== 'Paid'" class="muted small">{{ t(`پرداخت‌شده ${money(r.paidAmount)} – مانده ${money(r.amount - r.paidAmount)}`, `paid ${money(r.paidAmount)} – left ${money(r.amount - r.paidAmount)}`) }}</div></td>
-            <td class="num">{{ num(r.priority) }}</td>
+            <td :class="['num', { urgent: r.priority === 1 }]">{{ priorityText(r.priority, fa) }}</td>
             <td><span :class="['tr-tag', r.state === 'Approved' ? 'current' : r.state === 'Cancelled' ? 'cancelled' : '']">{{ stateName(r.state) }}</span></td>
             <td class="tr-actions" @click.stop>
               <button v-if="r.state === 'Registered'" type="button" class="tr-link" @click="emit('edit', r.id)">{{ t('اصلاح', 'Correct') }}</button>
@@ -156,6 +170,8 @@ onMounted(async () => { await L.load(); await load() })
         {{ t('ثبت', 'By') }}: {{ selected.recordedBy }}<template v-if="selected.approvedBy"> · {{ t('تایید', 'Approved by') }}: {{ selected.approvedBy }}</template>
         <template v-if="selected.reference1"> · {{ selected.reference1 }}</template>
         <template v-if="selected.dueDate"> · {{ t('سررسید', 'Due') }}: <span class="num">{{ selected.dueDate }}</span></template>
+        <template v-if="selected.cheque"> · {{ t('چک دریافتی', 'Received cheque') }}: <span class="num">{{ selected.cheque.number }}</span><template v-if="selected.cheque.bankName"> {{ selected.cheque.bankName }}</template>
+          · {{ t('تاریخ سررسید چک', 'Cheque due') }}: <span class="num">{{ selected.cheque.dueDate }}</span> · {{ t('واگذارنده چک', 'Given by') }}: {{ selected.cheque.payerName }}</template>
         <template v-if="selected.transferAccount"> · {{ t('به حساب', 'To account') }}: <span dir="ltr">{{ selected.transferAccount }}</span></template>
         <template v-if="selected.cardNumber"> · {{ t('به کارت', 'To card') }}: <span dir="ltr">{{ selected.cardNumber }}</span></template>
         <template v-if="payFromName(selected)"> · {{ t('پرداخت از', 'Pay from') }}: {{ payFromName(selected) }}</template>
@@ -174,7 +190,7 @@ onMounted(async () => { await L.load(); await load() })
         <strong>{{ t('پرداخت‌ها', 'Payments') }}</strong>
         <ul>
           <li v-for="p in selected.payments" :key="p.key">
-            <span class="num">{{ p.date }}</span> – {{ p.kind === 'EndorsedCheque' ? t('خرج چک دریافتی', 'Endorsed received cheque') : p.kind }} {{ p.reference }} –
+            <span class="num">{{ p.date }}</span> – {{ p.kind === 'EndorsedCheque' ? t('ثبت انتقال (خرج) چک یا سفتهٔ دریافتی', 'Transferred (endorsed) received cheque or note') : p.kind }} {{ p.reference }} –
             <span class="num">{{ money(p.amount) }}</span> <span class="muted">({{ p.userId }})</span>
           </li>
         </ul>
@@ -184,7 +200,7 @@ onMounted(async () => { await L.load(); await load() })
       <div v-if="(selected.state === 'Registered' || selected.state === 'Approved') && !selected.paidAmount" class="tr-buttons">
         <button v-if="!cancel.open" type="button" class="tr-secondary" @click="cancel.open = true">{{ t('ابطال درخواست', 'Cancel request') }}</button>
         <template v-else>
-          <label style="flex: 1">{{ t('علت ابطال', 'Reason') }} <input v-model="cancel.reason" /></label>
+          <label style="flex: 1">{{ t('علت ابطال', 'Reason') }} <VoiceInput v-model="cancel.reason" :locale="locale" /></label>
           <button type="button" @click="change(selected, 'cancel')">{{ t('تایید ابطال', 'Confirm') }}</button>
           <button type="button" class="tr-secondary" @click="cancel.open = false">{{ t('انصراف', 'Back') }}</button>
         </template>
@@ -196,4 +212,6 @@ onMounted(async () => { await L.load(); await load() })
 <style scoped src="./requests.css"></style>
 <style scoped>
 .tr-actions { white-space: nowrap; }
+.urgent { color: #c81e1e; font-weight: 600; }
+tr.fresh td { background: #ecfdf3; }
 </style>

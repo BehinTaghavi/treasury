@@ -6,7 +6,7 @@ using Xunit;
 namespace Treasury.Reference.Domain.Tests;
 
 /// <summary>
-/// «دارندگان امضای مجاز» and the signature rules: the owner's suggestion of 16 Nov 2026 and his answers to QN9–QN11 (name, position,
+/// «دارندگان امضای مجاز» and the signature rules: the owner's suggestion of 16 Nov 2026 and his answers to Q45–Q47 (name, position,
 /// تفصیل, national code, mobile and landline; one rule per kind of document with the number of signatures, the compulsory and the
 /// optional signatories).
 /// </summary>
@@ -21,7 +21,7 @@ public sealed class SignatureTests
     private static string Code(Action action) => Assert.Throws<DomainException>(action).Code;
 
     [Fact]
-    public void A_signatory_keeps_name_position_detail_national_code_mobile_and_landline_owner_answer_QN9()
+    public void A_signatory_keeps_name_position_detail_national_code_mobile_and_landline_owner_answer_Q45()
     {
         var s = Signatory(" علی  رضایی ", " مدیر عامل ", "600046", Staff, "۰۱۲۳۴۵۶۷۸۹", "0912-1234567", "021-88990011");
         Assert.Equal(("علی رضایی", "مدیر عامل", "600046", "0123456789", "09121234567", "021-88990011"),
@@ -96,7 +96,7 @@ public sealed class SignatureTests
     [InlineData(SignedDocument.NoteReceipt)]
     [InlineData(SignedDocument.ChequePaymentSheet)]
     [InlineData(SignedDocument.NotePaymentSheet)]
-    public void Every_kind_of_document_the_owner_named_has_a_rule_answer_QN10(SignedDocument document) =>
+    public void Every_kind_of_document_the_owner_named_has_a_rule_answer_Q46(SignedDocument document) =>
         Assert.Equal(document, Rule(1, [Ceo], [], document).Document);
 
     [Fact]

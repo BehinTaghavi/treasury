@@ -7,6 +7,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { createApi, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Department { id: string; number: number; name: string; costCenterCodes: string[]; isActive: boolean; version: number }
 interface Detail { code: string; name: string; isActive: boolean }
@@ -105,7 +106,7 @@ onMounted(load)
       <fieldset>
         <legend>{{ editing ? t('ویرایش واحد سازمانی', 'Edit department') : t('واحد سازمانی جدید', 'New department') }}</legend>
         <label class="req"><span>{{ t('شماره واحد سازمانی', 'Number') }} <span class="star">*</span></span><input v-model="form.number" dir="ltr" inputmode="numeric" /></label>
-        <label class="req wide"><span>{{ t('عنوان واحد سازمانی', 'Title') }} <span class="star">*</span></span><input v-model="form.name" maxlength="100" autocomplete="off" /></label>
+        <label class="req wide"><span>{{ t('عنوان واحد سازمانی', 'Title') }} <span class="star">*</span></span><VoiceInput v-model="form.name" maxlength="100" autocomplete="off" :locale="locale" /></label>
         <div class="wide">
           <label>{{ t('افزودن مرکز هزینه', 'Add a cost centre') }}
             <SearchSelect :model-value="toAdd" :options="centerChoices" :aria-label="t('مرکز هزینه', 'Cost centre')" :none-text="t('مرکز هزینه‌ای پیدا نشد', 'No cost centre found')"

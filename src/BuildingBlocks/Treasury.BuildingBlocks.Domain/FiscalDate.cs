@@ -37,11 +37,14 @@ public readonly record struct FiscalDate : IComparable<FiscalDate>
         return new FiscalDate(DateOnly.FromDateTime(Persian.ToDateTime(year, month, day, 0, 0, 0, 0)));
     }
 
-    /// <summary>Parses "14050818" (old and MVC storage format) or "1405/08/18" (display format).</summary>
+    /// <summary>
+    /// Parses "14050818" (old and MVC storage format) or "1405/08/18" (display format). Persian (۱۴۰۵) and Arabic (١٤٠٥) digits are
+    /// read as 0-9 (owner's report of 28 Nov 2026, item 7: "فیلد تاریخ ارقام فارسی را نمیپذیرد").
+    /// </summary>
     public static FiscalDate ParseJalali(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var digits = text.Trim().Replace("/", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
+        var digits = new string(text.Trim().Where(c => c is not ('/' or '-')).Select(LatinDigit).ToArray());
         if (digits.Length != 8 || !digits.All(char.IsAsciiDigit))
         {
             throw Invalid(text);
@@ -71,6 +74,13 @@ public readonly record struct FiscalDate : IComparable<FiscalDate>
             return false;
         }
     }
+
+    private static char LatinDigit(char c) => c switch
+    {
+        >= '\u06F0' and <= '\u06F9' => (char)('0' + (c - '\u06F0')),
+        >= '\u0660' and <= '\u0669' => (char)('0' + (c - '\u0660')),
+        _ => c,
+    };
 
     /// <summary>"1405/08/18".</summary>
     public string ToJalaliString() => $"{JalaliYear:0000}/{JalaliMonth:00}/{JalaliDay:00}";

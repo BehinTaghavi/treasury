@@ -12,7 +12,7 @@ public enum NoteReason
     /// <summary>«تضمین»: held as security for a commitment; kept off the balance sheet (انتظامی).</summary>
     Guarantee,
 
-    /// <summary>«امانی»: held in trust; kept off the balance sheet like a guarantee (owner, 16 Nov 2026, answer to QN1).</summary>
+    /// <summary>«امانی»: held in trust; kept off the balance sheet like a guarantee (owner, 16 Nov 2026, answer to Q37).</summary>
     Trust,
 
     /// <summary>«سایر».</summary>
@@ -51,7 +51,7 @@ public sealed record NoteAttachments(bool NoteImage = false, bool Contract = fal
 /// <param name="Discrepancy">«شرح نقص یا مغایرت احتمالی».</param>
 /// <param name="DeliveredBy">«تحویل‌دهنده»: who handed the notes over.</param>
 /// <param name="Signers">«تأییدکنندهٔ مجاز»: the authorised signatories chosen by the signature rule of the note receipt (owner's answers to
-/// QN5 and QN9–QN11); set by the receipt, printed with their positions on the receipt they sign.</param>
+/// Q41 and Q45–Q47); set by the receipt, printed with their positions on the receipt they sign.</param>
 public sealed record NoteReceiptTerms(
     NoteReason Reason,
     NoteForm Form,

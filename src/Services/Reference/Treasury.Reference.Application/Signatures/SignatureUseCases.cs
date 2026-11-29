@@ -30,7 +30,7 @@ public sealed record RuleSignatoryView(Guid Id, string FullName, string Position
 public sealed record SignatureRuleView(string Document, int Required, IReadOnlyList<RuleSignatoryView> Compulsory, IReadOnlyList<RuleSignatoryView> Optional, long Version);
 
 /// <summary>
-/// «دارندگان امضای مجاز» and the signature rules (owner, 16 Nov 2026, answers to QN5 and QN9–QN11): the signatories are kept in Basic
+/// «دارندگان امضای مجاز» and the signature rules (owner, 16 Nov 2026, answers to Q41 and Q45–Q47): the signatories are kept in Basic
 /// Information; each kind of valuable document has one rule for every account and amount, with the number of signatures needed and
 /// the compulsory and optional signatories. Signatures are given on paper; the forms ask who signs and print the names.
 /// </summary>

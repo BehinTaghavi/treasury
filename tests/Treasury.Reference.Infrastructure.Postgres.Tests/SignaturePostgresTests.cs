@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Treasury.Reference.Infrastructure.Postgres.Tests;
 
-/// <summary>Signatories and signature rules through the real PostgreSQL adapters (db/postgres/040), acting as the reference_svc role.</summary>
+/// <summary>Signatories and signature rules through the real PostgreSQL adapters (db/postgres/034), acting as the reference_svc role.</summary>
 [Collection(SharedChartTests.Name)]
 public sealed class SignaturePostgresTests : IDisposable
 {

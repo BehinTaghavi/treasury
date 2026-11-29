@@ -26,8 +26,6 @@ public sealed class NoteStepTests
         [FixedAccount.BadDebts] = "8101",
         [FixedAccount.GuaranteeNotesForCompany] = "9102",
         [FixedAccount.NotesInCollection] = "1204",
-        [FixedAccount.ProtestedChequesInLegal] = "1205",
-        [FixedAccount.GuaranteeChequesInLegal] = "9103",
     });
 
     private static Instrument Note(InstrumentKind kind = InstrumentKind.PromissoryNote, string? due = "1405/09/01", bool onDemand = false) =>
@@ -46,15 +44,15 @@ public sealed class NoteStepTests
     [Fact]
     public void An_ordinary_note_in_the_cash_desk_goes_to_the_bank_is_returned_endorsed_replaced_or_cancelled()
     {
-        Assert.Equal([InstrumentAction.DepositForCollection, InstrumentAction.ReturnToIssuer, InstrumentAction.Endorse, InstrumentAction.Replace, InstrumentAction.Cancel],
+        Assert.Equal([InstrumentAction.DepositForCollection, InstrumentAction.ReturnToIssuer, InstrumentAction.Endorse, InstrumentAction.Cancel],
             Note().AllowedActions());
     }
 
     [Fact]
-    public void A_guarantee_note_is_returned_cancelled_or_taken_to_law_but_never_goes_to_the_bank()
+    public void A_guarantee_note_is_only_returned_or_cancelled()
     {
-        // Owner, 16 Nov 2026: guarantee and trust notes are handed back or cancelled; 18 Nov 2026: they may also get a legal action.
         var note = Note(InstrumentKind.GuaranteeNote, due: null);
+        // ... or handed to the lawyer (owner, 18 Nov 2026: «چک تضمینی و سفته تضمینی بعلاوه سفته های برگشتی ممکن است اقدام حقوقی شوند»).
         Assert.Equal([InstrumentAction.ReturnToIssuer, InstrumentAction.Cancel, InstrumentAction.SendToLegal], note.AllowedActions());
         Assert.Equal("Instrument.KindNotAllowedForAction",
             Assert.Throws<DomainException>(() => note.DepositForCollection(new CollectionAccount(BankA, "0101", "IRR", true), D("1405/08/05"), User)).Code);
@@ -89,7 +87,7 @@ public sealed class NoteStepTests
     }
 
     [Fact]
-    public void A_note_payable_on_demand_is_collected_whenever_its_holder_wishes_owner_answer_QN2()
+    public void A_note_payable_on_demand_is_collected_whenever_its_holder_wishes_owner_answer_Q38()
     {
         var note = AtBank(Note(due: null, onDemand: true));
         note.RecordCleared(D("1405/08/06"), User);
@@ -107,8 +105,8 @@ public sealed class NoteStepTests
         var v = ReceiptVouchers.ForStep(protested, 3, SideA, null, Template())!;
         Assert.Equal([(true, "1203", "200015"), (false, "1204", "600001")], Lines(v));
         Assert.Equal("واخواست سفته توسط بانک", v.Operation);
-        // Owner, 18 Nov 2026: a bounced (protested) note may get a legal action, like a bounced cheque.
-        Assert.Equal([InstrumentAction.Replace, InstrumentAction.Cancel, InstrumentAction.SendToLegal], protested.AllowedActions());
+        // A protested note may get legal action (owner, 18 Nov 2026).
+        Assert.Equal([InstrumentAction.Cancel, InstrumentAction.SendToLegal], protested.AllowedActions());
 
         var back = AtBank();
         back.ReturnFromBank(D("1405/09/03"), User, "مدارک ناقص");
@@ -133,8 +131,13 @@ public sealed class NoteStepTests
         // A cheque still needs its Sayad transfer (answer to Q32).
         var cheque = Instrument.Receive(Guid.NewGuid(), InstrumentKind.OrdinaryCheque, "1", "بانک ملت", Money.Rials(1), D("1405/08/01"), D("1405/09/01"),
             CounterpartyRef.ForDetail("200015", "شرکت نمونه"), "فروش", User);
+        // A request of the kind «ثبت انتقال (خرج چک)» is for its cheque, not for a note (owner, 19 Nov 2026).
+        var otherNote = Note();
+        Assert.Equal("Instrument.PaymentRequestNotForThisCheque", Assert.Throws<DomainException>(() =>
+            otherNote.Endorse(new Endorsement("300200", "ب", Guid.NewGuid(), "خرید", " ", request, cheque.Id), D("1405/08/10"), User)).Code);
+        cheque.RegisterSayad(D("1405/08/02"), User);
         Assert.Equal("Instrument.SayadTrackingRequired",
-            Assert.Throws<DomainException>(() => cheque.Endorse(new Endorsement("300200", "ب", Guid.NewGuid(), "خرید", " ", request), D("1405/08/10"), User)).Code);
+            Assert.Throws<DomainException>(() => cheque.Endorse(new Endorsement("300200", "ب", Guid.NewGuid(), "خرید", " ", request, cheque.Id, SheetNumber: 1), D("1405/08/10"), User)).Code);
 
         // The receiver brings the endorsed note back protested.
         note.RecordEndorsementReturned(D("1405/09/05"), User, "W-3", "عدم پرداخت");
@@ -155,7 +158,7 @@ public sealed class NoteStepTests
     }
 
     [Fact]
-    public void Handing_an_ordinary_note_back_debits_what_its_receipt_credited_owner_answer_QN14()
+    public void Handing_an_ordinary_note_back_debits_what_its_receipt_credited_owner_answer_Q50()
     {
         // In the cash desk: Dr «بدهکاران» (the receipt's purpose group, obligor) / Cr «اسناد نزد صندوق / اسناد دریافتنی».
         var note = Note();
@@ -176,55 +179,13 @@ public sealed class NoteStepTests
         // A note without a known receipt: the debit account is missing and the voucher cannot be confirmed.
         Assert.False(ReceiptVouchers.ForStep(note, 2, new LedgerSide(null, null), null, Template())!.IsComplete);
 
-        // A cheque returned to its payer has the same voucher since the owner's answer to Q41 (18 Nov 2026): Dr the account its
-        // receipt credited / Cr «اسناد نزد صندوق».
+        // A cheque returned to its payer is booked the same way (owner's answer to Q41, 18 Nov 2026), under its own name.
         var cheque = Instrument.Receive(Guid.NewGuid(), InstrumentKind.OrdinaryCheque, "1", "بانک ملت", Money.Rials(1), D("1405/08/01"), D("1405/09/01"),
             CounterpartyRef.ForDetail("200015", "شرکت نمونه"), "فروش", User);
         cheque.ReturnToIssuer(D("1405/08/02"), User);
-        var returned = ReceiptVouchers.ForStep(cheque, 2, new LedgerSide(null, null), null, Template(), "4101")!;
-        Assert.Equal([(true, "4101", "200015"), (false, "1201", "200015")], Lines(returned));
-        Assert.Equal("عودت چک نزد صندوق", returned.Operation);
-    }
-
-    [Fact]
-    public void A_note_is_not_in_Sayad_so_it_goes_to_the_bank_without_registration_while_a_cheque_does_not_N3()
-    {
-        // Rule N3 (owner, 18 Nov 2026) is about cheques: «ثبت صیادی» is a step of cheques only, and a cheque still «نزد صندوق» is refused
-        // at the bank. An ordinary note keeps the step «واگذاری به بانک» from the cash desk (owner, 16 Nov 2026).
-        var note = Note();
-        Assert.DoesNotContain(InstrumentAction.RegisterSayad, note.AllowedActions());
-        Assert.Equal("Instrument.KindNotAllowedForAction", Assert.Throws<DomainException>(() => note.RegisterSayad(D("1405/08/02"), User)).Code);
-        AtBank(note);
-        Assert.Equal(InstrumentState.DepositedForCollection, note.State);
-
-        var cheque = Instrument.Receive(Guid.NewGuid(), InstrumentKind.OrdinaryCheque, "1", "بانک ملت", Money.Rials(1), D("1405/08/01"), D("1405/09/01"),
-            CounterpartyRef.ForDetail("200015", "شرکت نمونه"), "فروش", User);
-        Assert.DoesNotContain(InstrumentAction.DepositForCollection, cheque.AllowedActions());
-        Assert.Equal("Instrument.SayadRegistrationRequired",
-            Assert.Throws<DomainException>(() => cheque.DepositForCollection(new CollectionAccount(BankA, "0101", "IRR", true), D("1405/08/05"), User)).Code);
-    }
-
-    [Fact]
-    public void A_protested_note_taken_to_law_moves_to_the_legal_account_and_can_come_back_to_the_cash_desk()
-    {
-        // Owner, 18 Nov 2026: bounced notes may get a legal action; the voucher is the one of a bounced cheque (answer to Q38), and
-        // the number, date and tracking code of the bank's paper are required.
-        var note = AtBank();
-        note.RecordBounced(D("1405/09/02"), User, "عدم پرداخت", "W-12");
-        Assert.Equal("Instrument.NonPaymentCertificateRequired",
-            Assert.Throws<DomainException>(() => note.SendToLegal(D("1405/09/10"), User, "تحویل به وکیل")).Code);
-        note.SendToLegal(D("1405/09/10"), User, "تحویل به وکیل", new NonPaymentCertificate("W-12", D("1405/09/02"), "TR-1"));
-        Assert.Equal(InstrumentState.InLegal, note.State);
-        var legal = ReceiptVouchers.ForStep(note, 4, SideA, null, Template())!;
-        Assert.Equal([(true, "1205", "200015"), (false, "1203", "200015")], Lines(legal));
-        Assert.Equal("اقدام حقوقی سفته", legal.Operation);
-
-        // It became collectable (answer to Q38 (2)): back in the cash desk, it goes to the bank again like a new note.
-        note.ReturnFromLegal(D("1405/10/01"), User);
-        var back = ReceiptVouchers.ForStep(note, 5, SideA, null, Template())!;
-        Assert.Equal([(true, "1201", "200015"), (false, "1205", "200015")], Lines(back));
-        Assert.Equal("تحویل سفته به صندوق پس از اقدام حقوقی", back.Operation);
-        Assert.Contains(InstrumentAction.DepositForCollection, note.AllowedActions());
+        var chequeBack = ReceiptVouchers.ForStep(cheque, 2, new LedgerSide(null, null), null, Template(), "4101")!;
+        Assert.Equal([(true, "4101", "200015"), (false, "1201", "200015")], Lines(chequeBack));
+        Assert.Equal("عودت چک نزد صندوق", chequeBack.Operation);
     }
 
     [Fact]

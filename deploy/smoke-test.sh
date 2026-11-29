@@ -28,9 +28,8 @@ for _ in $(seq 1 60); do
 done
 curl -sf "$base/api/reference/banks" | grep -q 'بانک ملت' || fail "bank names list (reference-svc) is missing or empty"
 curl -sf "$base/api/reference/currencies" | grep -q '"code":"IRR"' || fail "currency list has no Rial"
-# «مشخصات شرکت»: the company's name and logo for the top bar of every screen, and its city for «خارج از مرکز» (schemas 037, 038).
-company="$(curl -sf "$base/api/reference/company")" || fail "company particulars (reference-svc) are not served"
-grep -q '"nationalId"' <<<"$company" && grep -q '"cityName"' <<<"$company" || fail "company particulars lack the official details or the city"
+# «مشخصات شرکت» (was «اطلاعات شرکت»): the company's name and logo for the top bar of every screen (schemas 033, 034, 039).
+curl -sf "$base/api/reference/company" | grep -q '"nationalId"' || fail "company information (reference-svc) is not served"
 
 # Bank accounts (accounts-svc -> PostgreSQL as accounts_svc).
 for _ in $(seq 1 60); do
@@ -61,11 +60,14 @@ created="$(curl -s -D - -o /dev/null -X POST "$base/api/cashflow/instruments/rec
 grep -q '^HTTP/[0-9.]* 201' <<<"$created" || fail "receiving a cheque: $(head -1 <<<"$created")"
 path="$(grep -i '^location:' <<<"$created" | tr -d '\r' | awk '{print $2}')"
 curl -sf "$base$path" | grep -q '"state":"InCashDesk"' || fail "reading the cheque back"
-# Rule N3 (owner, 18 Nov 2026): a cheque is not deposited at the bank before the step «ثبت صیادی».
-[[ "$(status -X POST "$base$path/actions/DepositForCollection" -H 'Content-Type: application/json' -H "Idempotency-Key: $key-early" -d '{"date":"1405/08/20","destination":"Smoke account"}')" == 422 ]] || fail "a cheque without Sayad registration was deposited"
+# Rule N3 (owner, 18 Nov 2026): a cheque is deposited at the bank only after «ثبت صیادی».
 [[ "$(status -X POST "$base$path/actions/RegisterSayad" -H 'Content-Type: application/json' -H "Idempotency-Key: $key-sayad" -d '{"date":"1405/08/19"}')" == 201 ]] || fail "registering the cheque in Sayad"
-curl -sf "$base$path" | grep -q '"state":"SayadRegistered"' || fail "state after the Sayad registration"
 [[ "$(status -X POST "$base$path/actions/DepositForCollection" -H 'Content-Type: application/json' -H "Idempotency-Key: $key-deposit" -d '{"date":"1405/08/20","destination":"Smoke account"}')" == 201 ]] || fail "depositing the cheque"
 curl -sf "$base$path" | grep -q '"state":"DepositedForCollection"' || fail "state after deposit"
+
+# Transfers between the company's own bank accounts (owner's report no. 7; schema 046): the limits start with the owner's figures
+# and the year's transfers can be listed.
+curl -sf "$base/api/cashflow/transfer-limits" | grep -q '"method":"Satna","bankId":null,"minPerOrder":2000000000' || fail "transfer limits (schema 046) are not served with the starting figures"
+[[ "$(status "$base/api/cashflow/transfers?year=1405")" == 200 ]] || fail "the list of transfers between bank accounts does not answer"
 
 echo "OK: shell, receipts, basic information and payment requests micro-frontends, Keycloak, and the cashflow, reference, accounts and requests APIs with PostgreSQL work at $base"

@@ -36,8 +36,7 @@ public enum FixedAccount
 
     /// <summary>
     /// «اسناد تضمینی حقوقی شده به نفع شرکت»: guarantee cheques and notes in legal action (owner's answer to Q42, 18 Nov 2026: debited at
-    /// the legal action, against «اسناد تضمینی به نفع شرکت» — the memorandum account the item is in: <see cref="GuaranteeChequesForCompany"/>
-    /// for a guarantee cheque, <see cref="GuaranteeNotesForCompany"/> for a guarantee note).
+    /// the legal action, against «اسناد تضمینی به نفع شرکت» — <see cref="GuaranteeChequesForCompany"/>).
     /// </summary>
     GuaranteeChequesInLegal,
 
@@ -46,21 +45,56 @@ public enum FixedAccount
 
     /// <summary>«سفته های در جریان وصول»: notes at the bank for collection, with the bank account's تفصیل (owner's table «واگذاری سفته به بانک»).</summary>
     NotesInCollection,
+
+    /// <summary>
+    /// «وجوه در راه»: money on its way between two bank accounts of the company (owner's report no. 7, 20 Nov 2026): debited when the
+    /// transfer cheque is issued («بدهکار: وجوه در راه، بستانکار: بانک انتقال دهنده»), credited when it is received («بدهکار: چک نزد
+    /// صندوق، بستانکار: وجوه در راه»).
+    /// </summary>
+    FundsInTransit,
+
+    /// <summary>
+    /// «هزینه کارمزد خدمات بانکی»: one general expense account of the company (a معین or معین در معین among the financial expenses),
+    /// debited with the bank's fee of a transfer (owner, 21 Nov 2026, answer to Q77: «مانند مطالبات سوخت شده یک حساب عمومی»).
+    /// </summary>
+    BankFees,
+
+    /// <summary>
+    /// «اسناد پرداختنی»: post-dated cheques the company issued, until their due date (owner, 21 Nov 2026, answer to Q81: «حساب اسناد
+    /// پرداختنی بستانکار تا سررسید چک»; his voucher table, «پرداخت چک مدت دار»).
+    /// </summary>
+    NotesPayable,
 }
 
-/// <summary>A cheque receipt that replaces a cheque: the old cheque and where it was when replaced (owner's item 14 (d)).</summary>
+/// <summary>
+/// A cheque receipt that replaces a cheque: the old cheque and where it was when replaced. Since the owner's answer to Q62 (19 Nov
+/// 2026) that is always «ابطال شده»; replacements recorded before it came straight from the cash desk, a bounce or the legal action.
+/// </summary>
 public sealed record Replacement(Instrument Old, InstrumentState From);
 
 /// <summary>What reference-svc says about a ledger account (copy of the accounting system's chart).</summary>
-public sealed record LedgerAccountFact(string Code, string Name, bool IsPostable, bool IsActive);
+/// <param name="Detail1Types">The types of تفصیل the account takes as its first تفصیل (set in the accounting system or on the chart
+/// page); empty or null: the account has no تفصیل.</param>
+public sealed record LedgerAccountFact(string Code, string Name, bool IsPostable, bool IsActive, IReadOnlyList<string>? Detail1Types = null)
+{
+    /// <summary>The account is one "with تفصیل": a voucher line on it names a تفصیل of one of its types.</summary>
+    public bool TakesDetail => Detail1Types is { Count: > 0 };
+}
+
+/// <summary>What reference-svc says about a تفصیل account (a treasurer's edited voucher line, owner 29 Nov 2026).</summary>
+public sealed record LedgerDetailFact(string Code, string Name, string? Type, bool IsActive);
 
 /// <summary>An account side taken from a purpose group, cash desk or bank account: its معین and تفصیل.</summary>
 public sealed record LedgerSide(string? AccountCode, string? DetailCode);
 
 /// <summary>One line (آرتیکل) of a voucher. A fixed account not set yet leaves <see cref="AccountCode"/> empty and names it in <see cref="Missing"/>.</summary>
 /// <param name="ForeignAmount">For a foreign-currency amount: the amount in its currency (the line itself is in Rial).</param>
+/// <param name="Editable">
+/// The line's account comes from a purpose group («گروه بابت»), so the treasurer may change it before confirming the voucher; the
+/// treasury's own lines (bank, cash desk, the template's fixed accounts) are locked (owner, 29 Nov 2026; <see cref="VoucherEditing"/>).
+/// </param>
 public sealed record VoucherLine(bool IsDebit, string? AccountCode, string? DetailCode, decimal AmountRial, string Description,
-    FixedAccount? Missing = null, decimal? ForeignAmount = null, string? Currency = null);
+    FixedAccount? Missing = null, decimal? ForeignAmount = null, string? Currency = null, bool Editable = false);
 
 /// <summary>A treasury voucher (سند حسابداری) as proposed by the system for one operation.</summary>
 public sealed record Voucher(string Operation, FiscalDate Date, IReadOnlyList<VoucherLine> Lines)
@@ -71,6 +105,115 @@ public sealed record Voucher(string Operation, FiscalDate Date, IReadOnlyList<Vo
 
     /// <summary>Balanced and every line has its account.</summary>
     public bool IsComplete => TotalDebit == TotalCredit && Lines.All(l => l.AccountCode is not null);
+
+    /// <summary>Some lines come from a purpose group and may be changed before the voucher is confirmed (owner, 29 Nov 2026).</summary>
+    public bool IsEditable => Lines.Any(l => l.Editable);
+}
+
+/// <summary>A line the treasurer writes in place of the purpose-group lines of a proposed voucher (owner, 29 Nov 2026).</summary>
+public sealed record EditedLine(bool IsDebit, string? AccountCode, string? DetailCode, decimal AmountRial, string? Description);
+
+/// <summary>
+/// Changing a proposed treasury voucher before it is confirmed (owner, 29 Nov 2026: «در اسناد پیش فرض خزانه داری آن حساب هایی که با
+/// گروه بابت در سند تشخیص داده میشوند قابل ویرایش خواهد بود و حتی سطر های دیگر بدهکار و بستانکار بشرط اینکه تراز سند بهم نخورد … حسابهای
+/// مربوط به خزانه مثلا بانک، صندوق و … قابل تغییر نخواهند بود»).
+/// The lines that come from a purpose group are replaced by the treasurer's lines — as many as needed, debit or credit, on any account
+/// of the chart that takes entries except the treasury's own accounts — and the treasury's lines stay as the system proposed them. The
+/// voucher must balance. As in the old program's voucher rows under each receipt form (Lcash.mdb, Form_Po_vouch: every row needs an
+/// account of the lowest level, its تفصیل when the account has one, a description and an amount; Form_D_Naghd, Po_vouch_Exit:
+/// «سند موازنه نيست»).
+/// </summary>
+public static class VoucherEditing
+{
+    /// <param name="proposed">The voucher as the system proposes it now.</param>
+    /// <param name="lines">The treasurer's lines in place of the proposed voucher's editable lines.</param>
+    /// <param name="accounts">The chart's facts for the accounts named in <paramref name="lines"/> (missing: not in the chart).</param>
+    /// <param name="details">The facts for the تفصیل named in <paramref name="lines"/> (missing: not in the list).</param>
+    /// <param name="treasuryAccounts">The treasury's own ledger accounts: the template's fixed accounts and the accounts of the bank
+    /// accounts, cash desks and petty cash funds. The accounts of the voucher's locked lines are added here.</param>
+    public static Voucher Apply(Voucher proposed, IReadOnlyList<EditedLine> lines, IReadOnlyDictionary<string, LedgerAccountFact> accounts,
+        IReadOnlyDictionary<string, LedgerDetailFact> details, IReadOnlySet<string> treasuryAccounts)
+    {
+        ArgumentNullException.ThrowIfNull(proposed);
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(accounts);
+        ArgumentNullException.ThrowIfNull(details);
+        ArgumentNullException.ThrowIfNull(treasuryAccounts);
+        Require(proposed.IsEditable, "Voucher.NotEditable", "This voucher has no line from a purpose group; it cannot be changed.");
+        var locked = proposed.Lines.Where(l => !l.Editable).Select(l => l.AccountCode).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var original = proposed.Lines.Where(l => l.Editable).ToList();
+        var written = new List<VoucherLine>();
+        foreach (var line in lines)
+        {
+            written.Add(Check(line, accounts, details, treasuryAccounts, locked, original));
+        }
+
+        var result = new List<VoucherLine>();
+        var placed = false;
+        foreach (var l in proposed.Lines)
+        {
+            if (!l.Editable)
+            {
+                result.Add(l);
+            }
+            else if (!placed)
+            {
+                // The treasurer's lines take the place of the first purpose-group line, so the voucher reads in the same order.
+                result.AddRange(written);
+                placed = true;
+            }
+        }
+
+        var voucher = proposed with { Lines = result };
+        Require(voucher.TotalDebit == voucher.TotalCredit, "Voucher.Unbalanced",
+            $"Debits ({voucher.TotalDebit}) and credits ({voucher.TotalCredit}) differ."); // «سند موازنه نيست»
+        return voucher;
+    }
+
+    private static VoucherLine Check(EditedLine line, IReadOnlyDictionary<string, LedgerAccountFact> accounts, IReadOnlyDictionary<string, LedgerDetailFact> details,
+        IReadOnlySet<string> treasury, HashSet<string> locked, List<VoucherLine> original)
+    {
+        var code = line.AccountCode?.Trim();
+        Require(!string.IsNullOrEmpty(code), "Voucher.LineAccountRequired", "A line has no account."); // «سطر سند فاقد حساب معين است»
+        var account = accounts.GetValueOrDefault(code!);
+        Require(account is not null, "Voucher.AccountNotFound", $"Account {code} is not in the chart of accounts.");
+        Require(account!.IsActive, "Voucher.AccountInactive", $"Account {code} is inactive.");
+        Require(account.IsPostable, "Voucher.AccountNotPostable", $"Account {code} has a lower level."); // «سطح حساب نادرست است»
+        Require(!treasury.Contains(account.Code) && !locked.Contains(account.Code), "Voucher.TreasuryAccount",
+            $"Account {code} is a treasury account (bank, cash desk, petty cash or a template account); its lines are not changed by hand.");
+
+        var detail = string.IsNullOrWhiteSpace(line.DetailCode) ? null : line.DetailCode.Trim();
+        var allowed = account.Detail1Types ?? [];
+        if (detail is null)
+        {
+            Require(allowed.Count == 0, "Voucher.DetailRequired", $"Account {code} needs a تفصیل."); // «سطر سند فاقد حساب تفصيل است»
+        }
+        else
+        {
+            var fact = details.GetValueOrDefault(detail);
+            Require(fact is not null, "Voucher.DetailNotFound", $"تفصیل {detail} is not in the list.");
+            Require(fact!.IsActive, "Voucher.DetailInactive", $"تفصیل {detail} is inactive.");
+            Require(allowed.Count == 0 || (fact.Type is not null && allowed.Contains(fact.Type)), "Voucher.DetailTypeNotAllowed",
+                $"A تفصیل of type '{fact.Type}' cannot be used with account {code}.");
+        }
+
+        Require(line.AmountRial > 0 && line.AmountRial == decimal.Truncate(line.AmountRial), "Voucher.LineAmountRequired",
+            "Every line needs an amount in whole Rials."); // «سطر سند فاقد مبلغ است»
+        var text = line.Description?.Trim();
+        Require(!string.IsNullOrEmpty(text), "Voucher.LineDescriptionRequired", "Every line needs a description."); // «سطر سند فاقد شرح است»
+
+        // A purpose-group line kept as it was keeps its foreign-currency amount; the treasurer's new lines are in Rial.
+        var same = original.FirstOrDefault(o => o.IsDebit == line.IsDebit && o.AccountCode == account.Code && o.DetailCode == detail && o.AmountRial == line.AmountRial);
+        return new VoucherLine(line.IsDebit, account.Code, detail, line.AmountRial, text!, null, same?.ForeignAmount, same?.Currency, Editable: true);
+    }
+
+    private static void Require(bool condition, string code, string message)
+    {
+        if (!condition)
+        {
+            throw new DomainException(code, message);
+        }
+    }
 }
 
 /// <summary>The company's codes for the fixed accounts (one per company; Basic Information page «شابلون اسناد خزانه داری»).</summary>
@@ -127,9 +270,11 @@ public static class ReceiptVouchers
     /// نفع شرکت» for guarantee notes.
     /// </summary>
     /// <param name="account">The cash desk or bank account of a cash or bank receipt; null for cheques.</param>
-    /// <param name="replacement">A replacement (تعویض): Dr «اسناد نزد صندوق» for each new cheque / Cr the old cheque where it was («اسناد نزد
-    /// صندوق», if bounced «اسناد واخواست شده», in legal action «اسناد واخواست شده حقوقی شده»); a difference in amount (answer to Q31)
-    /// goes to the purpose group, with the payer.</param>
+    /// <param name="replacement">A replacement (تعویض). The old cheque was cancelled first (owner's answer to Q62, 19 Nov 2026), and its
+    /// cancellation moved it to «مطالبات سوخت شده» (his voucher table, «ابطال چک دریافتنی»), so the replacement takes it out of there:
+    /// Dr «اسناد نزد صندوق» for each new cheque / Cr «مطالبات سوخت شده» for the old cheque; a difference in amount (answer to Q31) goes to
+    /// the purpose group, with the payer (confirmed by the owner, 20 Nov 2026, answer to Q64). A replacement recorded before that rule credits the
+    /// account the old cheque was in («اسناد نزد صندوق», «اسناد واخواست شده», «اسناد واخواست شده حقوقی شده»).</param>
     public static Voucher ForReceipt(Receipt receipt, IReadOnlyList<Instrument> instruments, LedgerSide? account, string? purposeGroupAccount, VoucherTemplate template,
         Replacement? replacement = null)
     {
@@ -145,7 +290,7 @@ public static class ReceiptVouchers
             {
                 var (foreign, currency) = Foreign(i);
                 lines.Add(Fixed(true, template, FixedAccount.ChequesInCashDesk, payer, i.Amount.ToRial(),
-                    $"چک {i.Number} {i.BankName} سررسید {i.DueDate?.ToJalaliString()} – تعویض چک {old.Number} – {receipt.Payer.DisplayName}", foreign, currency));
+                    $"{receipt.Purpose} – چک {i.Number} {i.BankName} سررسید {i.DueDate?.ToJalaliString()} – تعویض چک {old.Number} – {receipt.Payer.DisplayName}", foreign, currency));
             }
 
             var (oldForeign, oldCurrency) = Foreign(old);
@@ -154,7 +299,7 @@ public static class ReceiptVouchers
             var difference = instruments.Sum(i => i.Amount.ToRial()) - old.Amount.ToRial();
             if (difference != 0)
             {
-                lines.Add(new VoucherLine(difference < 0, purposeGroupAccount, payer, Math.Abs(difference), $"{title} – تفاوت مبلغ تعویض چک {old.Number}"));
+                lines.Add(new VoucherLine(difference < 0, purposeGroupAccount, payer, Math.Abs(difference), $"{title} – تفاوت مبلغ تعویض چک {old.Number}", Editable: true));
             }
 
             return new Voucher($"تعویض چک – رسید {receipt.Number}", receipt.Date, lines);
@@ -164,7 +309,8 @@ public static class ReceiptVouchers
         {
             foreach (var i in instruments)
             {
-                var text = $"{Name(i)} – {receipt.Payer.DisplayName}";
+                // Owner's report no. 6, item 4: the purpose chosen on the receipt is written, as it is, in the description of each cheque.
+                var text = $"{receipt.Purpose} – {Name(i)} – {receipt.Payer.DisplayName}";
                 var (foreign, currency) = Foreign(i);
                 if (i.Kind.IsGuarantee())
                 {
@@ -174,7 +320,7 @@ public static class ReceiptVouchers
                 else
                 {
                     lines.Add(Fixed(true, template, FixedAccount.ChequesInCashDesk, payer, i.Amount.ToRial(), text, foreign, currency));
-                    lines.Add(new VoucherLine(false, purposeGroupAccount, payer, i.Amount.ToRial(), $"{title} – {Word(i)} {i.Number}", null, foreign, currency));
+                    lines.Add(new VoucherLine(false, purposeGroupAccount, payer, i.Amount.ToRial(), $"{title} – {Word(i)} {i.Number}", null, foreign, currency, Editable: true));
                 }
             }
 
@@ -185,7 +331,7 @@ public static class ReceiptVouchers
         decimal? fx = receipt.Amount is { IsRial: false } m ? m.Amount : null;
         var cur = fx is null ? null : receipt.Amount!.Currency;
         lines.Add(new VoucherLine(true, account?.AccountCode, account?.DetailCode, amount, title, null, fx, cur));
-        lines.Add(new VoucherLine(false, purposeGroupAccount, payer, amount, title, null, fx, cur));
+        lines.Add(new VoucherLine(false, purposeGroupAccount, payer, amount, title, null, fx, cur, Editable: true));
         return new Voucher(Operation(receipt), receipt.Date, lines);
     }
 
@@ -217,10 +363,8 @@ public static class ReceiptVouchers
     /// </summary>
     /// <param name="bank">The company bank account of the step (deposit, collected, returned, bounced from the bank).</param>
     /// <param name="endorsement">Endorsement and its return: the payment purpose group's account and the receiver's تفصیل.</param>
-    /// <param name="receiptAccount">
-    /// Return to the payer, and handing an ordinary note back to its obligor («استرداد»): the account the receipt credited (its purpose
-    /// group's account, «بدهکاران»).
-    /// </param>
+    /// <param name="receiptAccount">The account the receipt credited (its purpose group's account): returning a cheque to its payer
+    /// (answer to Q41) and handing an ordinary note back to its obligor («بدهکاران», answer to Q50) both debit it.</param>
     public static Voucher? ForStep(Instrument cheque, int step, LedgerSide bank, LedgerSide? endorsement, VoucherTemplate template, string? receiptAccount = null)
     {
         ArgumentNullException.ThrowIfNull(cheque);
@@ -241,48 +385,46 @@ public static class ReceiptVouchers
                 return ForCleared(cheque, bank, e.Date, template);
             case InstrumentAction.RecordBounced when e.From == InstrumentState.ReturnedFromBank:
                 return Pair($"{Bounce(cheque)} {Word(cheque)} (پس از عودت از بانک)", cheque, e.Date,
-                    Fixed(true, template, FixedAccount.ProtestedCheques, payer, amount, Text(cheque, $"{Bounce(cheque)} – {Notice(cheque)} {e.Reference}")),
-                    Fixed(false, template, FixedAccount.ChequesInCashDesk, payer, amount, Text(cheque, $"{Bounce(cheque)} – {Notice(cheque)} {e.Reference}")));
+                    Fixed(true, template, FixedAccount.ProtestedCheques, payer, amount, Text(cheque, $"{Bounce(cheque)} – {Paper(cheque)} {e.Reference}")),
+                    Fixed(false, template, FixedAccount.ChequesInCashDesk, payer, amount, Text(cheque, $"{Bounce(cheque)} – {Paper(cheque)} {e.Reference}")));
             case InstrumentAction.RecordBounced:
-                return ForBounced(cheque, bank, e.Date, template) is { } b ? b with { Lines = [.. b.Lines.Select(l => l with { Description = $"{l.Description} – {Notice(cheque)} {e.Reference}" })] } : null;
+                return ForBounced(cheque, bank, e.Date, template) is { } b ? b with { Lines = [.. b.Lines.Select(l => l with { Description = $"{l.Description} – {Paper(cheque)} {e.Reference}" })] } : null;
             case InstrumentAction.ReturnFromBank:
                 return Pair($"عودت {Word(cheque)} واگذاری توسط بانک", cheque, e.Date,
                     Fixed(true, template, FixedAccount.ChequesInCashDesk, payer, amount, Text(cheque, "عودت از بانک")),
                     Fixed(false, template, InCollection(cheque), bank.DetailCode, amount, Text(cheque, "عودت از بانک")));
             case InstrumentAction.ReturnToIssuer when cheque.Kind == InstrumentKind.GuaranteeNote:
                 // «استرداد» of a guarantee or trust note takes it out of the off-balance accounts, as its cancellation does
-                // (owner's table «ابطال چک / سفته انتظامی دریافتی نزد صندوق»; confirmed by the owner, 16 Nov 2026, answer to QN14).
+                // (owner's table «ابطال چک / سفته انتظامی دریافتی نزد صندوق»; confirmed by the owner, 16 Nov 2026, answer to Q50).
                 return Pair("استرداد سفته انتظامی دریافتی", cheque, e.Date,
                     Fixed(true, template, FixedAccount.GuaranteeCounterpart, payer, amount, Text(cheque, "استرداد")),
                     Fixed(false, template, FixedAccount.GuaranteeNotesForCompany, payer, amount, Text(cheque, "استرداد")));
             case InstrumentAction.ReturnToIssuer when cheque.Kind == InstrumentKind.PromissoryNote:
-                // Owner, 16 Nov 2026 (answer to QN14): handing an ordinary note back debits «بدهکاران» — the account its receipt credited,
+                // Owner, 16 Nov 2026 (answer to Q50): handing an ordinary note back debits «بدهکاران» — the account its receipt credited,
                 // with the obligor's تفصیل — and credits «اسناد نزد صندوق / اسناد دریافتنی», where the note is (a note at the bank comes
                 // back first: Dr «اسناد دریافتنی» / Cr «سفته های در جریان وصول»).
                 return Pair("استرداد سفته به متعهد", cheque, e.Date,
-                    new VoucherLine(true, receiptAccount, payer, amount, Text(cheque, "استرداد")),
+                    new VoucherLine(true, receiptAccount, payer, amount, Text(cheque, "استرداد"), Editable: true),
                     Fixed(false, template, FixedAccount.ChequesInCashDesk, payer, amount, Text(cheque, "استرداد")));
             case InstrumentAction.Cancel:
                 var text = Text(cheque, $"ابطال – دستور {e.Reference} مورخ {e.Details?.DocumentDate?.ToJalaliString()}");
                 return cheque.Kind.IsGuarantee()
                     ? Pair($"ابطال {Word(cheque)} انتظامی دریافتی", cheque, e.Date,
                         Fixed(true, template, FixedAccount.GuaranteeCounterpart, payer, amount, text),
-                        Fixed(false, template, GuaranteeAccountOf(cheque, e.From), payer, amount, text))
+                        Fixed(false, template, e.From == InstrumentState.InLegal ? FixedAccount.GuaranteeChequesInLegal : GuaranteeAccount(cheque), payer, amount, text))
                     : Pair($"ابطال {Word(cheque)} دریافتنی", cheque, e.Date,
                         Fixed(true, template, FixedAccount.BadDebts, payer, amount, text),
                         Fixed(false, template, AccountOf(e.From), payer, amount, text));
             case InstrumentAction.SendToLegal:
                 // Owner's answer to Q38 (18 Nov 2026): Dr «اسناد واخواست شده حقوقی شده» / Cr «اسناد واخواست شده»; for a cheque that was
                 // still in the cash desk, Cr «اسناد نزد صندوق». The payer's تفصیل on both sides.
-                // A guarantee cheque or note (answer to Q42): Dr «اسناد تضمینی حقوقی شده به نفع شرکت» / Cr «اسناد تضمینی به نفع شرکت»,
-                // which is the memorandum account the item was received into: «چک انتظامی به نفع شرکت» for a guarantee cheque,
-                // «سفته انتظامی به نفع شرکت» for a guarantee note (owner's table «دریافت سفته انتظامی», 16 Nov 2026).
+                // A guarantee cheque or note (answer to Q42): Dr «اسناد تضمینی حقوقی شده به نفع شرکت» / Cr «اسناد تضمینی به نفع شرکت».
                 var legal = Text(cheque, "اقدام حقوقی");
                 return cheque.Kind.IsGuarantee()
                     ? Pair($"اقدام حقوقی {Word(cheque)} تضمینی", cheque, e.Date,
                         Fixed(true, template, FixedAccount.GuaranteeChequesInLegal, payer, amount, legal),
                         Fixed(false, template, GuaranteeAccount(cheque), payer, amount, legal))
-                    : Pair($"اقدام حقوقی {Word(cheque)}", cheque, e.Date,
+                    : Pair("اقدام حقوقی چک", cheque, e.Date,
                         Fixed(true, template, FixedAccount.ProtestedChequesInLegal, payer, amount, legal),
                         Fixed(false, template, AccountOf(e.From), payer, amount, legal));
             case InstrumentAction.ReturnFromLegal:
@@ -294,7 +436,7 @@ public static class ReceiptVouchers
                     ? Pair($"تحویل {Word(cheque)} تضمینی به صندوق پس از اقدام حقوقی", cheque, e.Date,
                         Fixed(true, template, GuaranteeAccount(cheque), payer, amount, handed),
                         Fixed(false, template, FixedAccount.GuaranteeChequesInLegal, payer, amount, handed))
-                    : Pair($"تحویل {Word(cheque)} به صندوق پس از اقدام حقوقی", cheque, e.Date,
+                    : Pair("تحویل چک به صندوق پس از اقدام حقوقی", cheque, e.Date,
                         Fixed(true, template, FixedAccount.ChequesInCashDesk, payer, amount, handed),
                         Fixed(false, template, FixedAccount.ProtestedChequesInLegal, payer, amount, handed));
             case InstrumentAction.ReturnToIssuer:
@@ -305,18 +447,21 @@ public static class ReceiptVouchers
                 return cheque.Kind.IsGuarantee()
                     ? Pair("عودت چک انتظامی دریافتی به پرداخت‌کننده", cheque, e.Date,
                         Fixed(true, template, FixedAccount.GuaranteeCounterpart, payer, amount, back),
-                        Fixed(false, template, FixedAccount.GuaranteeChequesForCompany, payer, amount, back))
+                        Fixed(false, template, GuaranteeAccount(cheque), payer, amount, back))
                     : Pair("عودت چک نزد صندوق", cheque, e.Date,
-                        new VoucherLine(true, receiptAccount, payer, amount, back),
+                        new VoucherLine(true, receiptAccount, payer, amount, back, Editable: true),
                         Fixed(false, template, FixedAccount.ChequesInCashDesk, payer, amount, back));
             case InstrumentAction.Endorse:
-                return Pair($"خرج {Word(cheque)}", cheque, e.Date,
-                    new VoucherLine(true, endorsement?.AccountCode, endorsement?.DetailCode, amount, Text(cheque, $"خرج به {e.Details?.PartyName} – {e.Details?.Purpose}")),
-                    Fixed(false, template, FixedAccount.ChequesInCashDesk, payer, amount, Text(cheque, $"خرج به {e.Details?.PartyName}")));
+                // Owner, 19 Nov 2026: the step is called «ثبت انتقال (خرج چک)» for a cheque (it is transferred in Sayad); a note is «خرج سفته».
+                // Dr the payment purpose group's account · receiver / Cr «اسناد نزد صندوق» · payer (manual «خرج چک»; template row added).
+                var spend = cheque.Kind.IsNote() ? "خرج" : "ثبت انتقال (خرج)";
+                return Pair(cheque.Kind.IsNote() ? "خرج سفته" : "ثبت انتقال چک (خرج چک)", cheque, e.Date,
+                    new VoucherLine(true, endorsement?.AccountCode, endorsement?.DetailCode, amount, Text(cheque, $"{spend} به {e.Details?.PartyName} – {e.Details?.Purpose}"), Editable: true),
+                    Fixed(false, template, FixedAccount.ChequesInCashDesk, payer, amount, Text(cheque, $"{spend} به {e.Details?.PartyName}")));
             case InstrumentAction.RecordEndorsementReturned:
                 return Pair($"برگشت {Word(cheque)} خرج شده", cheque, e.Date,
-                    Fixed(true, template, FixedAccount.ProtestedCheques, payer, amount, Text(cheque, $"برگشت خرج – {Notice(cheque)} {e.Reference}")),
-                    new VoucherLine(false, endorsement?.AccountCode, endorsement?.DetailCode, amount, Text(cheque, $"برگشت خرج – {Notice(cheque)} {e.Reference}")));
+                    Fixed(true, template, FixedAccount.ProtestedCheques, payer, amount, Text(cheque, $"برگشت خرج – {Paper(cheque)} {e.Reference}")),
+                    new VoucherLine(false, endorsement?.AccountCode, endorsement?.DetailCode, amount, Text(cheque, $"برگشت خرج – {Paper(cheque)} {e.Reference}"), Editable: true));
             default:
                 return null;
         }
@@ -325,24 +470,20 @@ public static class ReceiptVouchers
     /// <summary>
     /// The fixed account a received cheque is kept in while the company holds it: «اسناد واخواست شده حقوقی شده» in legal action,
     /// «اسناد واخواست شده» once bounced, otherwise «اسناد نزد صندوق» (in the cash desk, registered in Sayad or back from the bank). The
-    /// next step that takes the cheque out (replacement, cancellation, legal action) credits it.
+    /// next step that takes the cheque out (cancellation, legal action) credits it. A cancelled cheque sits in «مطالبات سوخت شده»
+    /// (its cancellation's debit), which its replacement credits (owner's answer to Q62).
     /// </summary>
     public static FixedAccount AccountOf(InstrumentState? state) => state switch
     {
         InstrumentState.InLegal => FixedAccount.ProtestedChequesInLegal,
         InstrumentState.Bounced => FixedAccount.ProtestedCheques,
+        InstrumentState.Cancelled => FixedAccount.BadDebts,
         _ => FixedAccount.ChequesInCashDesk,
     };
 
-    /// <summary>
-    /// The memorandum account a guarantee cheque or note is kept in: in legal action its own account (answer to Q42), otherwise the
-    /// account it was received into (cheques and notes each have theirs).
-    /// </summary>
-    public static FixedAccount GuaranteeAccountOf(Instrument item, InstrumentState? state)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        return state == InstrumentState.InLegal ? FixedAccount.GuaranteeChequesInLegal : GuaranteeAccount(item);
-    }
+    /// <summary>The memorandum account a guarantee cheque or note is kept in: in legal action its own account (answer to Q42).</summary>
+    public static FixedAccount GuaranteeAccountOf(InstrumentState? state) =>
+        state == InstrumentState.InLegal ? FixedAccount.GuaranteeChequesInLegal : FixedAccount.GuaranteeChequesForCompany;
 
     private static Voucher Pair(string operation, Instrument cheque, FiscalDate date, VoucherLine debit, VoucherLine credit)
     {
@@ -365,8 +506,8 @@ public static class ReceiptVouchers
     /// <summary>A cheque the bank does not pay is «برگشت»; a note is protested («واخواست»).</summary>
     private static string Bounce(Instrument i) => i.Kind.IsNote() ? "واخواست" : "برگشت";
 
-    /// <summary>The bank's paper for an unpaid cheque is «گواهی عدم پرداخت» (owner, 18 Nov 2026); a note has its notice («اعلامیه»).</summary>
-    private static string Notice(Instrument i) => i.Kind.IsNote() ? "اعلامیه" : "گواهی عدم پرداخت";
+    /// <summary>The bank's paper: «گواهی عدم پرداخت» for a cheque (owner, 18 Nov 2026), «اعلامیه» for a protested note (#10).</summary>
+    private static string Paper(Instrument i) => i.Kind.IsNote() ? "اعلامیه" : "گواهی عدم پرداخت";
 
     /// <summary>Owner's table: «چک های در جریان وصول» for cheques at the bank, «سفته های در جریان وصول» for notes.</summary>
     private static FixedAccount InCollection(Instrument i) => i.Kind.IsNote() ? FixedAccount.NotesInCollection : FixedAccount.ChequesInCollection;
@@ -388,6 +529,7 @@ public static class ReceiptVouchers
         ReceiptKind.Cash => "دریافت نقدی",
         ReceiptKind.BankDeposit => "واریز به حساب",
         ReceiptKind.Notes => "دریافت سفته",
+        ReceiptKind.CardDeposit => "واریز به کارت بانک",
         _ => "دریافت چک",
     };
 
@@ -399,6 +541,13 @@ public enum VoucherSource
 {
     Receipt,
     ChequeStep,
+
+    /// <summary>
+    /// A transfer between two bank accounts of the company: step 0 is the voucher of an electronic transfer, or of the payment side of
+    /// a cheque transfer («انتقال دهنده»); step 1 the voucher of its receipts side («انتقال گیرنده»); step 2 the maturity of a post-dated
+    /// cheque; steps 3 and 4 the payer's and the receiver's side of a cancelled cheque.
+    /// </summary>
+    Transfer,
 }
 
 /// <summary>
@@ -431,7 +580,8 @@ public sealed class ConfirmedVoucher : AggregateRoot<Guid>
     public DateTimeOffset ConfirmedAt { get; }
 
     /// <summary>Only a complete voucher is confirmed: every line has its account and debits equal credits.</summary>
-    public static ConfirmedVoucher Confirm(Guid id, VoucherSource source, Guid sourceId, int step, Voucher voucher, string userId, DateTimeOffset at)
+    /// <param name="edited">The treasurer changed the purpose-group lines (<see cref="VoucherEditing"/>); told to the accounting side in the event.</param>
+    public static ConfirmedVoucher Confirm(Guid id, VoucherSource source, Guid sourceId, int step, Voucher voucher, string userId, DateTimeOffset at, bool edited = false)
     {
         ArgumentNullException.ThrowIfNull(voucher);
         if (voucher.Lines.Count == 0 || !voucher.IsComplete)
@@ -445,7 +595,7 @@ public sealed class ConfirmedVoucher : AggregateRoot<Guid>
         }
 
         var v = new ConfirmedVoucher(id, source, sourceId, step, voucher, userId, at);
-        v.Raise(new VoucherConfirmed(id, source, sourceId, step, voucher.Operation, voucher.Date, voucher.TotalDebit, userId));
+        v.Raise(new VoucherConfirmed(id, source, sourceId, step, voucher.Operation, voucher.Date, voucher.TotalDebit, userId, edited));
         return v;
     }
 
@@ -457,4 +607,5 @@ public sealed class ConfirmedVoucher : AggregateRoot<Guid>
     }
 }
 
-public sealed record VoucherConfirmed(Guid VoucherId, VoucherSource Source, Guid SourceId, int Step, string Operation, FiscalDate Date, decimal Total, string UserId) : DomainEvent;
+public sealed record VoucherConfirmed(Guid VoucherId, VoucherSource Source, Guid SourceId, int Step, string Operation, FiscalDate Date, decimal Total, string UserId,
+    bool Edited = false) : DomainEvent;

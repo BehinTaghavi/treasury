@@ -13,7 +13,7 @@ public sealed record NoteGuarantor(string Name, string? NationalCode, string? De
 
 /// <summary>
 /// What the treasurer checked on a received note (owner's note receipt form, «کنترل مشخصات روی هر سفته»): the items article 308 of the
-/// Commercial Code asks of a promissory note. Owner, 16 Nov 2026 (answer to QN4): ticked for each note, and a note with an item not
+/// Commercial Code asks of a promissory note. Owner, 16 Nov 2026 (answer to Q40): ticked for each note, and a note with an item not
 /// ticked is not received on a note receipt.
 /// </summary>
 public sealed record NoteChecks(bool Signature = false, bool Date = false, bool AmountInWords = false, bool Payee = false, bool PaymentDate = false)
@@ -35,6 +35,9 @@ public sealed record NoteChecks(bool Signature = false, bool Date = false, bool 
 /// </summary>
 /// <param name="WrittenOn">Note: the issue date written on it (the instrument's own IssueDate is the day it was received).</param>
 /// <param name="OnDemand">Note: payable on demand («عندالمطالبه»); it has no due date.</param>
+/// <param name="TransferId">A cheque of a transfer between two bank accounts of the company (owner's report no. 7, «نقل و انتقال
+/// (انتقال گیرنده)»): the transfer. Such a cheque came on no receipt; its drawer is the company's own source account.</param>
+/// <param name="TransferAccountId">A transfer cheque: the destination bank account, the only account it is deposited at.</param>
 public sealed record ReceivedInstrumentDetails(
     Guid? BankId = null,
     string? BranchName = null,
@@ -47,11 +50,13 @@ public sealed record ReceivedInstrumentDetails(
     IReadOnlyList<NoteGuarantor>? Guarantors = null,
     DateOnly? WrittenOn = null,
     bool OnDemand = false,
-    NoteChecks? Checks = null)
+    NoteChecks? Checks = null,
+    Guid? TransferId = null,
+    Guid? TransferAccountId = null)
 {
     public const int SayadIdLength = 16;
 
-    /// <summary>Owner, 16 Nov 2026 (answer to QN3): up to three; the new-version manual named a first and a second guarantor.</summary>
+    /// <summary>Owner, 16 Nov 2026 (answer to Q39): up to three; the new-version manual named a first and a second guarantor.</summary>
     public const int MaxGuarantors = 3;
 
     public const int MaxPhoneLength = 30;
@@ -104,7 +109,8 @@ public sealed record ReceivedInstrumentDetails(
         return new ReceivedInstrumentDetails(
             cheque ? BankId : null, cheque ? Clean(BranchName) : null, cheque ? Clean(BranchCode) : null, cheque ? Clean(AccountNumber) : null,
             Clean(AccountHolder), Clean(City), cheque && OutOfTown, sayad, cleanGuarantors,
-            note ? WrittenOn : null, note && OnDemand, note ? Checks : null);
+            note ? WrittenOn : null, note && OnDemand, note ? Checks : null,
+            cheque ? TransferId : null, cheque && TransferId is not null ? TransferAccountId : null);
     }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

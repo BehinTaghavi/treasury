@@ -1,8 +1,8 @@
-import { COMPANY_LOGO_PATH, COMPANY_PATH, createApi, type CompanyProfile } from '@treasury/ui-kit'
+import { COMPANY_LOGO_PATH, COMPANY_PATH, createApi, type CompanyInfo } from '@treasury/ui-kit'
 
 /**
  * The company's name and logo for the top bar of every screen (owner, 16 Nov 2026). They are entered in Basic Information →
- * «مشخصات شرکت» and read from reference-svc; `load` runs at start and whenever that screen reports a change.
+ * «اطلاعات شرکت» and read from reference-svc; `load` runs at start and whenever that screen reports a change.
  */
 export function useCompany() {
   const name = useState<string>('companyName', () => '')
@@ -11,10 +11,10 @@ export function useCompany() {
   const { $apiBase } = useNuxtApp()
 
   async function load() {
-    const r = await createApi({ baseUrl: $apiBase }).get<CompanyProfile>(COMPANY_PATH)
+    const r = await createApi({ baseUrl: $apiBase }).get<CompanyInfo>(COMPANY_PATH)
     // Server not reachable: keep what is shown; the areas report the problem themselves.
     if (!r.ok) return
-    name.value = r.value.name ?? ''
+    name.value = r.value.name
     let url = ''
     if (r.value.hasLogo) {
       try {

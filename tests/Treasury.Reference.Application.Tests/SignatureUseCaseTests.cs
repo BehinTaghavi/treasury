@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Treasury.Reference.Application.Tests;
 
-/// <summary>«دارندگان امضای مجاز» and the signature rules (owner, 16 Nov 2026, answers to QN9–QN11).</summary>
+/// <summary>«دارندگان امضای مجاز» and the signature rules (owner, 16 Nov 2026, answers to Q45–Q47).</summary>
 public sealed class SignatureUseCaseTests : IDisposable
 {
     private readonly InMemoryReferenceDatabase _db = new();

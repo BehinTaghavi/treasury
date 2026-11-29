@@ -8,8 +8,8 @@ using Xunit;
 namespace Treasury.Reference.Infrastructure.Postgres.Tests;
 
 /// <summary>
-/// «مشخصات شرکت» through the real PostgreSQL adapter, acting as the reference_svc role (037_reference_company_profile.sql,
-/// 038_reference_company_details_and_logo.sql).
+/// «اطلاعات شرکت» / «مشخصات شرکت» (one page since 18 Nov 2026) through the real PostgreSQL adapter, acting as the reference_svc role
+/// (033_reference_company.sql, 034, 039: the legal address and its city).
 /// </summary>
 public sealed class CompanyPostgresTests : IDisposable
 {
@@ -18,8 +18,9 @@ public sealed class CompanyPostgresTests : IDisposable
 
     private readonly PostgresDatabase _db;
     private readonly NpgsqlDataSource _dataSource;
-    private readonly CatalogueUseCases _catalogue;
     private readonly CompanyUseCases _useCases;
+    private readonly Guid _city;
+    private readonly string _cityName;
 
     public CompanyPostgresTests(PostgresDatabase db)
     {
@@ -29,44 +30,41 @@ public sealed class CompanyPostgresTests : IDisposable
         var uow = new PostgresUnitOfWork(_dataSource);
         var items = new PostgresCatalogueRepository();
         var idempotency = new PostgresIdempotencyStore(_dataSource);
-        _catalogue = new CatalogueUseCases(uow, items, idempotency);
-        _useCases = new CompanyUseCases(uow, new PostgresCompanyProfileRepository(), items, idempotency, _catalogue);
+        var catalogue = new CatalogueUseCases(uow, items, idempotency);
+        _useCases = new CompanyUseCases(uow, new PostgresCompanyRepository(), items, idempotency, catalogue);
+
+        // The city of the legal address (owner, 18 Nov 2026), a city of its own so other tests' lists do not matter.
+        Guid Add(CatalogueKind kind, string name, Guid? parent = null)
+        {
+            var r = catalogue.AddAsync(new AddCatalogueItemCommand(Key(), kind, name, parent), CancellationToken.None).GetAwaiter().GetResult();
+            Assert.True(r.IsSuccess, r.ErrorCode);
+            return r.Value;
+        }
+
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        _cityName = "شهر " + suffix;
+        _city = Add(CatalogueKind.City, _cityName, Add(CatalogueKind.Province, "استان " + suffix, Add(CatalogueKind.Country, "کشور " + suffix)));
     }
 
     public void Dispose() => _dataSource.Dispose();
 
     private static string Key() => Guid.NewGuid().ToString();
 
-    private async Task<Guid> Add(CatalogueKind kind, string name, Guid? parent = null)
-    {
-        var r = await _catalogue.AddAsync(new AddCatalogueItemCommand(Key(), kind, name, parent), TestContext.Current.CancellationToken);
-        Assert.True(r.IsSuccess, r.ErrorCode);
-        return r.Value;
-    }
-
     // One test: the database has one company profile, so the steps run in order on it.
     [Fact]
-    public async Task The_company_profile_and_logo_round_trip_and_there_is_one_profile()
+    public async Task The_company_name_and_logo_round_trip_and_there_is_one_profile()
     {
         var ct = TestContext.Current.CancellationToken;
-        var tag = Guid.NewGuid().ToString("N")[..8];
-        var province = await Add(CatalogueKind.Province, $"استان {tag}", await Add(CatalogueKind.Country, $"کشور {tag}"));
-        var city = await Add(CatalogueKind.City, $"شهر {tag}", province);
-        var other = await Add(CatalogueKind.City, $"شهر دیگر {tag}", province);
-
-        Assert.Equal(CompanyProfileView.NotSet, await _useCases.GetAsync(ct));
+        Assert.Equal(CompanyView.NotEntered, await _useCases.GetAsync(ct));
         Assert.Null(await _useCases.GetLogoAsync(ct));
 
-        var first = await _useCases.SetAsync(Key(), new("شرکت نمونه", "خیابان ولیعصر", "خیابان انقلاب", city, "1234567890"), 0, ct);
+        var first = await _useCases.SaveAsync(Key(), new("شرکت نمونه", CityId: _city), 0, ct);
         Assert.True(first.IsSuccess, first.ErrorCode);
-        Assert.Equal(
-            new CompanyProfileView(true, "شرکت نمونه", "خیابان ولیعصر", "خیابان انقلاب", city, $"شهر {tag}", "1234567890", 1),
-            await _useCases.GetAsync(ct));
-        Assert.Equal("Concurrency.Conflict", (await _useCases.SetAsync(Key(), new("دیگر", null, null, other, null), 0, ct)).ErrorCode);
-        Assert.True((await _catalogue.GetAsync(city, ct))!.IsInUse);
+        Assert.Equal(new CompanyView("شرکت نمونه", false, 1, CityId: _city, CityName: _cityName), await _useCases.GetAsync(ct));
+        Assert.Equal("Concurrency.Conflict", (await _useCases.SaveAsync(Key(), new("دیگر", CityId: _city), 0, ct)).ErrorCode);
 
         // A second first entry that slipped past the check is stopped by the table itself.
-        await using (var raw = _dataSource.CreateCommand("INSERT INTO reference.company_profile (name, city_id) VALUES ('دوم', gen_random_uuid())"))
+        await using (var raw = _dataSource.CreateCommand("INSERT INTO reference.company (id, name) VALUES (gen_random_uuid(), 'دوم')"))
         {
             Assert.Equal(PostgresErrorCodes.UniqueViolation, (await Assert.ThrowsAsync<PostgresException>(() => raw.ExecuteNonQueryAsync(ct))).SqlState);
         }
@@ -76,17 +74,13 @@ public sealed class CompanyPostgresTests : IDisposable
         Assert.Equal("image/png", logo!.Value.ContentType);
         Assert.Equal(Png, logo.Value.Data);
 
-        // The official details are saved with the form and read back; the company moves to another city; the logo stays.
-        var form = new CompanyProfileForm(
-            "شرکت نمونه (سهامی خاص)", "تهران، خیابان آزادی، پلاک ۱", null, other, null, "۱۰۱۰۱۰۱۰۱۰۳", "4111-1111-1111", "12345", "021-88880000",
-            "www.example.ir", "info@example.ir");
-        Assert.True((await _useCases.SetAsync(Key(), form, 2, ct)).IsSuccess);
+        // The official details (Q38) are saved with the name and read back; the logo stays.
+        var form = new CompanyForm("شرکت نمونه (سهامی خاص)", "۱۰۱۰۱۰۱۰۱۰۳", "4111-1111-1111", "12345", "تهران، خیابان آزادی، پلاک ۱", "1234567890", "021-88880000", "www.example.ir", "info@example.ir", "تهران، خیابان انقلاب، پلاک ۲", CityId: _city);
+        Assert.True((await _useCases.SaveAsync(Key(), form, 2, ct)).IsSuccess);
         Assert.Equal(
-            new CompanyProfileView(
-                true, "شرکت نمونه (سهامی خاص)", "تهران، خیابان آزادی، پلاک ۱", null, other, $"شهر دیگر {tag}", null, 3, true, "10101010103", "411111111111",
-                "12345", "021-88880000", "www.example.ir", "info@example.ir"),
+            new CompanyView("شرکت نمونه (سهامی خاص)", true, 3, "10101010103", "411111111111", "12345", "تهران، خیابان آزادی، پلاک ۱", "1234567890", "021-88880000", "www.example.ir", "info@example.ir", "تهران، خیابان انقلاب، پلاک ۲", _city, _cityName),
             await _useCases.GetAsync(ct));
-        Assert.Equal("Company.PostalCodeInvalid", (await _useCases.SetAsync(Key(), form with { PostalCode = "123" }, 3, ct)).ErrorCode);
+        Assert.Equal("Company.PostalCodeInvalid", (await _useCases.SaveAsync(Key(), form with { PostalCode = "123" }, 3, ct)).ErrorCode);
         Assert.True((await _useCases.AttachLogoAsync(Key(), Jpeg, 3, ct)).IsSuccess);
         logo = await _useCases.GetLogoAsync(ct);
         Assert.Equal("image/jpeg", logo!.Value.ContentType);
@@ -96,7 +90,7 @@ public sealed class CompanyPostgresTests : IDisposable
 
         Assert.True((await _useCases.RemoveLogoAsync(Key(), 4, ct)).IsSuccess);
         Assert.Null(await _useCases.GetLogoAsync(ct));
-        Assert.Equal(0, await _db.ScalarAsync<long>("SELECT count(*) FROM reference.company_profile_logo"));
+        Assert.Equal(0, await _db.ScalarAsync<long>("SELECT count(*) FROM reference.company_logo"));
         Assert.Equal(5, await _db.ScalarAsync<long>("SELECT count(*) FROM reference.outbox WHERE type = 'CompanyProfileChanged'"));
     }
 }

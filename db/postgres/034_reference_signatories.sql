@@ -1,5 +1,5 @@
 -- Holders of authorised signatures («دارندگان امضای مجاز») and the signature rule of each kind of valuable document, in reference-svc
--- (owner, 16 Nov 2026, answers to QN5 and QN9–QN11): name, position, the staff تفصیل when there is one, national code, mobile and
+-- (owner, 16 Nov 2026, answers to Q41 and Q45–Q47): name, position, the staff تفصیل when there is one, national code, mobile and
 -- landline numbers; for each kind of document the number of signatures needed, the compulsory and the optional signatories. One rule
 -- serves every bank account and amount.
 CREATE TABLE IF NOT EXISTS reference.signatory (

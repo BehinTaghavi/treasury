@@ -7,7 +7,7 @@ using Treasury.Reference.Domain.Signatures;
 
 namespace Treasury.Reference.Infrastructure.Postgres;
 
-// Written against db/postgres/040_reference_signatories.sql.
+// Written against db/postgres/034_reference_signatories.sql.
 
 public sealed class PostgresSignatureRepository : ISignatureRepository
 {

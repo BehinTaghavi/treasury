@@ -5,7 +5,7 @@ using Treasury.Reference.Domain.Organization;
 namespace Treasury.Reference.Domain.Signatures;
 
 /// <summary>
-/// The documents that carry authorised signatures (owner, 16 Nov 2026, answer to QN10): cheques and notes the company issues, the
+/// The documents that carry authorised signatures (owner, 16 Nov 2026, answer to Q46): cheques and notes the company issues, the
 /// receipts of cheques and of notes, and the payment sheets of cheques and of notes.
 /// </summary>
 public enum SignedDocument
@@ -19,7 +19,7 @@ public enum SignedDocument
 }
 
 /// <summary>
-/// A holder of an authorised signature («دارندهٔ امضای مجاز»), kept in Basic Information (owner, 16 Nov 2026, answers to QN5 and QN9):
+/// A holder of an authorised signature («دارندهٔ امضای مجاز»), kept in Basic Information (owner, 16 Nov 2026, answers to Q41 and Q45):
 /// name, position, the staff تفصیل when there is one, national code, mobile and landline numbers. Switched off instead of deleted
 /// once a signature rule names it.
 /// </summary>
@@ -148,7 +148,7 @@ public sealed record SignatoryFact(Guid Id, bool IsActive);
 
 /// <summary>
 /// The signature rule of one kind of document (owner, 16 Nov 2026): how many authorised signatures it needs, whose signature is
-/// compulsory, and who may give the remaining ones. The same rule serves every bank account and amount (answer to QN10). A rule with
+/// compulsory, and who may give the remaining ones. The same rule serves every bank account and amount (answer to Q46). A rule with
 /// no signatures needed means the document is not signed by authorised signatories.
 /// </summary>
 public sealed class SignatureRule : AggregateRoot<Guid>

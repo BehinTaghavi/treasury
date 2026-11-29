@@ -9,7 +9,7 @@ public sealed record SignerFact(Guid Id, string Name, string? Position);
 public sealed record ReceiptSigner(Guid Id, string Name, string? Position);
 
 /// <summary>
-/// The signature rule of a kind of document as reference-svc describes it (owner, 16 Nov 2026, answers to QN5 and QN9–QN11): the number
+/// The signature rule of a kind of document as reference-svc describes it (owner, 16 Nov 2026, answers to Q41 and Q45–Q47): the number
 /// of authorised signatures needed, the signatories whose signature is compulsory and those who may give the remaining ones. The
 /// signatures themselves are given on the printed document; the form names who signs.
 /// </summary>

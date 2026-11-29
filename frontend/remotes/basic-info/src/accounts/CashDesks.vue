@@ -8,6 +8,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createApi, normaliseJalali, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Desk {
   id: string; name: string; ledgerAccountCode: string; holderDetailCode: string; holderName: string | null; detail2Code: string | null
@@ -154,7 +156,7 @@ onMounted(async () => {
       <fieldset>
         <legend>{{ editing ? t('ویرایش صندوق', 'Edit cash desk') : t('صندوق جدید', 'New cash desk') }}</legend>
         <label class="req"><span>{{ t('نام صندوق', 'Name') }} <span class="star">*</span></span>
-          <input v-model="form.name" maxlength="100" autocomplete="off" :placeholder="t('مثلاً صندوق مرکزی', 'e.g. Head office cash')" />
+          <VoiceInput v-model="form.name" maxlength="100" autocomplete="off" :placeholder="t('مثلاً صندوق مرکزی', 'e.g. Head office cash')" :locale="locale" />
         </label>
         <label class="req"><span>{{ t('معین / معین در معین صندوق', 'Ledger account') }} <span class="star">*</span></span>
           <SearchSelect v-model="form.ledgerAccountCode" :options="ledgerChoices" required :aria-label="t('معین صندوق', 'Ledger account')" :none-text="t('حسابی پیدا نشد', 'No account found')" />
@@ -172,7 +174,7 @@ onMounted(async () => {
         <label v-if="form.isForeign" class="req"><span>{{ t('نوع ارز', 'Currency') }} <span class="star">*</span></span>
           <SearchSelect v-model="form.currencyCode" :options="foreignCurrencies.map(c => ({ value: c.code, label: c.name, hint: c.code }))" required :aria-label="t('نوع ارز', 'Currency')" />
         </label>
-        <label class="req"><span>{{ t('تاریخ ایجاد', 'Created on') }} <span class="star">*</span></span><input v-model="form.createdOn" dir="ltr" placeholder="1405/08/22" /></label>
+        <label class="req"><span>{{ t('تاریخ ایجاد', 'Created on') }} <span class="star">*</span></span><DateInput v-model="form.createdOn" placeholder="1405/08/22" :locale="locale" /></label>
       </fieldset>
       <div class="tr-buttons">
         <button type="submit" :disabled="busy">{{ t('ذخیره', 'Save') }}</button>
@@ -219,7 +221,6 @@ legend { font-weight: 600; padding: 0 .25rem; }
 label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
 .tr-check { flex-direction: row; align-items: center; align-self: center; }
 input:not([type=checkbox]), select { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; background: #fff; }
-.req > input, .req > select { border-color: #d64545; box-shadow: inset 0 0 0 1px #f5c2c2; }
 .star { color: #d64545; font-weight: 700; }
 button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
