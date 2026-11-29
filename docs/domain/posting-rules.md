@@ -65,3 +65,15 @@ cancelled, and handing a note back («استرداد»): a guarantee note revers
 voucher as a cheque returned to its payer. A legal action on a guarantee note credits «سفته انتظامی به نفع شرکت», the account the
 note is in (for a guarantee cheque: «چک انتظامی به نفع شرکت»); a protested ordinary note in legal action follows the cheque's voucher.
 Next with their screens: payments, petty cash and the other operations of the table. Confirmed vouchers are sent to the accounting system in Phase F.
+
+### Editing a proposed voucher (owner, 29 Nov 2026)
+
+Before the treasurer confirms a voucher, the lines whose account comes from the purpose group («گروه بابت») — the purpose group of a
+receipt, of an endorsement and its return, and the account a returned cheque or handed-back note debits — may be changed: their
+account, تفصیل, amount and description; they may be split, and other debit and credit lines added. The treasury's own lines (bank
+account, cash desk, and the template's fixed accounts) stay as proposed, and no edited line may use a treasury account (the ledger
+accounts of the bank accounts with their collection and bounced accounts, cash desks, petty cash funds and the template). Every edited
+line needs an account of the lowest level, its تفصیل when the account lists تفصیل types (of an allowed type), an amount in whole Rials
+and a description; the voucher must balance (old program: `Form_Po_vouch`, «سند موازنه نيست»). A voucher with no purpose-group line
+(for example the deposit of a cheque at the bank) is confirmed as proposed. The edit is sent with «تایید سند»; the confirmed voucher
+keeps the edited lines (`Treasury.Cashflow.Domain.Vouchers.VoucherEditing`). Open points: Q48–Q50.

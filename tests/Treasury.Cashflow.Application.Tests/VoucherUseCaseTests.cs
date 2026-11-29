@@ -158,6 +158,51 @@ public sealed class VoucherUseCaseTests : IDisposable
         Assert.Equal("Instrument.NotFound", (await _vouchers.ConfirmChequeVoucherAsync(Key(), Guid.NewGuid(), 2, CancellationToken.None)).ErrorCode);
     }
 
+    [Fact]
+    public async Task The_treasurer_changes_the_purpose_group_lines_and_confirms_the_edited_voucher_owner_29_Nov_2026()
+    {
+        var r = await _receipts.RecordCashAsync(new(Key(), Header(), FakeReceiptAccounts.Desk, 5_000_000), CancellationToken.None);
+        var proposed = (await _vouchers.ReceiptVoucherAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal([false, true], proposed.Lines.Select(l => l.Editable));
+
+        // 5,000,000 received for an invoice of 5,200,000 less a discount of 200,000.
+        VoucherLineInput[] lines = [new(false, "4101", "200015", 5_200_000, "فاکتور ۵۵"), new(true, "6201", null, 200_000, "تخفیف فاکتور ۵۵")];
+        var confirmed = await _vouchers.ConfirmReceiptVoucherAsync(Key(), r.Value, lines, CancellationToken.None);
+        Assert.True(confirmed.IsSuccess, confirmed.ErrorCode);
+        var v = (await _vouchers.ReceiptVoucherAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal([(true, "1101", "500001", 5_000_000m), (false, "4101", "200015", 5_200_000m), (true, "6201", null, 200_000m)],
+            v.Lines.Select(l => (l.IsDebit, l.AccountCode, l.DetailCode, l.AmountRial)));
+        Assert.Equal(("treasurer", 5_200_000m, 5_200_000m), (v.ConfirmedBy, v.TotalDebit, v.TotalCredit));
+    }
+
+    [Fact]
+    public async Task An_edited_voucher_keeps_the_treasury_accounts_out_and_must_balance()
+    {
+        await SetTemplate();
+        var r = await _receipts.RecordCashAsync(new(Key(), Header(), FakeReceiptAccounts.Desk, 5_000_000), CancellationToken.None);
+        async Task<string?> Confirm(params VoucherLineInput[] lines) => (await _vouchers.ConfirmReceiptVoucherAsync(Key(), r.Value, lines, CancellationToken.None)).ErrorCode;
+
+        Assert.Equal("Voucher.TreasuryAccount", await Confirm(new VoucherLineInput(false, "1105", null, 5_000_000, "تنخواه"))); // a petty cash fund's account
+        Assert.Equal("Voucher.TreasuryAccount", await Confirm(new VoucherLineInput(false, "1201", "200015", 5_000_000, "x"))); // a template account
+        Assert.Equal("Voucher.TreasuryAccount", await Confirm(new VoucherLineInput(false, "1102", null, 5_000_000, "x"))); // a bank account's account
+        Assert.Equal("Voucher.Unbalanced", await Confirm(new VoucherLineInput(false, "4101", "200015", 4_000_000, "x")));
+        Assert.Equal("Voucher.DetailTypeNotAllowed", await Confirm(new VoucherLineInput(false, "4101", "300001", 5_000_000, "x")));
+        Assert.Null((await _vouchers.ReceiptVoucherAsync(r.Value, CancellationToken.None))!.ConfirmedBy);
+    }
+
+    [Fact]
+    public async Task A_cheque_step_without_a_purpose_group_line_is_confirmed_only_as_proposed()
+    {
+        await SetTemplate();
+        var cheque = await ChequeOf(await ChequeReceipt());
+        Assert.True((await _instruments.ChangeStateAsync(new(Key(), cheque, InstrumentAction.RegisterSayad, "1405/08/24"), CancellationToken.None)).IsSuccess);
+        Assert.True((await _instruments.DepositForCollectionAsync(new(Key(), cheque, LedgerBank.Id, "1405/08/25", "SLIP-1"), CancellationToken.None)).IsSuccess);
+        Assert.All((await _vouchers.ChequeVouchersAsync(cheque, CancellationToken.None))[0].Lines, l => Assert.False(l.Editable));
+        Assert.Equal("Voucher.NotEditable",
+            (await _vouchers.ConfirmChequeVoucherAsync(Key(), cheque, 3, [new(false, "4101", "200015", 10_000_000, "x")], CancellationToken.None)).ErrorCode);
+        Assert.True((await _vouchers.ConfirmChequeVoucherAsync(Key(), cheque, 3, null, CancellationToken.None)).IsSuccess);
+    }
+
     private async Task<Guid> ChequeOf(Guid receiptId) => (await _receipts.GetAsync(receiptId, CancellationToken.None))!.Instruments![0].Id;
 
     [Fact]

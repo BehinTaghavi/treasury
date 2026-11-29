@@ -22,7 +22,7 @@ import { chequeActionName, chequeStateName, createApi, dueMark, dueWaitsFor, for
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups } from './lookups'
 import ReceiptForm from './ReceiptForm.vue'
-import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import VoucherTable, { type EditedLine, type Voucher } from './VoucherTable.vue'
 
 interface Step { action: string; from: string | null; to: string; date: string; userId: string; reference: string | null; note: string | null
   details: { accountId: string | null; partyName: string | null; documentDate: string | null; purpose: string | null; sayadTracking: string | null; receiptId: string | null
@@ -228,10 +228,10 @@ async function openCard(id: string) {
   if (c.ok) card.value = c.value
   vouchers.value = v.ok ? v.value : []
 }
-async function confirmVoucher(step: number) {
+async function confirmVoucher(step: number, lines: EditedLine[] | null = null) {
   if (!card.value || confirming.value) return
   confirming.value = true
-  const r = await api.post<string>(`/api/cashflow/instruments/${card.value.id}/vouchers/${step}/confirm`, {})
+  const r = await api.post<string>(`/api/cashflow/instruments/${card.value.id}/vouchers/${step}/confirm`, lines ? { lines } : {})
   confirming.value = false
   if (!r.ok) return show('error', translate(r.code, props.locale))
   show('ok', t('سند تایید شد.', 'Voucher confirmed.'))
@@ -416,7 +416,7 @@ onMounted(async () => { await L.load(); await load() })
       <p v-if="!vouchers.length" class="muted small">{{ t('سند دریافت این چک در فهرست دریافت‌ها (رسید آن) است؛ مرحله‌ای که سند حسابداری داشته باشد هنوز ثبت نشده است.',
         "This cheque's receipt voucher is on its receipt in the receipts list; no step with a voucher yet.") }}</p>
       <VoucherTable v-for="v in vouchers" :key="v.step" :voucher="v" :locale="locale" :account-name="L.accountName" can-confirm :busy="confirming"
-                    @confirm="confirmVoucher(v.step)" />
+                    :ledger="L.ledger.value" :search-details="L.searchDetails" @confirm="lines => confirmVoucher(v.step, lines)" />
     </section>
   </div>
 </template>
