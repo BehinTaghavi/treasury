@@ -11,6 +11,7 @@ import { cardNumberHint, createApi, normaliseJalali, todayJalali, translate, typ
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 type Recovery = 'Cash' | 'Cheque' | 'BankCard'
 interface Keeping { bank: boolean; bankAccountName: string | null; bankAccountNumber: string | null; cash: boolean; card: boolean; cardHolderName: string | null; cardNumber: string | null }
@@ -182,7 +183,7 @@ onMounted(async () => {
         <label class="req"><span>{{ t('سقف پرداخت (ریال)', 'Payment ceiling (Rial)') }} <span class="star">*</span></span><AmountInput v-model="form.payCeiling" :decimals="0" unit="ریال" />
           <small class="muted">{{ t('بیشترین مبلغ یک پرداخت؛ حداکثر برابر حد واریز.', 'Largest single payment; at most the settlement limit.') }}</small>
         </label>
-        <label class="req"><span>{{ t('تاریخ ایجاد', 'Created on') }} <span class="star">*</span></span><input v-model="form.createdOn" dir="ltr" placeholder="1405/08/22" /></label>
+        <label class="req"><span>{{ t('تاریخ ایجاد', 'Created on') }} <span class="star">*</span></span><DateInput v-model="form.createdOn" placeholder="1405/08/22" :locale="locale" /></label>
         <div class="wide keeping">
           <span class="lbl req-lbl">{{ t('نحوهٔ نگهداری وجوه تنخواه توسط دارنده', 'How the holder keeps the money') }} <span class="star">*</span></span>
           <div class="keep-row">

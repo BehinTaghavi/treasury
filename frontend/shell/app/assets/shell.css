@@ -18,6 +18,9 @@ body { margin: 0; font-family: Vazirmatn, Tahoma, sans-serif; background: var(--
 .bar .year { display: flex; align-items: center; gap: .5rem; margin-inline-start: auto; font-size: .85rem; color: #445066; }
 .bar .year select { height: 2.5rem; padding: 0 .6rem; border: 1px solid #c9d1dd; border-radius: 8px; background: #fff; color: var(--c-ink); font: inherit; font-weight: 600; }
 .bar .version { color: var(--c-muted); font-size: .78rem; direction: ltr; }
+/* Today in the Shamsi calendar beside the company's name; the Gregorian date in the other corner (owner's report of 28 Nov 2026, item 5). */
+.bar .today { font-size: 1rem; color: #1d4ed8; white-space: nowrap; }
+.bar .gregorian { color: var(--c-muted); font-size: .8rem; white-space: nowrap; }
 .bar .lang { height: 2.5rem; background: #fff; color: var(--c-menu); border: 1px solid #c9d1dd; border-radius: 8px; padding: 0 .9rem; font: inherit; font-size: .85rem; cursor: pointer; }
 .bar .lang:hover { background: #f0f3f8; }
 /* Main menu: dark blue so it stands apart from the page (owner's suggestion, 11 Nov 2026). */
@@ -36,6 +39,7 @@ body { margin: 0; font-family: Vazirmatn, Tahoma, sans-serif; background: var(--
 .error { color: #8a1c1c; }
 /* Narrow screen: the main menu lies across the top and scrolls sideways. */
 @media (max-width: 720px) {
+  .bar .version { display: none; }
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
   .menu-in { position: static; flex-direction: row; overflow-x: auto; padding: .4rem .5rem; }
   .menu a { flex: 0 0 4.75rem; min-height: 3.5rem; }

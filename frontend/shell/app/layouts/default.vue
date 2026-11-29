@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COMPANY_CHANGED_EVENT } from '@treasury/ui-kit'
+import { COMPANY_CHANGED_EVENT, gregorianText, isoDayToJalali, jalaliLongText, todayInIran } from '@treasury/ui-kit'
 
 const { locale, fiscalYear, t } = useShell()
 // Owner, 16 Nov 2026: the company's name and logo (Basic Information → «مشخصات شرکت») at the top of every screen.
@@ -15,9 +15,18 @@ const version = ref('')
 onMounted(async () => {
   try {
     const text = (await (await fetch('/version.txt', { cache: 'no-store' })).text()).trim()
-    if (text && !text.startsWith('$Format')) version.value = text
+    // "abc1234 2026-11-21": the commit's day is shown in the Shamsi calendar (owner's report of 28 Nov 2026, item 5).
+    if (text && !text.startsWith('$Format')) version.value = text.replace(/\d{4}-\d{2}-\d{2}/, d => isoDayToJalali(d))
   } catch { /* no stamp in a development run */ }
 })
+// Owner's report of 28 Nov 2026, item 5: today's date in the Shamsi calendar at the top of every screen, the Gregorian date in the
+// other corner. Read again every minute, so a screen left open over midnight moves on to the new day.
+const today = ref(todayInIran())
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => { timer = setInterval(() => { today.value = todayInIran() }, 60_000) })
+onBeforeUnmount(() => clearInterval(timer))
+const shamsi = computed(() => jalaliLongText(today.value, locale.value))
+const gregorian = computed(() => gregorianText(today.value, locale.value))
 const years = [1406, 1405, 1404, 1403]
 watchEffect(() => {
   if (import.meta.client) {
@@ -49,10 +58,12 @@ const menu = computed(() => [
           <span :class="company.name.value ? 'system' : 'system alone'">{{ t('سیستم خزانه‌داری', 'Treasury') }}</span>
         </div>
       </div>
+      <strong class="today" :title="t('تاریخ امروز', 'Today')">{{ shamsi }}</strong>
       <label class="year">{{ t('سال مالی', 'Fiscal year') }}
         <select v-model.number="fiscalYear"><option v-for="y in years" :key="y" :value="y">{{ y }}</option></select>
       </label>
       <span v-if="version" class="version" :title="t('نسخهٔ در حال اجرا', 'Version running')">{{ t('نسخه', 'Version') }} {{ version }}</span>
+      <span class="gregorian" :title="t('تاریخ میلادی', 'Gregorian date')">{{ gregorian }}</span>
       <button type="button" class="lang" @click="locale = locale === 'fa' ? 'en' : 'fa'">{{ locale === 'fa' ? 'English' : 'فارسی' }}</button>
     </header>
     <nav class="menu" :aria-label="t('منوی اصلی', 'Main menu')">

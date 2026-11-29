@@ -29,6 +29,8 @@ import { useLookups } from './lookups'
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
 import TransferVoucher from './TransferVoucher.vue'
 import { amountText } from './savedReceipt'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { accountText, chequeTransferStatus, groupSayad, isConfirmed, isOpenCheque, payableRequests, payerSteps, requestLabel, sayadParts, sheetNumber, sheetText, totalRial,
   type Transfer, type TransferChequeBook, type TransferRequest } from './transfers'
 
@@ -353,7 +355,7 @@ watch(year, () => { void load(); void loadRequests() })
                 "Every transfer first needs a payment request of the kind \"transfer between the company's accounts\", written and approved under Payment requests; that request is then chosen here.") }}
             </p>
             <p v-if="sourceWithoutCheques" class="tr-msg warning wide3">{{ translate('Transfer.SourceHasNoCheques', locale) }}</p>
-            <label class="req">{{ t('تاریخ صدور', 'Issue date') }} <input v-model="form.date" placeholder="1405/08/29" dir="ltr" /></label>
+            <label class="req">{{ t('تاریخ صدور', 'Issue date') }} <DateInput v-model="form.date" placeholder="1405/08/29" :locale="locale" /></label>
             <label class="wide">{{ t('حساب مبدأ (انتقال دهنده)', 'Source account (the payer)') }}
               <SearchSelect v-model="form.sourceId" :options="sourceChoices" required disabled :aria-label="t('حساب مبدأ (انتقال دهنده)', 'Source account')"
                             :empty-label="t('— از درخواست وجه —', '— from the request —')" />
@@ -407,7 +409,7 @@ watch(year, () => { void load(); void loadRequests() })
               <label class="req">{{ t('نرخ ارز (ریال)', 'Rate (Rial)') }} <AmountInput v-model="form.rate" :decimals="4" unit="ریال" /></label>
               <label>{{ t('هم‌ارز ریالی', 'Rial equivalent') }} <input class="ro num" :value="amountRial ? money(amountRial) : ''" readonly /></label>
             </template>
-            <label class="req">{{ t('سررسید', 'Due date') }} <input v-model="form.dueDate" placeholder="1405/09/30" dir="ltr" />
+            <label class="req">{{ t('سررسید', 'Due date') }} <DateInput v-model="form.dueDate" placeholder="1405/09/30" :locale="locale" />
               <!-- Owner, 21 Nov 2026 (answer to Q81): «حساب اسناد پرداختنی بستانکار تا سررسید چک». -->
               <small v-if="timing === 'later'" class="muted">{{ t('چک مدت‌دار تا ثبت «سررسید» در «اسناد پرداختنی» می‌ماند.', 'A post-dated cheque stays in notes payable until its maturity is recorded.') }}</small>
             </label>
@@ -415,7 +417,7 @@ watch(year, () => { void load(); void loadRequests() })
               <SearchSelect v-model="form.destinationId" :options="destinationChoices" required disabled :aria-label="t('حساب مقصد (انتقال گیرنده)', 'Destination account')"
                             :empty-label="t('— از درخواست وجه —', '— from the request —')" />
             </label>
-            <label class="wide3">{{ t('شرح', 'Description') }} <input v-model="form.description" maxlength="500" :placeholder="t('اختیاری', 'Optional')" /></label>
+            <label class="wide3">{{ t('شرح', 'Description') }} <VoiceInput v-model="form.description" maxlength="500" :placeholder="t('اختیاری', 'Optional')" :locale="locale" /></label>
             <p v-if="timing === 'before'" class="tr-msg warning wide3">{{ translate('Instrument.DueBeforeIssue', locale) }}</p>
             <p class="tr-limits">
               {{ t('با ثبت این فرم، چک از دسته چک حساب مبدأ صادر می‌شود و، اگر تیک «چک در سامانهٔ صیاد ثبت شد» خورده باشد، وضعیت آن «پرداخت ثبت صیاد شد» است. سپس با دگمهٔ «ثبت در دریافت – نقل و انتقال (انتقال گیرنده)» در فهرست زیر، همین چک در بخش دریافت ثبت می‌شود و مانند سایر چک‌های دریافتی ثبت صیادی، به بانک مقصد واگذار و وصول می‌شود.',
@@ -540,8 +542,8 @@ watch(year, () => { void load(); void loadRequests() })
           {{ t('پس از ثبت چک در سامانهٔ صیاد توسط دارندگان امضای مجاز، تاریخ آن را ثبت کنید. از این پس چک ابطال نمی‌شود.', 'Once the authorised signatories have registered the cheque in Sayad, record its date. From then on the cheque is not cancelled.') }}
         </p>
         <div class="tr-fields">
-          <label class="req">{{ t('تاریخ', 'Date') }} <input v-model="step.date" placeholder="1405/08/30" dir="ltr" /></label>
-          <label v-if="step.kind === 'cancel'" class="req wide">{{ t('علت ابطال', 'Reason') }} <input v-model="step.reason" maxlength="200" /></label>
+          <label class="req">{{ t('تاریخ', 'Date') }} <DateInput v-model="step.date" placeholder="1405/08/30" :locale="locale" /></label>
+          <label v-if="step.kind === 'cancel'" class="req wide">{{ t('علت ابطال', 'Reason') }} <VoiceInput v-model="step.reason" maxlength="200" :locale="locale" /></label>
         </div>
         <div class="tr-buttons">
           <button type="button" :class="{ 'tr-danger': step.kind === 'cancel' }" :disabled="busy" @click="recordStep">{{ step.kind === 'sayad' ? t('ثبت صیادی پرداخت', "Record the payer's Sayad registration")

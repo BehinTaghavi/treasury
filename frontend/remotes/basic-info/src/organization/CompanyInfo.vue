@@ -14,6 +14,7 @@ import {
   type CompanyDetails, type CompanyInfo, type Locale,
 } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Entry { id: string; name: string; isActive: boolean; parentId: string | null }
 
@@ -185,7 +186,7 @@ onBeforeUnmount(() => { forget(storedLogo.value); forget(chosenPreview.value) })
       <fieldset>
         <legend>{{ t('نام و آرم', 'Name and logo') }}</legend>
         <label class="req wide"><span>{{ t('نام شرکت', 'Company name') }} <span class="star">*</span></span>
-          <input v-model="name" maxlength="100" autocomplete="organization" />
+          <VoiceInput v-model="name" maxlength="100" autocomplete="organization" :locale="locale" />
         </label>
         <div class="wide tr-logo">
           <span class="tr-logo-title">{{ t('آرم شرکت', 'Company logo') }}</span>
@@ -210,14 +211,14 @@ onBeforeUnmount(() => { forget(storedLogo.value); forget(chosenPreview.value) })
         <label>{{ t('شناسه ملی (۱۱ رقم)', 'National ID (11 digits)') }}<input v-model="details.nationalId" dir="ltr" inputmode="numeric" maxlength="11" autocomplete="off" /></label>
         <label>{{ t('کد اقتصادی (۱۱ یا ۱۲ رقم)', 'Economic code (11 or 12 digits)') }}<input v-model="details.economicCode" dir="ltr" inputmode="numeric" maxlength="14" autocomplete="off" /></label>
         <label>{{ t('شماره ثبت', 'Registration number') }}<input v-model="details.registrationNumber" dir="ltr" inputmode="numeric" maxlength="10" autocomplete="off" /></label>
-        <label class="wide">{{ t('نشانی', 'Address') }}<input v-model="details.address" maxlength="300" autocomplete="street-address" /></label>
+        <label class="wide">{{ t('نشانی', 'Address') }}<VoiceInput v-model="details.address" maxlength="300" autocomplete="street-address" :locale="locale" /></label>
         <label>{{ t('تلفن', 'Telephone') }}<input v-model="details.phone" dir="ltr" inputmode="tel" maxlength="24" autocomplete="tel" /></label>
         <label>{{ t('آدرس سایت', 'Website') }}<input v-model="details.website" dir="ltr" inputmode="url" maxlength="100" autocomplete="url" placeholder="www.example.ir" /></label>
         <label>{{ t('ایمیل', 'E-mail') }}<input v-model="details.email" dir="ltr" inputmode="email" maxlength="100" autocomplete="email" placeholder="info@example.ir" /></label>
       </fieldset>
       <fieldset>
         <legend>{{ t('آدرس قانونی شرکت', 'Legal address') }}</legend>
-        <label class="wide">{{ t('آدرس قانونی', 'Legal address') }}<input v-model="details.legalAddress" maxlength="300" /></label>
+        <label class="wide">{{ t('آدرس قانونی', 'Legal address') }}<VoiceInput v-model="details.legalAddress" maxlength="300" :locale="locale" /></label>
         <label>{{ t('استان', 'Province') }}
           <SearchSelect :model-value="provinceId" :options="provinceChoices" :empty-label="t('— همه —', '— all —')" :aria-label="t('استان', 'Province')"
                         @update:model-value="onProvince" />

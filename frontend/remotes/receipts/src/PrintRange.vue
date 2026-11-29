@@ -7,6 +7,7 @@
  */
 import { computed, reactive } from 'vue'
 import { normaliseJalali, translate, type Locale } from '@treasury/ui-kit'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 const props = withDefaults(defineProps<{
   /** The dates of the rows now listed (empty ones are ignored); they fill the two boxes. */
@@ -47,8 +48,8 @@ defineExpose({ range, toggle, print })
   <button type="button" :disabled="disabled" :aria-expanded="range.open" @click="toggle">{{ t('چاپ', 'Print') }}</button>
   <fieldset v-if="range.open" class="tr-range">
     <legend>{{ t('بازهٔ گزارش چاپی', 'Range of the printed report') }}</legend>
-    <label>{{ t(`از ${dateName[0]}`, `From (${dateName[1]})`) }} <input v-model="range.from" dir="ltr" placeholder="1405/01/01" /></label>
-    <label>{{ t(`تا ${dateName[0]}`, `To (${dateName[1]})`) }} <input v-model="range.to" dir="ltr" placeholder="1405/12/29" /></label>
+    <label>{{ t(`از ${dateName[0]}`, `From (${dateName[1]})`) }} <DateInput v-model="range.from" placeholder="1405/01/01" :locale="locale" /></label>
+    <label>{{ t(`تا ${dateName[0]}`, `To (${dateName[1]})`) }} <DateInput v-model="range.to" placeholder="1405/12/29" :locale="locale" /></label>
     <div class="tr-buttons">
       <button type="button" @click="print">{{ t(`چاپ گزارش (${num(inRange)} ${rowName[0]})`, `Print the report (${inRange} ${rowName[1]})`) }}</button>
       <button type="button" class="tr-secondary" @click="range.open = false">{{ t('انصراف', 'Back') }}</button>

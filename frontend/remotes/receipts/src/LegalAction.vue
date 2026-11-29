@@ -11,11 +11,14 @@
  * the bounce when the cheque has one). A cheque that becomes collectable is handed back to the cash desk («تحویل به صندوق») from here.
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { chequeStateName, createApi, formatAmount, instrumentKindName, normaliseJalali, searchKey, todayJalali, translate, type Locale } from '@treasury/ui-kit'
+import { chequeStateName, createApi, formatAmount, instrumentKindName, normaliseJalali, searchKey, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups } from './lookups'
 import { ACCEPT, MAX_BYTES, openLegalFile, sizeText, uploadLegalFile, type LegalFile } from './legalFiles'
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
+import VoiceButton from '@treasury/ui-kit/VoiceButton.vue'
 
 interface Step { action: string; to: string; date: string; userId: string; reference: string | null; note: string | null
   details: { accountId: string | null; documentDate: string | null; trackingCode: string | null } | null }
@@ -268,13 +271,16 @@ onMounted(async () => {
 
       <fieldset>
         <legend>{{ t('اقدام حقوقی', 'Legal action') }}</legend>
-        <label class="req">{{ t('تاریخ اقدام', 'Date of the action') }} <input v-model="form.date" dir="ltr" :disabled="!chosen" /></label>
+        <label class="req">{{ t('تاریخ اقدام', 'Date of the action') }} <DateInput v-model="form.date" :disabled="!chosen" :locale="locale" /></label>
         <label :class="{ req: certificateRequired }">{{ t('شمارهٔ گواهی عدم پرداخت', 'Certificate of non-payment no.') }} <input v-model="form.certificateNo" dir="ltr" :disabled="!chosen" /></label>
-        <label :class="{ req: certificateRequired }">{{ t('تاریخ گواهی عدم پرداخت', 'Date of the certificate') }} <input v-model="form.certificateDate" dir="ltr" placeholder="1405/08/27" :disabled="!chosen" /></label>
+        <label :class="{ req: certificateRequired }">{{ t('تاریخ گواهی عدم پرداخت', 'Date of the certificate') }} <DateInput v-model="form.certificateDate" placeholder="1405/08/27" :disabled="!chosen" :locale="locale" /></label>
         <label :class="{ req: certificateRequired }">{{ t('کد رهگیری گواهی عدم پرداخت', 'Tracking code of the certificate') }} <input v-model="form.certificateCode" dir="ltr" :disabled="!chosen" /></label>
         <!-- Owner's report no. 6, item 13: the description is required, so its box is red like every required field. -->
         <label :class="['full', 'req', { missing: descriptionMissing }]">{{ t('شرح اقدام حقوقی (الزامی)', 'Description of the legal action (required)') }}
-          <textarea ref="descriptionBox" v-model="form.description" rows="3" :disabled="!chosen" @input="descriptionMissing = false" />
+          <span class="tr-voice-row">
+            <textarea ref="descriptionBox" v-model="form.description" rows="3" :disabled="!chosen" @input="descriptionMissing = false" />
+            <VoiceButton :locale="locale" :disabled="!chosen" @text="sp => { form.description = appendDictation(form.description, sp); descriptionMissing = false }" />
+          </span>
           <small v-if="descriptionMissing" class="tr-missing" role="alert">{{ t('شرح اقدام حقوقی وارد نشده است؛ بدون آن وضعیت «اقدام حقوقی» ثبت نمی‌شود.',
             'The description is empty; the legal action is not recorded without it.') }}</small>
         </label>
@@ -356,8 +362,8 @@ onMounted(async () => {
       <div class="tr-buttons" style="margin-top: .75rem">
         <button v-if="!handBack.open" type="button" class="tr-secondary" @click="handBack.open = true">{{ t('تحویل به صندوق (چک قابل وصول شد)', 'Back to the cash desk (collectable)') }}</button>
         <template v-else>
-          <label>{{ t('تاریخ تحویل به صندوق', 'Date') }} <input v-model="handBack.date" dir="ltr" /></label>
-          <label style="flex: 1">{{ t('توضیحات', 'Note') }} <input v-model="handBack.note" /></label>
+          <label>{{ t('تاریخ تحویل به صندوق', 'Date') }} <DateInput v-model="handBack.date" :locale="locale" /></label>
+          <label style="flex: 1">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="handBack.note" :locale="locale" /></label>
           <button type="button" :disabled="busy" @click="returnToDesk">{{ t('ثبت تحویل به صندوق', 'Record') }}</button>
           <button type="button" class="tr-secondary" @click="handBack.open = false">{{ t('انصراف', 'Back') }}</button>
         </template>
@@ -370,6 +376,8 @@ onMounted(async () => {
 
 <style scoped src="./receipts.css"></style>
 <style scoped>
+.tr-voice-row { display: flex; gap: .3rem; align-items: flex-start; }
+.tr-voice-row > textarea { flex: 1 1 auto; min-width: 0; }
 .full { grid-column: 1 / -1; }
 .tr-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .35rem 1.25rem; margin: 0; padding: .6rem .75rem; background: #f8fafc; border-radius: 6px; }
 .tr-facts div { display: flex; gap: .5rem; align-items: baseline; }

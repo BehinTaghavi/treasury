@@ -10,6 +10,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { cardNumberHint, createApi, toLatinDigits, toPersianDigits, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Card { id: string; cardNumber: string; holderName: string; bankId: string; ledgerAccountCode: string; detailCode: string | null; isActive: boolean; version: number }
 interface LedgerAccount { code: string; name: string; isPostable: boolean; isActive: boolean; detail1Types: string[] }
@@ -152,7 +153,7 @@ onMounted(async () => {
           <small v-if="hint" :class="hint.bad ? 'tr-card-bad' : 'muted'">{{ hint.text }}</small>
         </label>
         <label class="req"><span>{{ t('عنوان دارندهٔ کارت', 'Name on the card') }} <span class="star">*</span></span>
-          <input v-model="form.holderName" maxlength="100" autocomplete="off" />
+          <VoiceInput v-model="form.holderName" maxlength="100" autocomplete="off" :locale="locale" />
         </label>
         <label class="req"><span>{{ t('بانک صادرکنندهٔ کارت', 'Issuing bank') }} <span class="star">*</span></span>
           <SearchSelect v-model="form.bankId" :options="bankChoices" required :aria-label="t('بانک صادرکنندهٔ کارت', 'Issuing bank')" :none-text="t('بانکی پیدا نشد', 'No bank found')" />
