@@ -3,8 +3,9 @@
  * Receipts (دریافت‌ها), owner 14 Nov 2026: "different types of receipt forms for cheques, current or post-dated, in Rial and foreign
  * currency, promissory notes, cash receipts etc." One tab per kind, as the old program had one form per kind, plus the list.
  */
-import { computed, ref } from 'vue'
-import type { Locale } from '@treasury/ui-kit'
+import { computed, ref, watch } from 'vue'
+import { createApi, todayJalali, type Locale } from '@treasury/ui-kit'
+import RecordNav from '@treasury/ui-kit/RecordNav.vue'
 import ReceiptForm from './ReceiptForm.vue'
 import NoteReceiptForm from './NoteReceiptForm.vue'
 import ReceiptList from './ReceiptList.vue'
@@ -38,13 +39,34 @@ const legalCheque = ref<string | undefined>(undefined)
 function openTab(id: Tab) { legalCheque.value = undefined; tab.value = id }
 function startLegal(chequeId: string) { legalCheque.value = chequeId; tab.value = 'legal' }
 /**
- * Owner, 18 Nov 2026: on every receipt screen a button «فهرست دریافت‌ها» shows the receipts of that screen's kind under the form. The
- * cheque screens (steps, legal action) show the cheque receipts, the note screens (form, steps) the note receipts.
+ * Owner, 18 Nov 2026: on every receipt screen the receipts list sits under the form. Since his report of 28 Nov 2026 (item 2) it is
+ * open without a button and shows all the company's receipts; it stays the same list (and filter) when the tab changes.
  */
-const panelKind = computed(() => (tab.value === 'Cash' || tab.value === 'BankDeposit' ? tab.value
-  : tab.value === 'Notes' || tab.value === 'noteSteps' ? 'Notes' : 'Instruments'))
+/**
+ * Owner's report of 28 Nov 2026, item 1: arrows at the top of each receipt form move through the receipts of that kind in the fiscal
+ * year (first = no. 1). A saved receipt is shown, not changed (his answer the same day): its card with voucher, print and cancellation
+ * takes the form's place until «جدید».
+ */
+const api = createApi({ baseUrl: props.apiBase, token: props.token })
+const formTabs: readonly string[] = ['Instruments', 'Notes', 'Cash', 'BankDeposit']
+const isFormTab = computed(() => formTabs.includes(tab.value))
+const records = ref<{ id: string; number: number }[]>([])
+const viewAt = ref<number | null>(null)
+const viewing = computed(() => (viewAt.value === null ? null : records.value[viewAt.value] ?? null))
+const num = (n: number) => (fa.value ? n.toLocaleString('fa-IR') : String(n))
+const navLabel = computed(() => (viewing.value && viewAt.value !== null
+  ? t(`رسید شمارهٔ ${num(viewing.value.number)} (${num(viewAt.value + 1)} از ${num(records.value.length)})`,
+    `Receipt no. ${viewing.value.number} (${viewAt.value + 1} of ${records.value.length})`) : ''))
+async function loadRecords() {
+  if (!isFormTab.value) return
+  const year = props.fiscalYear ?? Number(todayJalali().slice(0, 4))
+  const r = await api.get<{ id: string; number: number }[]>(`/api/cashflow/receipts?year=${year}&kind=${tab.value}`)
+  records.value = r.ok ? r.value.map(x => ({ id: x.id, number: x.number })).sort((a, b) => a.number - b.number) : []
+}
 /** Counts saved receipts, so an open list shows the new one. */
 const savedCount = ref(0)
+watch(tab, () => { viewAt.value = null; void loadRecords() }, { immediate: true })
+watch(savedCount, () => { void loadRecords() })
 const hints: Record<string, [string, string]> = {
   Instruments: ['چک‌های یک پرداخت‌کننده با یک شمارهٔ رسید ثبت می‌شوند (سفته‌ها در زبانهٔ «دریافت سفته» ثبت می‌شوند). چک روز یا مدت‌دار از روی سررسید تعیین می‌شود؛ برای چک ارزی ارز و نرخ را وارد کنید.',
     'Cheques of one payer are saved on one receipt (promissory notes have their own tab). Current or post-dated follows the due date; a foreign-currency cheque needs its currency and rate.'],
@@ -71,9 +93,14 @@ const hints: Record<string, [string, string]> = {
     <ChequeOperations v-else-if="tab === 'noteSteps'" :key="'noteSteps' + locale" notes :api-base="apiBase" :locale="locale" :token="token" @legal="startLegal" />
     <LegalAction v-else-if="tab === 'legal'" :key="'legal' + locale + (legalCheque ?? '')" :api-base="apiBase" :locale="locale" :token="token" :cheque-id="legalCheque" />
     <ReceiptList v-else-if="tab === 'list'" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
-    <NoteReceiptForm v-else-if="tab === 'Notes'" :key="'notes' + locale" :api-base="apiBase" :locale="locale" :token="token" @saved="savedCount++" />
-    <ReceiptForm v-else :key="tab + locale" :kind="tab" :api-base="apiBase" :locale="locale" :token="token" @saved="savedCount++" />
-    <ReceiptsPanel v-if="tab !== 'list'" :key="'panel' + panelKind + locale" :kind="panelKind" :api-base="apiBase" :locale="locale" :token="token"
+    <template v-else>
+      <RecordNav :position="viewAt" :count="records.length" :label="navLabel" :locale="locale" @go="i => (viewAt = i)" @new="viewAt = null" />
+      <ReceiptList v-if="viewing" :key="'view' + viewing.id + locale" :view-id="viewing.id" :api-base="apiBase" :locale="locale" :token="token"
+                   :fiscal-year="fiscalYear" />
+      <NoteReceiptForm v-else-if="tab === 'Notes'" :key="'notes' + locale" :api-base="apiBase" :locale="locale" :token="token" @saved="savedCount++" />
+      <ReceiptForm v-else :key="tab + locale" :kind="tab" :api-base="apiBase" :locale="locale" :token="token" @saved="savedCount++" />
+    </template>
+    <ReceiptsPanel v-if="tab !== 'list'" :key="'panel' + locale" :api-base="apiBase" :locale="locale" :token="token"
                    :fiscal-year="fiscalYear" :refresh-key="savedCount" />
   </section>
 </template>

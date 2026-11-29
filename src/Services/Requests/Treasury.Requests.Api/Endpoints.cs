@@ -29,6 +29,10 @@ public static class Endpoints
         api.MapGet("/", async (int year, PaymentRequestState? state, PaymentRequestUseCases u, CancellationToken ct) =>
             Results.Ok(await u.ListAsync(year, state, ct).ConfigureAwait(false)));
 
+        // Owner's report of 28 Nov 2026, item 8: the date a new request starts with.
+        api.MapGet("/date-defaults", async (PaymentRequestUseCases u, CancellationToken ct) =>
+            Results.Ok(await u.DateDefaultsAsync(ct).ConfigureAwait(false)));
+
         api.MapGet("/{id:guid}", async (Guid id, PaymentRequestUseCases u, CancellationToken ct) =>
             await u.GetAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());
 

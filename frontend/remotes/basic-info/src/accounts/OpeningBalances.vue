@@ -9,6 +9,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createApi, formatAmount, normaliseJalali, parseAmount, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect from '@treasury/ui-kit/SearchSelect.vue'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 type Kind = 'BankAccount' | 'CashDesk' | 'PettyCash'
 interface Entry { id: string; date: string; amount: number; rialEquivalent: number | null; version: number }
@@ -169,7 +170,7 @@ onMounted(loadAll)
             <tr v-for="r in g.rows" :key="key(r)" :class="{ inactive: !r.isActive }">
               <td><span dir="auto">{{ r.title }}</span> <small v-if="r.hint" class="muted">{{ r.hint }}</small></td>
               <td dir="ltr">{{ r.currency }}</td>
-              <td><input v-model="drafts[key(r)]!.date" dir="ltr" class="date" :aria-label="t('تاریخ', 'Date')" /></td>
+              <td><DateInput v-model="drafts[key(r)]!.date" class="date" :aria-label="t('تاریخ', 'Date')" :locale="locale" /></td>
               <td><AmountInput v-model="drafts[key(r)]!.amount" :decimals="r.currency === 'IRR' ? 0 : 2" allow-negative class="amount" :aria-label="t('موجودی اول دوره', 'Balance')" /></td>
               <td><AmountInput v-if="r.currency !== 'IRR'" v-model="drafts[key(r)]!.rial" :decimals="0" allow-negative class="amount" :aria-label="t('هم‌ارز ریالی', 'Rial equivalent')" /></td>
               <td class="small">

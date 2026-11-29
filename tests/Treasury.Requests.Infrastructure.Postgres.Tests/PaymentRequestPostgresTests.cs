@@ -53,6 +53,21 @@ public sealed class PaymentRequestPostgresTests : IDisposable
         Assert.Equal("Concurrency.Conflict", (await _requests.ChangeAsync(new(Key(), r.Value, "cancel", 2, "x"), CancellationToken.None)).ErrorCode);
     }
 
+    // Owner's report of 28 Nov 2026, item 8: the dates of the neighbouring requests are read from the database (year 1404 only here).
+    [Fact]
+    public async Task A_request_is_dated_between_its_neighbours()
+    {
+        var first = await _requests.RegisterAsync(new(Key(), Input() with { Date = "1404/05/12", DueDate = null }), CancellationToken.None);
+        Assert.True(first.IsSuccess, first.ErrorCode);
+        Assert.Equal("PaymentRequest.DateBeforePrevious",
+            (await _requests.RegisterAsync(new(Key(), Input() with { Date = "1404/05/11", DueDate = null }), CancellationToken.None)).ErrorCode);
+        var second = await _requests.RegisterAsync(new(Key(), Input() with { Date = "1404/05/14", DueDate = null }), CancellationToken.None);
+        Assert.True(second.IsSuccess, second.ErrorCode);
+        Assert.Equal("PaymentRequest.DateAfterNext",
+            (await _requests.EditAsync(new(Key(), first.Value, Input() with { Date = "1404/05/15", DueDate = null }, 1), CancellationToken.None)).ErrorCode);
+        Assert.True((await _requests.EditAsync(new(Key(), first.Value, Input() with { Date = "1404/05/14", DueDate = null }, 1), CancellationToken.None)).IsSuccess);
+    }
+
     [Fact]
     public async Task Payments_of_endorsed_cheques_are_kept_with_the_request_Q36()
     {

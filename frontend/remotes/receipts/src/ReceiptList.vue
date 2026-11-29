@@ -18,6 +18,7 @@ import VoucherTable, { type Voucher } from './VoucherTable.vue'
 import { depositMethodName } from './depositMethods'
 import NoteReceiptPrint from './NoteReceiptPrint.vue'
 import { attachmentNames, checkNames, formNames, maturityNames, reasonNames, type NoteChecks, type NoteReceipt, type NoteTerms } from './notes'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 interface Instrument {
   id: string; kind: string; number: string | null; bankName: string | null; amount: number; currency: string; amountInRial: number
@@ -37,8 +38,12 @@ interface Receipt {
   payerSheba: string | null
 }
 
-const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number }>(),
-  { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined })
+/**
+ * `viewId`: only that receipt's card, without the list — what a receipt form shows when its arrows move to a saved receipt (owner's
+ * report of 28 Nov 2026, item 1; his answer the same day: a saved receipt is only shown, with its print and cancellation).
+ */
+const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; viewId?: string | null }>(),
+  { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, viewId: null })
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
 const fa = computed(() => props.locale === 'fa')
@@ -85,6 +90,7 @@ function accountName(r: Receipt) {
 }
 
 async function load() {
+  if (props.viewId) { if (selected.value) await open(selected.value.id); return }
   const q = new URLSearchParams({ year: year.value })
   if (kind.value) q.set('kind', kind.value)
   const r = await api.get<Receipt[]>(`/api/cashflow/receipts?${q}`)
@@ -165,12 +171,17 @@ async function confirmCancel() {
 
 defineExpose({ load })
 watch([year, kind], () => { selected.value = null; void load() })
-onMounted(async () => { await L.load(); await load() })
+watch(() => props.viewId, id => { if (id) void open(id) })
+onMounted(async () => {
+  await L.load()
+  if (props.viewId) await open(props.viewId)
+  else await load()
+})
 </script>
 
 <template>
   <div>
-    <div class="tr-buttons">
+    <div v-if="!viewId" class="tr-buttons">
       <label style="width: 9rem">{{ t('سال مالی', 'Fiscal year') }}
         <SearchSelect v-model="year" :options="yearChoices" :aria-label="t('سال مالی', 'Fiscal year')" />
       </label>
@@ -183,7 +194,7 @@ onMounted(async () => { await L.load(); await load() })
     </div>
     <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
 
-    <div class="tr-scroll">
+    <div v-if="!viewId" class="tr-scroll">
       <table class="tr-table">
         <thead>
           <tr>
@@ -221,7 +232,7 @@ onMounted(async () => { await L.load(); await load() })
       </table>
     </div>
 
-    <section v-if="selected" style="margin-top: 1.25rem">
+    <section v-if="selected" :class="['tr-card', { alone: viewId }]">
       <h3>{{ t(`رسید ${name(kindNames, selected.kind)} شمارهٔ ${num(selected.number)}`, `${name(kindNames, selected.kind)} receipt no. ${selected.number}`) }}
         <span v-if="selected.replacedInstrumentId" class="tr-tag later">{{ t('تعویض چک', 'Replacement') }}</span></h3>
       <p class="small">
@@ -270,7 +281,7 @@ onMounted(async () => { await L.load(); await load() })
       <div v-if="!hasInstruments(selected) && selected.state === 'Recorded' && !voucher?.confirmedBy" class="tr-buttons">
         <button v-if="!cancel.open" type="button" class="tr-secondary" @click="cancel.open = true">{{ t('ابطال رسید', 'Cancel receipt') }}</button>
         <template v-else>
-          <label>{{ t('تاریخ ابطال', 'Date') }} <input v-model="cancel.date" dir="ltr" /></label>
+          <label>{{ t('تاریخ ابطال', 'Date') }} <DateInput v-model="cancel.date" :locale="locale" /></label>
           <label style="flex: 1">{{ t('علت ابطال', 'Reason') }} <input v-model="cancel.reason" /></label>
           <button type="button" @click="confirmCancel">{{ t('تایید ابطال', 'Confirm') }}</button>
           <button type="button" class="tr-secondary" @click="cancel.open = false">{{ t('انصراف', 'Back') }}</button>
@@ -340,3 +351,8 @@ onMounted(async () => { await L.load(); await load() })
 </template>
 
 <style scoped src="./receipts.css"></style>
+<style scoped>
+.tr-card { margin-top: 1.25rem; }
+/* A saved receipt shown in the form's place: framed like a form. */
+.tr-card.alone { margin-top: 0; padding: 1rem; border: 1px solid #e4e7eb; border-radius: 8px; background: #fafbfc; }
+</style>

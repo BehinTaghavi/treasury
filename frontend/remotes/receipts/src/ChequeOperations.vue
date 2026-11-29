@@ -23,6 +23,7 @@ import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups } from './lookups'
 import ReceiptForm from './ReceiptForm.vue'
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 interface Step { action: string; from: string | null; to: string; date: string; userId: string; reference: string | null; note: string | null
   details: { accountId: string | null; partyName: string | null; documentDate: string | null; purpose: string | null; sayadTracking: string | null; receiptId: string | null
@@ -275,7 +276,7 @@ onMounted(async () => { await L.load(); await load() })
     <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
 
     <div class="tr-buttons">
-      <label style="width: 10rem">{{ t('سررسید تا', 'Due until') }} <input v-model="dueUntil" placeholder="1405/09/30" dir="ltr" /></label>
+      <label style="width: 10rem">{{ t('سررسید تا', 'Due until') }} <DateInput v-model="dueUntil" placeholder="1405/09/30" :locale="locale" /></label>
       <label style="flex: 1; min-width: 14rem">{{ t('جستجو (شماره، پرداخت کننده، بانک، گیرنده)', 'Search (number, payer, bank, receiver)') }} <input v-model="search" /></label>
       <label v-if="dueTab" class="tr-check"><input v-model="dueOnly" type="checkbox" /> {{ t('فقط چک‌های سررسید شده', 'Only cheques that reached their due date') }}</label>
     </div>
@@ -286,7 +287,7 @@ onMounted(async () => { await L.load(); await load() })
       <label class="req">{{ pending.action === 'RecordBounced' || pending.action === 'RecordEndorsementReturned' ? t('تاریخ گواهی عدم پرداخت', 'Date of the bounce notice')
         : pending.action === 'Cancel' ? t('تاریخ ابطال', 'Date of cancellation')
         : pending.action === 'RegisterSayad' ? t('تاریخ ثبت در سامانهٔ صیاد', 'Date of the Sayad registration') : t('تاریخ', 'Date') }}
-        <input v-model="pending.date" dir="ltr" /></label>
+        <DateInput v-model="pending.date" :locale="locale" /></label>
       <template v-if="pending.action === 'RecordBounced' || pending.action === 'RecordEndorsementReturned'">
         <label class="req">{{ t('شمارهٔ گواهی عدم پرداخت', 'Bounce notice no.') }} <input v-model="pending.reference" dir="ltr" /></label>
         <label>{{ t('کد رهگیری گواهی عدم پرداخت', 'Tracking code of the certificate') }} <input v-model="pending.tracking" dir="ltr" /></label>
@@ -294,7 +295,7 @@ onMounted(async () => { await L.load(); await load() })
       </template>
       <template v-else-if="pending.action === 'Cancel'">
         <label class="req">{{ t('شمارهٔ دستور مدیریت', "Management's order no.") }} <input v-model="pending.reference" /></label>
-        <label class="req">{{ t('تاریخ دستور مدیریت', "Date of the order") }} <input v-model="pending.documentDate" dir="ltr" /></label>
+        <label class="req">{{ t('تاریخ دستور مدیریت', "Date of the order") }} <DateInput v-model="pending.documentDate" :locale="locale" /></label>
         <label class="wide req">{{ t('علت ابطال', 'Reason') }} <input v-model="pending.note" /></label>
       </template>
       <template v-else-if="pending.action === 'RegisterSayad'">
@@ -379,7 +380,7 @@ onMounted(async () => { await L.load(); await load() })
 
     <fieldset v-if="(tab === 'desk' || tab === 'back') && tickable.length" style="margin-top: .75rem">
       <legend>{{ t('واگذاری چک‌های تیک‌خورده به بانک جهت وصول', 'Deposit the ticked cheques for collection') }}</legend>
-      <label class="req">{{ t('تاریخ واگذاری', 'Date') }} <input v-model="deposit.date" dir="ltr" /></label>
+      <label class="req">{{ t('تاریخ واگذاری', 'Date') }} <DateInput v-model="deposit.date" :locale="locale" /></label>
       <label class="wide">{{ t('حساب بانکی شرکت', 'Company bank account') }}
         <SearchSelect v-model="deposit.accountId" :options="accountChoices" required :aria-label="t('حساب بانکی شرکت', 'Company bank account')"
                       :none-text="t('حساب بانکی فعالی با ارز این چک‌ها نیست', 'No active account in this currency')" />

@@ -33,6 +33,13 @@ The MVC version is not repaired. The system is rebuilt, and each part runs besid
 
 By 15 Nov 2026 eight pull requests were merged into `main`. The CI run of the latest one, #8, was green before it was merged.
 
+**29 Nov 2026, waiting for review — the owner's report no. 1 on the cloud treasury (12 items):**
+- **Dates:** a **Shamsi calendar** beside every date field (Persian digits, Fridays in red, «امروز»); date fields accept **Persian and Arabic digits** and the separators «/ . ٫»; **today's Shamsi date at the top of every screen**, the Gregorian date in the other corner; the version's date in Shamsi.
+- **Payment requests:** priority **1 very urgent, 2 urgent, 3 normal** (default 3), the list waiting for payment by priority then date; a new request starts at the date of the latest request and may move forward up to today (not back, not past today); **the year's requests under the form**, newest first; the save message says the request waits for «تایید» (item 12 was not a fault).
+- **Receipts:** **all the company's receipts under every form, without a button**, with their latest status, refreshed automatically.
+- **Every form:** **first / previous / next / last arrows** at the top of the receipt forms (shown only) and the request form (correctable before approval); a **microphone** on text fields (speech turned into text by Chrome/Edge itself); a clear arrow on every list box.
+- Questions and answers: QR1–QR4 in `docs/domain/open-questions.md`; details in `docs/decisions.md` and `docs/plan.md`.
+
 **21 Nov 2026, waiting for review — the four open pull requests joined on one branch (`claude/zealous-carson-lptcph`):** [#10](https://github.com/BehinTaghavi/treasury/pull/10) (promissory notes and authorised signatories), [#11](https://github.com/BehinTaghavi/treasury/pull/11) («ثبت صیادی شد»), [#12](https://github.com/BehinTaghavi/treasury/pull/12) (company name and logo) and [#14](https://github.com/BehinTaghavi/treasury/pull/14) (legal action and rule N3) changed the same code and could no longer be merged one by one. They are joined with their conflicts resolved:
 - **One page «مشخصات شرکت»** in Basic Information: name, logo, address, legal address with city and postal code, official details. The name and logo are at the top of every screen; the city ticks «خارج از مرکز» on the cheque receipt form.
 - **A cheque goes to the bank only after the step «ثبت صیادی»** (rule N3). **A promissory note is not in Sayad** and goes to the bank straight from the cash desk. Legal action is also possible for guarantee notes and protested notes.
@@ -74,7 +81,7 @@ Phase A is almost finished. Basic Information (Phase B) is built and waits for r
 | Architecture rules | Layers depend inward only; no service references another service's code | Architecture tests |
 | Database | One schema per service (scripts 000 to 042), fiscal-year partitions, closed-year freeze, and one role per service that cannot see another service's schema | Schema tests on PostgreSQL 17 |
 | Migration tool | Old cheques moved to the new schema with a reconciliation report; Jalali dates checked day by day against .NET for 1380–1420 | Migration tests |
-| User interface | Nuxt 4 shell (the company's name and logo at the top of every screen) and three micro-frontends: Receipts, Basic Information and Payment requests | ui-kit tests and browser checks |
+| User interface | Nuxt 4 shell (the company's name and logo and today's Shamsi date at the top of every screen; a Shamsi calendar beside date fields; a microphone on text fields) and three micro-frontends: Receipts, Basic Information and Payment requests | ui-kit tests and browser checks |
 | Deployment | Docker Compose for one client's server, and the Windows test server; the version running is shown at the top of the screen | `deploy/smoke-test.sh` and the CI job `compose` on every pull request |
 | Login with Keycloak | Token validation in the API is compiled | **Not yet run**; comes later in Phase B |
 

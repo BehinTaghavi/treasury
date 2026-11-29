@@ -1,10 +1,12 @@
 <script setup lang="ts">
 /**
- * The button «فهرست دریافت‌ها» at the bottom of every receipt screen (owner, 18 Nov 2026): on whichever form or cheque step the user is,
- * it opens the receipts of that kind — cheques, cash into a cash desk, deposits straight into a bank account — of the fiscal year in
- * use, newest first, with the latest status of each, in a scrolling box in the free space under the form; and prints them.
+ * The receipts list at the bottom of every receipt screen (owner, 18 Nov 2026): on whichever form or cheque step the user is, it shows
+ * the receipts of the fiscal year in use, newest first, with the latest status of each, in a scrolling box in the free space under the
+ * form; and prints them. Owner's report of 28 Nov 2026, item 2: it is open without pressing a button, like the list under the
+ * accounting system's voucher form, shows all the company's receipts (one kind can be chosen) and keeps itself up to date ("آن لاین"):
+ * it reads them again after every save on the screen and every minute.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { chequeStateName, createApi, dueMark, formatAmount, groupChequeStatuses, searchKey, todayJalali, translate, type ChequeStatus, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups } from './lookups'
@@ -19,7 +21,7 @@ interface Receipt {
   amount: number | null; currency: string | null; totalRial: number; instrumentCount: number; state: string; chequeStatuses: ChequeStatus[] | null
 }
 
-const props = withDefaults(defineProps<{ kind: Kind; apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; refreshKey?: number }>(),
+const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; refreshKey?: number }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, refreshKey: 0 })
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
@@ -32,9 +34,13 @@ const year = computed(() => props.fiscalYear ?? Number(todayJalali().slice(0, 4)
 const kindNames: Record<Kind, [string, string]> = {
   Instruments: ['چک و سفته', 'cheques and notes'], Notes: ['سفته', 'promissory notes'], Cash: ['نقدی صندوق', 'cash'], BankDeposit: ['واریز مستقیم به حساب بانکی', 'direct bank deposits'],
 }
-const title = computed(() => t(`فهرست دریافت‌های ${kindNames[props.kind][0]} – سال مالی ${num(year.value)}`, `Receipts: ${kindNames[props.kind][1]} – fiscal year ${year.value}`))
+/** '' = every kind of receipt (the default, item 2), or one kind. */
+const scope = ref<'' | Kind>('')
+const scopeChoices = computed<Choice[]>(() => (Object.keys(kindNames) as Kind[]).map(k => ({ value: k, label: t(`دریافت‌های ${kindNames[k][0]}`, `${kindNames[k][1]}`) })))
+const title = computed(() => (scope.value
+  ? t(`فهرست دریافت‌های ${kindNames[scope.value][0]} – سال مالی ${num(year.value)}`, `Receipts: ${kindNames[scope.value][1]} – fiscal year ${year.value}`)
+  : t(`فهرست کلیه دریافت‌های شرکت – سال مالی ${num(year.value)}`, `All the company's receipts – fiscal year ${year.value}`)))
 
-const open = ref(false)
 const loading = ref(false)
 const error = ref('')
 const receipts = ref<Receipt[]>([])
@@ -48,16 +54,18 @@ async function load() {
   error.value = ''
   if (!lookupsLoaded) { await L.load(); lookupsLoaded = true }
   // The API answers newest first (date, then number).
-  const r = await api.get<Receipt[]>(`/api/cashflow/receipts?year=${year.value}&kind=${props.kind}`)
+  const r = await api.get<Receipt[]>(`/api/cashflow/receipts?year=${year.value}${scope.value ? `&kind=${scope.value}` : ''}`)
   loading.value = false
   if (r.ok) receipts.value = r.value
   else error.value = translate(r.code, props.locale)
 }
-function toggle() {
-  open.value = !open.value
-  if (open.value) void load()
-}
-watch(() => [props.refreshKey, props.kind, year.value], () => { if (open.value) void load() })
+watch(() => [props.refreshKey, year.value, scope.value], () => { void load() })
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  void load()
+  timer = setInterval(() => { if (!loading.value && document.visibilityState === 'visible') void load() }, 60_000)
+})
+onBeforeUnmount(() => clearInterval(timer))
 
 function accountName(r: Receipt) {
   if (r.accountKind === 'CashDesk') return L.desks.value.find(d => d.id === r.accountId)?.name ?? ''
@@ -79,15 +87,19 @@ const shown = computed(() => {
 })
 const total = computed(() => shown.value.filter(r => r.state !== 'Cancelled').reduce((s, r) => s + r.totalRial, 0))
 const where = (r: Receipt) => (hasItems(r.kind) ? t(`${num(r.instrumentCount)} برگ`, `${r.instrumentCount} items`) : accountName(r))
-const whereTitle = computed(() => (hasItems(props.kind) ? t('تعداد برگ', 'Items') : props.kind === 'Cash' ? t('صندوق', 'Cash desk') : t('حساب بانکی', 'Bank account')))
+const whereTitle = computed(() => (!scope.value ? t('صندوق / حساب / تعداد برگ', 'Cash desk / account / items')
+  : hasItems(scope.value) ? t('تعداد برگ', 'Items') : scope.value === 'Cash' ? t('صندوق', 'Cash desk') : t('حساب بانکی', 'Bank account')))
+const kindName = (k: Kind) => (fa.value ? kindNames[k][0] : kindNames[k][1])
+const bankOnly = computed(() => scope.value === 'BankDeposit')
 
 // ---- print: the rows now shown, on a page of their own (a hidden frame, so no pop-up window is needed) ----
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 function printHtml() {
-  const bank = props.kind === 'BankDeposit'
-  const head = [t('ردیف', '#'), t('شماره رسید', 'Receipt no.'), t('تاریخ', 'Date'), t('پرداخت کننده', 'Payer'), t('بابت', 'Purpose'), whereTitle.value,
+  const bank = bankOnly.value
+  const all = !scope.value
+  const head = [t('ردیف', '#'), ...(all ? [t('نوع دریافت', 'Kind')] : []), t('شماره رسید', 'Receipt no.'), t('تاریخ', 'Date'), t('پرداخت کننده', 'Payer'), t('بابت', 'Purpose'), whereTitle.value,
     ...(bank ? [t('نوع واریز', 'Kind of deposit'), t('پیگیری / شبا', 'Tracking / Sheba')] : []), t('مبلغ (ریال)', 'Amount (Rial)'), t('وضعیت', 'Status')]
-  const body = shown.value.map((r, i) => [num(i + 1), num(r.number), r.date, `${r.payerName} (${r.payerDetailCode})`, r.purpose, where(r),
+  const body = shown.value.map((r, i) => [num(i + 1), ...(all ? [kindName(r.kind)] : []), num(r.number), r.date, `${r.payerName} (${r.payerDetailCode})`, r.purpose, where(r),
     ...(bank ? [depositMethodName(r.method, fa.value), [r.trackingNumber, r.payerSheba].filter(Boolean).join(' – ')] : []), money(r.totalRial), statusText(r)])
   const span = head.length - 2
   return `<!doctype html><html lang="${fa.value ? 'fa' : 'en'}" dir="${fa.value ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${esc(title.value)}</title><style>
@@ -125,18 +137,16 @@ defineExpose({ printHtml, load })
 <template>
   <section class="tr-panel">
     <div class="tr-buttons">
-      <button type="button" class="tr-secondary" :aria-expanded="open" @click="toggle">
-        {{ open ? t('بستن فهرست دریافت‌ها', 'Hide the receipts list') : t('فهرست دریافت‌ها', 'Receipts list') }}
-      </button>
-      <template v-if="open">
-        <strong>{{ title }}</strong>
-        <span class="muted small">{{ t(`${num(shown.length)} رسید – از جدید به قدیم`, `${shown.length} receipts – newest first`) }}</span>
-      </template>
+      <strong>{{ title }}</strong>
+      <span class="muted small">{{ t(`${num(shown.length)} رسید – از جدید به قدیم`, `${shown.length} receipts – newest first`) }}</span>
     </div>
-    <template v-if="open">
+    <div>
       <div class="tr-buttons tr-filters">
+        <label style="width: 16rem">{{ t('نوع دریافت', 'Kind of receipt') }}
+          <SearchSelect v-model="scope" :options="scopeChoices" :empty-label="t('همه دریافت‌ها', 'All receipts')" :aria-label="t('نوع دریافت', 'Kind of receipt')" />
+        </label>
         <label style="flex: 1; min-width: 14rem">{{ t('جستجو (شماره، تاریخ، پرداخت کننده، بابت، وضعیت)', 'Search (number, date, payer, purpose, status)') }} <input v-model="search" /></label>
-        <label v-if="kind === 'BankDeposit'" style="width: 20rem">{{ t('نوع واریز', 'Kind of deposit') }}
+        <label v-if="bankOnly" style="width: 20rem">{{ t('نوع واریز', 'Kind of deposit') }}
           <SearchSelect v-model="method" :options="methodChoices" :empty-label="t('همه', 'All')" :aria-label="t('نوع واریز', 'Kind of deposit')" />
         </label>
         <button type="button" class="tr-secondary" :disabled="loading" @click="load">{{ t('به‌روزرسانی', 'Refresh') }}</button>
@@ -147,19 +157,20 @@ defineExpose({ printHtml, load })
         <table class="tr-table">
           <thead>
             <tr>
-              <th>{{ t('شماره', 'No.') }}</th><th>{{ t('تاریخ', 'Date') }}</th><th>{{ t('پرداخت کننده', 'Payer') }}</th><th>{{ t('بابت', 'Purpose') }}</th>
-              <th>{{ whereTitle }}</th><th v-if="kind === 'BankDeposit'">{{ t('نوع واریز', 'Kind of deposit') }}</th>
+              <th v-if="!scope">{{ t('نوع دریافت', 'Kind') }}</th><th>{{ t('شماره', 'No.') }}</th><th>{{ t('تاریخ', 'Date') }}</th><th>{{ t('پرداخت کننده', 'Payer') }}</th><th>{{ t('بابت', 'Purpose') }}</th>
+              <th>{{ whereTitle }}</th><th v-if="bankOnly">{{ t('نوع واریز', 'Kind of deposit') }}</th>
               <th>{{ t('مبلغ (ریال)', 'Amount (Rial)') }}</th><th>{{ t('وضعیت', 'Latest status') }}</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="r in shown" :key="r.id" :class="{ cancelled: r.state === 'Cancelled' }">
+              <td v-if="!scope" class="small">{{ kindName(r.kind) }}</td>
               <td class="num">{{ num(r.number) }}</td>
               <td class="num">{{ r.date }}</td>
               <td>{{ r.payerName }} <span class="muted small">{{ r.payerDetailCode }}</span></td>
               <td>{{ r.purpose }} <span class="muted small">{{ r.purposeGroupName }}</span></td>
               <td>{{ where(r) }}</td>
-              <td v-if="kind === 'BankDeposit'">{{ depositMethodName(r.method, fa) }}
+              <td v-if="bankOnly">{{ depositMethodName(r.method, fa) }}
                 <div v-if="r.trackingNumber || r.payerSheba" class="muted small num">{{ [r.trackingNumber, r.payerSheba].filter(Boolean).join(' – ') }}</div>
               </td>
               <td class="num">{{ money(r.totalRial) }}<span v-if="r.amount !== null && r.currency !== 'IRR'" class="muted small"> ({{ money(r.amount) }} {{ r.currency }})</span></td>
@@ -174,14 +185,14 @@ defineExpose({ printHtml, load })
                 <template v-else>{{ t('ثبت شده', 'Recorded') }}</template>
               </td>
             </tr>
-            <tr v-if="!shown.length"><td :colspan="kind === 'BankDeposit' ? 8 : 7" class="muted">{{ loading ? t('در حال خواندن…', 'Loading…') : t('رسیدی در این سال مالی ثبت نشده است.', 'No receipts in this fiscal year.') }}</td></tr>
+            <tr v-if="!shown.length"><td :colspan="7 + (bankOnly ? 1 : 0) + (scope ? 0 : 1)" class="muted">{{ loading ? t('در حال خواندن…', 'Loading…') : t('رسیدی در این سال مالی ثبت نشده است.', 'No receipts in this fiscal year.') }}</td></tr>
           </tbody>
           <tfoot v-if="shown.length">
-            <tr><td :colspan="kind === 'BankDeposit' ? 6 : 5"><strong>{{ t('جمع (بدون ابطال‌شده‌ها)', 'Total (without cancelled)') }}</strong></td><td class="num"><strong>{{ money(total) }}</strong></td><td /></tr>
+            <tr><td :colspan="5 + (bankOnly ? 1 : 0) + (scope ? 0 : 1)"><strong>{{ t('جمع (بدون ابطال‌شده‌ها)', 'Total (without cancelled)') }}</strong></td><td class="num"><strong>{{ money(total) }}</strong></td><td /></tr>
           </tfoot>
         </table>
       </div>
-    </template>
+    </div>
   </section>
 </template>
 

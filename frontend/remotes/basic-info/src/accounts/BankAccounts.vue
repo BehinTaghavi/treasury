@@ -15,6 +15,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createApi, normaliseJalali, translate, type Locale, toLatinDigits } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 interface Entry { id: string; name: string; code: string | null; isActive: boolean; parentId: string | null }
 interface LedgerAccount { code: string; name: string; isPostable: boolean; isActive: boolean; detail1Types: string[]; detail2Types: string[] }
@@ -343,7 +344,7 @@ onMounted(async () => {
         <label class="req"><span>{{ t('شهر', 'City') }} <span class="star">*</span></span>
           <SearchSelect v-model="form.cityId" :options="cityChoices" required :aria-label="t('شهر', 'City')" :none-text="t('برای این استان شهری تعریف نشده است', 'No city for this province')" />
         </label>
-        <label>{{ t('تاریخ افتتاح', 'Opening date') }}<input v-model="form.openingDate" placeholder="1400/01/15" dir="ltr" /></label>
+        <label>{{ t('تاریخ افتتاح', 'Opening date') }}<DateInput v-model="form.openingDate" placeholder="1400/01/15" :locale="locale" /></label>
       </fieldset>
 
       <fieldset :disabled="restLocked">

@@ -59,3 +59,9 @@ public sealed class FixedUser(string id) : ICurrentUser
 {
     public string UserId { get; set; } = id;
 }
+
+/// <summary>A clock that always reads the same moment.</summary>
+public sealed class FixedClock(DateTimeOffset now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now;
+}

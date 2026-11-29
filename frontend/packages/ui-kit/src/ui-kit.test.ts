@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createApi, formatAmount, formatJalaliDateTime, hasTranslation, logoFileProblem, normaliseJalali, parseAmount, translate } from './index'
+import { createApi, formatAmount, formatJalaliDateTime, fromJalali, gregorianText, hasTranslation, isoDayToJalali, jalaliLongText, logoFileProblem, monthLength,
+  normaliseJalali, parseAmount, todayInIran, toJalali, translate, weekColumn } from './index'
 
 describe('formatting', () => {
   it('accepts Persian digits and separators in amounts', () => {
@@ -17,12 +18,53 @@ describe('formatting', () => {
     expect(normaliseJalali('1405/07/31')).toBeNull()
     expect(normaliseJalali('1405/13/01')).toBeNull()
   })
+  // Owner's report of 28 Nov 2026, item 7: "فیلد تاریخ در درخواست وجه ارقام فارسی را نمیپذیرد".
+  it('accepts the digits and separators a Persian keyboard gives', () => {
+    expect(normaliseJalali('۱۴۰۵/۰۹/۰۸')).toBe('1405/09/08')
+    expect(normaliseJalali('١٤٠٥/٠٩/٠٨')).toBe('1405/09/08') // Arabic digits
+    expect(normaliseJalali('۱۴۰۵٫۰۹٫۰۸')).toBe('1405/09/08') // Persian decimal sign as separator
+    expect(normaliseJalali('۱۴۰۵.۹.۸')).toBe('1405/09/08')
+    expect(normaliseJalali('\u200f۱۴۰۵/۰۹/۰۸\u200f')).toBe('1405/09/08') // invisible direction marks
+    expect(normaliseJalali('1405 9 8')).toBe('1405/09/08')
+    expect(normaliseJalali('۱۴۰۵/۰۹')).toBeNull()
+  })
+  it('knows the length of Esfand', () => {
+    expect(normaliseJalali('1403/12/30')).toBe('1403/12/30') // leap year
+    expect(normaliseJalali('1404/12/30')).toBeNull()
+  })
   it('shows a moment sent by the server as the Jalali date and the time in Iran', () => {
     // 15 Nov 2026 07:05 UTC is 10:35 in Tehran, 24 Aban 1405 (the moment of «ثبت صیادی شد»).
     expect(formatJalaliDateTime('2026-11-15T07:05:00+00:00', 'en')).toBe('1405/08/24 10:35')
     expect(formatJalaliDateTime('2026-11-15T07:05:00Z', 'fa')).toBe('۱۴۰۵/۰۸/۲۴ ۱۰:۳۵')
     expect(formatJalaliDateTime('2026-11-15T21:00:00Z', 'en')).toBe('1405/08/25 00:30') // after midnight in Iran: the next day
     expect(formatJalaliDateTime('not a date')).toBe('')
+  })
+})
+
+// Owner's report of 28 Nov 2026, items 5 and 6: the date picker and the date at the top of every screen.
+describe('Jalali calendar', () => {
+  it('converts both ways, also around Nowruz', () => {
+    expect(fromJalali(1405, 9, 8).toISOString().slice(0, 10)).toBe('2026-11-29')
+    expect(fromJalali(1404, 1, 1).toISOString().slice(0, 10)).toBe('2025-03-21')
+    expect(fromJalali(1403, 12, 30).toISOString().slice(0, 10)).toBe('2025-03-20')
+    for (let t = Date.UTC(2020, 0, 1); t < Date.UTC(2032, 0, 1); t += 86_400_000) {
+      const j = toJalali(new Date(t))
+      expect(fromJalali(j.year, j.month, j.day).getTime()).toBe(t)
+    }
+  })
+  it('gives month lengths and Saturday-first week columns', () => {
+    expect([monthLength(1405, 1), monthLength(1405, 7), monthLength(1403, 12), monthLength(1405, 12)]).toEqual([31, 30, 30, 29])
+    expect(weekColumn(1405, 9, 8)).toBe(1) // Sunday
+    expect(weekColumn(1405, 9, 13)).toBe(6) // Friday
+  })
+  it('writes today at the top of the screen in both calendars', () => {
+    const d = { year: 1405, month: 9, day: 8 }
+    expect(jalaliLongText(d)).toBe('یکشنبه ۸ آذر ۱۴۰۵')
+    expect(jalaliLongText(d, 'en')).toBe('Sun 8 Azar 1405')
+    expect(gregorianText(d, 'en')).toBe('29 November 2026')
+    expect(isoDayToJalali('2026-11-21')).toBe('1405/08/30')
+    // 29 Nov 2026 21:00 UTC is already 9 Azar in Tehran.
+    expect(todayInIran(new Date(Date.UTC(2026, 10, 29, 21, 0)))).toEqual({ year: 1405, month: 9, day: 9 })
   })
 })
 

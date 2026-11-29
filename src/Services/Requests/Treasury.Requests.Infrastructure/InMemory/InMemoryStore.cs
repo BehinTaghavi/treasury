@@ -217,6 +217,17 @@ public sealed class InMemoryPaymentRequestRepository(InMemoryRequestsDatabase db
         }
     }
 
+    public Task<(FiscalDate? Before, FiscalDate? After)> NeighbourDatesAsync(int fiscalYear, int? number, CancellationToken cancellationToken)
+    {
+        lock (db.Gate)
+        {
+            var year = db.Requests.Values.Where(s => s.FiscalYear == fiscalYear).ToList();
+            var before = year.Where(s => number is null || s.Number < number).Select(s => (FiscalDate?)s.Data.Date).Max();
+            var after = number is null ? null : year.Where(s => s.Number > number).Select(s => (FiscalDate?)s.Data.Date).Min();
+            return Task.FromResult((before, after));
+        }
+    }
+
     public Task<IReadOnlyList<PaymentRequest>> ListAsync(int fiscalYear, PaymentRequestState? state, CancellationToken cancellationToken)
     {
         lock (db.Gate)

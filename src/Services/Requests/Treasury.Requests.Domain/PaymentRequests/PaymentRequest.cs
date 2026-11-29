@@ -73,7 +73,7 @@ public sealed record PaymentRequestForm(
     decimal Amount,
     string Currency,
     PaymentMethod Method,
-    int Priority = 1,
+    int Priority = PaymentRequest.NormalPriority,
     string? Reference1 = null,
     string? Reference2 = null,
     string? TransferAccount = null,
@@ -86,9 +86,38 @@ public sealed record PaymentRequestForm(
     string? Note = null);
 
 /// <summary>
+/// The dates a request may take (owner's report of 28 Nov 2026, item 8): "تاریخ درخواست جدید باید بطور خودکار مساوی تاریخ آخرین درخواست
+/// وجه ماقبل باشد و قابل تغییر به تاریخ بزرگتر که از تاریخ روز نمیتواند بزرگتر باشد". So the requests of a year are numbered in date
+/// order: a request is not dated before the one numbered before it, nor after the one numbered after it (when corrected), nor after today.
+/// </summary>
+/// <param name="Today">Today in Iran.</param>
+/// <param name="NotBefore">Date of the request numbered just before it in the same fiscal year (for a new one: the latest request).</param>
+/// <param name="NotAfter">Correction only: date of the request numbered just after it.</param>
+public sealed record RequestDateLimits(FiscalDate Today, FiscalDate? NotBefore = null, FiscalDate? NotAfter = null)
+{
+    public void Check(FiscalDate date)
+    {
+        if (date > Today)
+        {
+            throw new DomainException("PaymentRequest.DateAfterToday", "A payment request cannot be dated after today.");
+        }
+
+        if (NotBefore is { } before && date < before)
+        {
+            throw new DomainException("PaymentRequest.DateBeforePrevious", $"The previous request is dated {before}; this one cannot be earlier.");
+        }
+
+        if (NotAfter is { } after && date > after)
+        {
+            throw new DomainException("PaymentRequest.DateAfterNext", $"The next request is dated {after}; this one cannot be later.");
+        }
+    }
+}
+
+/// <summary>
 /// A payment request (درخواست وجه). New-version manual, «ب-صدور درخواست وجه»: every payment starts with a request entered by a
 /// department; a person allowed to approve requests ticks «تایید پرداخت», and the request appears in «فهرست درخواست وجه های تایید
-/// شده جهت پرداخت» for treasury, sorted by payment method and priority. Old Access form Porder: beneficiary, amount, currency,
+/// شده جهت پرداخت» for treasury, priority 1 (the highest) first, then by date. Old Access form Porder: beneficiary, amount, currency,
 /// purpose and date are required (rule R9) and a paid request cannot be deleted ("پرداخت صورت گرفته و امكان حذف وجود ندارد").
 /// </summary>
 public sealed class PaymentRequest : AggregateRoot<Guid>
@@ -98,6 +127,13 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     public const int ForeignDecimals = 2;
     public const int MaxAttachmentBytes = 5 * 1024 * 1024;
     public const int MaxAttachmentFiles = 20;
+
+    /// <summary>
+    /// Priority 1 is the highest (owner's report of 28 Nov 2026, item 9, and his answer the same day): 1 «خیلی فوری», 2 «فوری»,
+    /// 3 «عادی»; a new request is «عادی». The list waiting for payment shows priority 1 first, then by date.
+    /// </summary>
+    public const int HighestPriority = 1;
+    public const int NormalPriority = 3;
 
     private readonly List<RequestAttachment> _files = [];
     private readonly List<RequestPayment> _payments = [];
@@ -153,7 +189,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     public PaymentMethod Method { get; private set; }
 
     /// <summary>1 (default) to 3 («اولویت درخواست»).</summary>
-    public int Priority { get; private set; } = 1;
+    public int Priority { get; private set; } = NormalPriority;
 
     public string? TransferAccount { get; private set; }
 
@@ -192,9 +228,11 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
 
     public decimal RemainingAmount => Amount - PaidAmount;
 
-    public static PaymentRequest Register(Guid id, int number, PaymentRequestForm form, string userId)
+    /// <param name="dates">The dates the request may take (<see cref="RequestDateLimits"/>); the use cases always give them.</param>
+    public static PaymentRequest Register(Guid id, int number, PaymentRequestForm form, string userId, RequestDateLimits? dates = null)
     {
         ArgumentNullException.ThrowIfNull(form);
+        dates?.Check(form.Date);
         Require(number > 0, "PaymentRequest.NumberInvalid", "The request number must be positive.");
         Require(!string.IsNullOrWhiteSpace(userId), "PaymentRequest.UserRequired", "User is required.");
         var request = new PaymentRequest(id, number, form.Date.JalaliYear, userId);
@@ -205,11 +243,16 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     }
 
     /// <summary>Corrected while it is not yet approved; the date keeps the request in its fiscal year.</summary>
-    public void Edit(PaymentRequestForm form, string userId)
+    public void Edit(PaymentRequestForm form, string userId, RequestDateLimits? dates = null)
     {
         ArgumentNullException.ThrowIfNull(form);
         Require(State == PaymentRequestState.Registered, "PaymentRequest.NotEditable", "Only a request that is not yet approved can be changed.");
         Require(form.Date.JalaliYear == FiscalYear, "PaymentRequest.OtherYear", "The date must stay in the request's fiscal year.");
+        if (form.Date != Date)
+        {
+            dates?.Check(form.Date);
+        }
+
         Apply(form);
         Raise(new PaymentRequestEdited(Id, userId));
     }
@@ -351,7 +394,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         Require(!string.IsNullOrWhiteSpace(f.Purpose), "PaymentRequest.PurposeRequired", "Enter the purpose (old: \"بابت نامشخص است\").");
         Require(f.Purpose.Trim().Length <= MaxPurposeLength, "PaymentRequest.PurposeTooLong", "The purpose is too long.");
         Require(Enum.IsDefined(f.Method), "PaymentRequest.MethodRequired", "Choose how it is to be paid.");
-        Require(f.Priority is >= 1 and <= 3, "PaymentRequest.PriorityInvalid", "The priority is 1, 2 or 3.");
+        Require(f.Priority is >= HighestPriority and <= NormalPriority, "PaymentRequest.PriorityInvalid", "The priority is 1, 2 or 3.");
         Require(f.Attachments is >= 0 and <= MaxAttachments, "PaymentRequest.AttachmentsInvalid", "The number of attachments is not valid.");
 
         var currency = (f.Currency ?? string.Empty).Trim().ToUpperInvariant();

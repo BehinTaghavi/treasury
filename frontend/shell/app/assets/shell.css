@@ -1,10 +1,13 @@
 :root { --c-menu: #1d3557; --c-bg: #f5f7fa; --c-ink: #1f2933; --c-primary: #2563eb; --c-muted: #616e7c; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: Vazirmatn, Tahoma, sans-serif; background: var(--c-bg); color: var(--c-ink); }
-.shell { display: grid; grid-template-columns: 13rem 1fr; grid-template-rows: auto 1fr; min-height: 100vh; }
-.bar { grid-column: 1 / -1; display: flex; gap: 1.5rem; align-items: center; padding: .75rem 1.25rem; background: #fff; border-bottom: 1px solid #e4e7eb; }
+.shell { display: grid; grid-template-columns: 13rem minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
+.bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; padding: .75rem 1.25rem; background: #fff; border-bottom: 1px solid #e4e7eb; }
 .bar .version { margin-inline-start: auto; color: #7b8794; font-size: .8rem; direction: ltr; }
-.bar .version + .lang { margin-inline-start: .75rem; }
+.bar .version + .lang, .bar .version + .gregorian, .bar .gregorian + .lang { margin-inline-start: .75rem; }
+/* Today in the Shamsi calendar beside the company's name; the Gregorian date in the other corner (owner's report of 28 Nov 2026, item 5). */
+.bar .today { font-size: 1rem; color: #1d4ed8; white-space: nowrap; }
+.bar .gregorian { margin-inline-start: auto; color: #7b8794; font-size: .8rem; white-space: nowrap; }
 /* The company's logo and name (Basic Information → «مشخصات شرکت») lead the bar of every screen; the system's name sits under them. */
 .brand { display: flex; align-items: center; gap: .75rem; min-width: 0; }
 .brand .logo { height: 2.75rem; width: auto; max-width: 9rem; object-fit: contain; }
@@ -18,6 +21,16 @@ body { margin: 0; font-family: Vazirmatn, Tahoma, sans-serif; background: var(--
 .menu a { padding: .6rem .8rem; border-radius: 6px; color: #e6edf7; text-decoration: none; }
 .menu a:hover { background: rgba(255, 255, 255, .12); color: #fff; }
 .menu a.router-link-active:not([href="/"]), .menu a.router-link-exact-active { background: #fff; color: var(--c-menu); font-weight: 700; }
-.content { padding: 1.5rem; }
+.content { padding: 1.5rem; min-width: 0; }
+/* Phones (ADR 0006, 360 px): the menu becomes a row above the screen that scrolls sideways, and the screen takes the full width; wide
+   tables scroll inside their own box instead of widening the page. */
+@media (max-width: 720px) {
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  .bar { padding: .5rem 1rem; gap: .35rem 1rem; }
+  .bar .version { display: none; }
+  .menu { flex-direction: row; overflow-x: auto; padding: .4rem .5rem; }
+  .menu a { white-space: nowrap; padding: .45rem .7rem; }
+  .content { padding: 1rem; }
+}
 .muted { color: var(--c-muted); }
 .error { color: #8a1c1c; }

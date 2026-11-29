@@ -21,6 +21,7 @@ import { attachmentNames, checkNames, confirmationText, formNames, maturityNames
 interface RuleSignatory { id: string; fullName: string; position: string }
 interface SignatureRule { required: number; compulsory: RuleSignatory[]; optional: RuleSignatory[] }
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 interface Line { key: number; number: string; issueDate: string; dueDate: string; amount: string; checks: NoteChecks }
 interface Guarantor { key: number; detailCode: string; name: string; nationalCode: string; phone: string; noteNumber: string; found: Detail[] }
@@ -243,7 +244,7 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
     <fieldset>
       <legend>{{ t('مشخصات دریافت', 'Receipt') }}</legend>
       <label>{{ t('شماره رسید دریافت', 'Receipt no.') }} <span class="tr-box">{{ t('خودکار – پس از ثبت', 'Given when saved') }}</span></label>
-      <label class="req">{{ t('تاریخ دریافت', 'Date received') }} <input v-model="header.date" placeholder="1405/08/25" dir="ltr" /></label>
+      <label class="req">{{ t('تاریخ دریافت', 'Date received') }} <DateInput v-model="header.date" placeholder="1405/08/25" :locale="locale" /></label>
       <label v-if="departmentChoices.length">{{ t('شعبه / واحد سازمانی', 'Department') }}
         <SearchSelect v-model="header.departmentId" :options="departmentChoices" :empty-label="t('— ندارد —', '— none —')" :aria-label="t('شعبه / واحد سازمانی', 'Department')" />
       </label>
@@ -346,9 +347,9 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
             <tr v-for="(l, i) in lines" :key="l.key">
               <td class="num">{{ num(i + 1) }}</td>
               <td class="req"><input v-model="l.number" dir="ltr" :aria-label="t(`شماره سفته ردیف ${num(i + 1)}`, `Number of note ${i + 1}`)" /></td>
-              <td><input v-model="l.issueDate" dir="ltr" placeholder="1405/08/25" :aria-label="t(`تاریخ صدور ردیف ${num(i + 1)}`, `Issue date of note ${i + 1}`)" /></td>
+              <td><DateInput v-model="l.issueDate" placeholder="1405/08/25" :aria-label="t(`تاریخ صدور ردیف ${num(i + 1)}`, `Issue date of note ${i + 1}`)" :locale="locale" /></td>
               <td :class="{ req: !onDemand }">
-                <input v-if="!onDemand" v-model="l.dueDate" dir="ltr" placeholder="1405/11/30" :aria-label="t(`تاریخ سررسید ردیف ${num(i + 1)}`, `Due date of note ${i + 1}`)" />
+                <DateInput v-if="!onDemand" v-model="l.dueDate" placeholder="1405/11/30" :aria-label="t(`تاریخ سررسید ردیف ${num(i + 1)}`, `Due date of note ${i + 1}`)" :locale="locale" />
                 <input v-else class="ro" disabled :value="t('عندالمطالبه', 'On demand')" :aria-label="t(`تاریخ سررسید ردیف ${num(i + 1)}`, `Due date of note ${i + 1}`)" />
               </td>
               <td class="req"><AmountInput v-model="l.amount" :decimals="0" :aria-label="t(`مبلغ تعهد ردیف ${num(i + 1)}`, `Amount of note ${i + 1}`)" /></td>
@@ -386,7 +387,7 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
         </div>
       </div>
       <label v-if="terms.originalReceived" class="req">{{ t('تاریخ دریافت اصل سند', 'Date the original was received') }}
-        <input v-model="terms.originalReceivedOn" dir="ltr" placeholder="1405/08/25" />
+        <DateInput v-model="terms.originalReceivedOn" placeholder="1405/08/25" :locale="locale" />
       </label>
       <label class="wide">{{ t('شرح نقص یا مغایرت احتمالی', 'Defect or discrepancy, if any') }} <input v-model="terms.discrepancy" maxlength="500" /></label>
       <div class="tr-group wide">

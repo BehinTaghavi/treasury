@@ -17,6 +17,7 @@ import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups, type Detail, type Purpose } from './lookups'
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
 import { depositMethods, forForeignCurrency, needsSheba } from './depositMethods'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 type Kind = 'Cash' | 'BankDeposit' | 'Instruments'
 type LineKind = 'OrdinaryCheque' | 'BankCheque' | 'GuaranteeCheque'
@@ -273,7 +274,7 @@ onMounted(async () => { await L.load(); payers.value = await L.searchDetails('',
   <form class="tr-form" @keydown="onKey" @submit.prevent="save">
     <fieldset>
       <legend>{{ t('مشخصات دریافت', 'Receipt') }}</legend>
-      <label class="req">{{ t('تاریخ دریافت', 'Date') }} <input v-model="header.date" placeholder="1405/08/23" dir="ltr" /></label>
+      <label class="req">{{ t('تاریخ دریافت', 'Date') }} <DateInput v-model="header.date" placeholder="1405/08/23" :locale="locale" /></label>
       <label v-if="payerTypeChoices.length && !replaces">{{ t('نوع حساب تفصیل', 'Type of detail account') }}
         <SearchSelect v-model="payerType" :options="payerTypeChoices" :empty-label="t('— همه —', '— all —')" :aria-label="t('نوع حساب تفصیل', 'Type of detail account')" />
       </label>
@@ -340,7 +341,7 @@ onMounted(async () => { await L.load(); payers.value = await L.searchDetails('',
           <SearchSelect v-model="l.kind" :options="kindChoices" required :aria-label="t('نوع', 'Kind')" />
         </label>
         <label class="req">{{ t('شماره چک', 'Cheque no.') }} <input v-model="l.number" dir="ltr" /></label>
-        <label :class="{ req: !isGuarantee(l.kind) }">{{ t('سررسید', 'Due date') }} <input v-model="l.dueDate" placeholder="1405/09/30" dir="ltr" /></label>
+        <label :class="{ req: !isGuarantee(l.kind) }">{{ t('سررسید', 'Due date') }} <DateInput v-model="l.dueDate" placeholder="1405/09/30" :locale="locale" /></label>
         <label>{{ t('ارز', 'Currency') }}
           <SearchSelect v-model="l.currency" :options="currencyChoices" required :aria-label="t('ارز', 'Currency')" />
         </label>

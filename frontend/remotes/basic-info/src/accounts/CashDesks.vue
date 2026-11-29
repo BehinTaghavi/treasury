@@ -8,6 +8,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createApi, normaliseJalali, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 interface Desk {
   id: string; name: string; ledgerAccountCode: string; holderDetailCode: string; holderName: string | null; detail2Code: string | null
@@ -172,7 +173,7 @@ onMounted(async () => {
         <label v-if="form.isForeign" class="req"><span>{{ t('نوع ارز', 'Currency') }} <span class="star">*</span></span>
           <SearchSelect v-model="form.currencyCode" :options="foreignCurrencies.map(c => ({ value: c.code, label: c.name, hint: c.code }))" required :aria-label="t('نوع ارز', 'Currency')" />
         </label>
-        <label class="req"><span>{{ t('تاریخ ایجاد', 'Created on') }} <span class="star">*</span></span><input v-model="form.createdOn" dir="ltr" placeholder="1405/08/22" /></label>
+        <label class="req"><span>{{ t('تاریخ ایجاد', 'Created on') }} <span class="star">*</span></span><DateInput v-model="form.createdOn" placeholder="1405/08/22" :locale="locale" /></label>
       </fieldset>
       <div class="tr-buttons">
         <button type="submit" :disabled="busy">{{ t('ذخیره', 'Save') }}</button>
