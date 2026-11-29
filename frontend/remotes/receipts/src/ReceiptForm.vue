@@ -29,7 +29,7 @@
  * at a save attempt (this replaces the red frames of report no. 2, item 12). No field was removed.
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { amountTextInWords, chequeStateName, createApi, formatAmount, instrumentKindName, markMissing, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale } from '@treasury/ui-kit'
+import { amountTextInWords, chequeStateName, createApi, formatAmount, instrumentKindName, markMissing, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import ComboInput from '@treasury/ui-kit/ComboInput.vue'
@@ -39,6 +39,9 @@ import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.v
 import { depositMethods, forCard, forForeignCurrency, needsSheba } from './depositMethods'
 import { amountText, type SavedReceipt } from './savedReceipt'
 import { isCheque, isGuarantee, lineIncomplete, lineTiming, rialOf, summariseLines } from './chequeLines'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
+import VoiceButton from '@treasury/ui-kit/VoiceButton.vue'
 
 type Kind = 'Cash' | 'BankDeposit' | 'Instruments' | 'CardDeposit'
 type LineKind = 'OrdinaryCheque' | 'BankCheque' | 'GuaranteeCheque'
@@ -419,8 +422,8 @@ onMounted(async () => {
           <span class="tr-req-note"><span class="tr-req-dot" aria-hidden="true" />{{ t('پر کردن الزامی است', 'must be filled in') }}</span>
         </header>
         <fieldset class="tr-fields">
-          <label class="req">{{ t('تاریخ دریافت', 'Date') }} <input v-model="header.date" placeholder="1405/08/23" dir="ltr" :disabled="anyLocked" :class="{ ro: anyLocked }"
-            :title="anyLocked ? t('روی یکی از چک‌های این رسید مرحله‌ای ثبت شده است؛ تاریخ و پرداخت‌کنندهٔ رسید تغییر نمی‌کند.', 'A cheque of this receipt has a step recorded on it; the date and payer stay.') : undefined" /></label>
+          <label class="req">{{ t('تاریخ دریافت', 'Date') }} <DateInput v-model="header.date" placeholder="1405/08/23" :disabled="anyLocked" :class="{ ro: anyLocked }"
+            :title="anyLocked ? t('روی یکی از چک‌های این رسید مرحله‌ای ثبت شده است؛ تاریخ و پرداخت‌کنندهٔ رسید تغییر نمی‌کند.', 'A cheque of this receipt has a step recorded on it; the date and payer stay.') : undefined" :locale="locale" /></label>
           <label v-if="payerTypeChoices.length && !payerFixed">{{ t('نوع حساب تفصیل', 'Type of detail account') }}
             <SearchSelect v-model="payerType" :options="payerTypeChoices" :empty-label="t('— همه —', '— all —')" :aria-label="t('نوع حساب تفصیل', 'Type of detail account')" />
           </label>
@@ -433,10 +436,14 @@ onMounted(async () => {
                           :none-text="t('گروه بابت دریافتی تعریف نشده است', 'No receipt purpose group')" />
           </label>
           <label class="wide">{{ t('بابت', 'Purpose') }}
-            <ComboInput v-model="header.purpose" :options="purposeNames" required :maxlength="150" :aria-label="t('بابت', 'Purpose')"
-                        :placeholder="t('از فهرست انتخاب کنید، آن را تغییر دهید یا بنویسید', 'Choose from the list, change it, or type')"
-                        :none-text="header.groupId ? t('این گروه هنوز بابتی ندارد؛ بابت را بنویسید', 'No purpose in this group yet; type one') : t('ابتدا گروه بابت را انتخاب کنید', 'Choose the purpose group first')"
-                        :new-hint="header.groupId ? t('بابت تازه: با ثبت رسید به فهرست بابت‌های این گروه اضافه می‌شود.', 'New purpose: saving the receipt adds it to this group\'s list.') : ''" />
+            <!-- The accounting system's microphone beside «بابت» (owner, 29 Nov 2026): what is said is added to the purpose. -->
+            <span class="tr-voice-row">
+              <ComboInput v-model="header.purpose" :options="purposeNames" required :maxlength="150" :aria-label="t('بابت', 'Purpose')"
+                          :placeholder="t('از فهرست انتخاب کنید، آن را تغییر دهید یا بنویسید', 'Choose from the list, change it, or type')"
+                          :none-text="header.groupId ? t('این گروه هنوز بابتی ندارد؛ بابت را بنویسید', 'No purpose in this group yet; type one') : t('ابتدا گروه بابت را انتخاب کنید', 'Choose the purpose group first')"
+                          :new-hint="header.groupId ? t('بابت تازه: با ثبت رسید به فهرست بابت‌های این گروه اضافه می‌شود.', 'New purpose: saving the receipt adds it to this group\'s list.') : ''" />
+              <VoiceButton :locale="locale" @text="s => (header.purpose = appendDictation(header.purpose, s))" />
+            </span>
           </label>
           <label v-if="group?.reference1Id">{{ refTitle(group.reference1Id) ?? t('عطف ۱', 'Reference 1') }} <input v-model="header.ref1" /></label>
           <label v-if="group?.reference2Id">{{ refTitle(group.reference2Id) ?? t('عطف ۲', 'Reference 2') }} <input v-model="header.ref2" /></label>
@@ -445,7 +452,7 @@ onMounted(async () => {
           <label v-if="departmentChoices.length">{{ t('واحد سازمانی دریافت کننده', 'Receiving department') }}
             <SearchSelect v-model="header.departmentId" :options="departmentChoices" :empty-label="t('— ندارد —', '— none —')" :aria-label="t('واحد سازمانی دریافت کننده', 'Receiving department')" />
           </label>
-          <label class="wide">{{ t('توضیحات', 'Note') }} <input v-model="header.note" maxlength="500" :placeholder="t('اختیاری', 'Optional')" /></label>
+          <label class="wide">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="header.note" maxlength="500" :placeholder="t('اختیاری', 'Optional')" :locale="locale" /></label>
           <label class="tr-check"><input v-model="header.salesProceeds" type="checkbox" /> {{ t('وجوه حاصل فروش', 'Sales proceeds') }}</label>
         </fieldset>
       </section>
@@ -555,7 +562,7 @@ onMounted(async () => {
                   <SearchSelect v-model="l.kind" :options="kindChoices" required :aria-label="t('نوع', 'Kind')" />
                 </label>
                 <label class="req">{{ t('شماره چک', 'Cheque no.') }} <input v-model="l.number" dir="ltr" /></label>
-                <label :class="{ req: !isGuarantee(l.kind) }">{{ t('سررسید', 'Due date') }} <input v-model="l.dueDate" placeholder="1405/09/30" dir="ltr" /></label>
+                <label :class="{ req: !isGuarantee(l.kind) }">{{ t('سررسید', 'Due date') }} <DateInput v-model="l.dueDate" placeholder="1405/09/30" :locale="locale" /></label>
                 <label>{{ t('ارز', 'Currency') }}
                   <SearchSelect v-model="l.currency" :options="currencyChoices" required :aria-label="t('ارز', 'Currency')" />
                 </label>

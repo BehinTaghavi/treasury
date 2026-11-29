@@ -8,6 +8,9 @@ body { margin: 0; font-family: Vazirmatn, Tahoma, sans-serif; background: var(--
    and each area's sub-menu as a white column beside it (ui-kit SectionMenu). */
 .shell { display: grid; grid-template-columns: 5.75rem minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
 .bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; padding: .6rem 1.5rem; background: #fff; border-bottom: 1px solid var(--c-line); }
+/* Today in the Shamsi calendar beside the company's name; the Gregorian date in the other corner (owner's report of 28 Nov 2026, item 5). */
+.bar .today { font-size: 1rem; color: #1d4ed8; white-space: nowrap; }
+.bar .gregorian { color: var(--c-muted); font-size: .78rem; white-space: nowrap; direction: ltr; }
 /* The company's logo and name (Basic Information → «مشخصات شرکت») lead the bar of every screen; the system's name sits under them. */
 .brand { display: flex; align-items: center; gap: .75rem; min-width: 0; }
 .brand .logo { height: 2.75rem; width: auto; max-width: 9rem; object-fit: contain; }

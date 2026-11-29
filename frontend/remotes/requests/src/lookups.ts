@@ -83,3 +83,14 @@ export const NO_ID = '00000000-0000-0000-0000-000000000000'
 export const stateNames: Record<string, [string, string]> = {
   Registered: ['ثبت شده', 'Registered'], Approved: ['تایید شده', 'Approved'], Paid: ['پرداخت شده', 'Paid'], Cancelled: ['ابطال شده', 'Cancelled'],
 }
+
+/**
+ * Priority 1 is the highest (owner's report of 28 Nov 2026, item 9, and his answer the same day); a new request is «۳ – عادی».
+ * The list waiting for payment shows priority 1 first, then the oldest date.
+ */
+export const priorityNames: Record<number, [string, string]> = { 1: ['خیلی فوری', 'very urgent'], 2: ['فوری', 'urgent'], 3: ['عادی', 'normal'] }
+export const NORMAL_PRIORITY = '3'
+export function priorityText(p: number, fa: boolean): string {
+  const n = priorityNames[p]
+  return `${fa ? p.toLocaleString('fa-IR') : p}${n ? ` – ${fa ? n[0] : n[1]}` : ''}`
+}

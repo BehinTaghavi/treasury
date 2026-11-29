@@ -14,8 +14,9 @@
  * (انتقال داخلی، پل، پایا، ساتنا). Both are also in «پرداخت‌ها» (Payments.vue). They are not receipts of a payer, so the receipts list
  * under the forms is not shown with them.
  */
-import { computed, ref } from 'vue'
-import { createApi, menuItems, translate, type Locale } from '@treasury/ui-kit'
+import { computed, ref, watch } from 'vue'
+import { createApi, menuItems, todayJalali, translate, type Locale } from '@treasury/ui-kit'
+import RecordNav from '@treasury/ui-kit/RecordNav.vue'
 import SectionMenu from '@treasury/ui-kit/SectionMenu.vue'
 import '@treasury/ui-kit/required.css'
 import { receiptsMenu, type ReceiptScreen } from './receiptsMenu'
@@ -40,7 +41,7 @@ const tab = ref<Tab>('Instruments')
 const title = computed(() => { const x = menuItems(receiptsMenu).find(i => i.id === tab.value)!.title; return fa.value ? x[0] : x[1] })
 /** The cheque the legal-action screen opens with, when the user comes from a cheque's row on the steps screen. */
 const legalCheque = ref<string | undefined>(undefined)
-function openTab(id: Tab) { legalCheque.value = undefined; editing.value = null; notice.value = null; printId.value = ''; helpOpen.value = false; tab.value = id }
+function openTab(id: Tab) { legalCheque.value = undefined; editing.value = null; viewAt.value = null; notice.value = null; printId.value = ''; helpOpen.value = false; tab.value = id }
 /** «چاپ رسید» (report no. 6, item 21): the receipt whose sheet is shown under the screen and handed to the printer. */
 const printId = ref('')
 /** The same receipt asked for again is printed again. */
@@ -48,8 +49,8 @@ const printRun = ref(0)
 function printReceipt(id: string) { printId.value = id; printRun.value++ }
 function startLegal(chequeId: string) { legalCheque.value = chequeId; tab.value = 'legal' }
 /**
- * Owner, 18 Nov 2026: on every receipt screen a button «فهرست دریافت‌ها» shows the receipts of that screen's kind under the form. The
- * cheque screens (steps, legal action) show the cheque receipts, the note screens (form, steps) the note receipts.
+ * Owner, 18 Nov 2026: on every receipt screen the receipts list sits under the form. Since his report of 28 Nov 2026 (item 2) it is
+ * open without a button and shows all the company's receipts; it stays the same list (and filter) when the tab changes.
  */
 /** The screens of a transfer between the company's own accounts: no payer, no receipt number, so no receipts list under them. */
 const isTransfer = computed(() => tab.value === 'transferCheque' || tab.value === 'electronicTransfer')
@@ -59,12 +60,35 @@ const panelKind = computed(() => (tab.value === 'Cash' || tab.value === 'BankDep
 const savedCount = ref(0)
 
 /**
+ * Owner's report of 28 Nov 2026, item 1: arrows at the top of each receipt form move through the receipts of that kind in the fiscal
+ * year (first = no. 1). A saved receipt is shown, not changed (his answer the same day): its card with voucher, print and cancellation
+ * takes the form's place until «جدید»; «ویرایش» stays where it was, on the lists.
+ */
+const formTabs: readonly string[] = ['Instruments', 'Notes', 'Cash', 'BankDeposit', 'CardDeposit']
+const isFormTab = computed(() => formTabs.includes(tab.value))
+const records = ref<{ id: string; number: number }[]>([])
+const viewAt = ref<number | null>(null)
+const viewing = computed(() => (viewAt.value === null ? null : records.value[viewAt.value] ?? null))
+const recNum = (n: number) => (fa.value ? n.toLocaleString('fa-IR') : String(n))
+const navLabel = computed(() => (viewing.value && viewAt.value !== null
+  ? t(`رسید شمارهٔ ${recNum(viewing.value.number)} (${recNum(viewAt.value + 1)} از ${recNum(records.value.length)})`,
+    `Receipt no. ${viewing.value.number} (${viewAt.value + 1} of ${records.value.length})`) : ''))
+async function loadRecords() {
+  if (!isFormTab.value) return
+  const year = props.fiscalYear ?? Number(todayJalali().slice(0, 4))
+  const r = await api.get<{ id: string; number: number; state: string }[]>(`/api/cashflow/receipts?year=${year}&kind=${tab.value}`)
+  records.value = r.ok ? r.value.filter(x => x.state !== 'Deleted').map(x => ({ id: x.id, number: x.number })).sort((a, b) => a.number - b.number) : []
+}
+
+/**
  * «ویرایش» (owner's report no. 6, items 2 and 6): a saved receipt whose voucher is not confirmed is opened in the form of its kind,
  * from the receipts list or from the list under the form, and saved back under its number. The server says why a receipt can no
  * longer be corrected (voucher confirmed, cancelled). A cheque on which a step was recorded stays locked in the form; the other
  * cheques of its receipt are corrected and removed (owner's answer to Q60). «حذف» of a receipt is offered beside «ویرایش» (Q59).
  */
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
+watch(tab, () => { viewAt.value = null; void loadRecords() }, { immediate: true })
+watch([savedCount, () => props.fiscalYear], () => { void loadRecords() })
 const editing = ref<SavedReceipt | null>(null)
 const notice = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
 async function startEdit(id: string) {
@@ -74,6 +98,7 @@ async function startEdit(id: string) {
   if (r.value.notCorrectable) return void (notice.value = { kind: 'error', text: translate(r.value.notCorrectable, props.locale) })
   legalCheque.value = undefined
   printId.value = ''
+  viewAt.value = null
   editing.value = r.value
   tab.value = r.value.kind
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -151,6 +176,8 @@ const helpOpen = ref(false)
       <p v-if="editing" class="notice editing">{{ t(
         `در حال ویرایش رسید شمارهٔ ${editing.number.toLocaleString('fa-IR', { useGrouping: false })} هستید. تا زمانی که «تایید سند» این رسید زده نشده است می‌توانید آن را ویرایش یا حذف کنید؛ شمارهٔ رسید تغییر نمی‌کند. چک یا سفته‌ای که مرحله‌ای (مانند ثبت صیادی) روی آن ثبت شده است قفل می‌ماند.`,
         `You are correcting receipt no. ${editing.number}. It can be corrected or deleted until its voucher is confirmed; its number stays. A cheque or note with a step recorded on it stays locked.`) }}</p>
+      <!-- Owner's report of 28 Nov 2026, item 1: first / previous / next / last receipt of this kind, shown read-only; «جدید» goes back to the form. -->
+      <RecordNav v-if="isFormTab && !editing" :position="viewAt" :count="records.length" :label="navLabel" :locale="locale" @go="i => (viewAt = i)" @new="viewAt = null" />
       <ChequeOperations v-if="tab === 'collection'" :key="'collection' + locale" :api-base="apiBase" :locale="locale" :token="token" @legal="startLegal" @changed="stepRecorded" @print="printReceipt" />
       <ChequeOperations v-else-if="tab === 'noteSteps'" :key="'noteSteps' + locale" notes :api-base="apiBase" :locale="locale" :token="token" @legal="startLegal" @changed="stepRecorded" />
       <LegalAction v-else-if="tab === 'legal'" :key="'legal' + locale + (legalCheque ?? '')" :api-base="apiBase" :locale="locale" :token="token" :cheque-id="legalCheque" @changed="stepRecorded" />
@@ -158,6 +185,8 @@ const helpOpen = ref(false)
                              @changed="stepRecorded" @steps="openTab('collection')" />
       <ElectronicTransfer v-else-if="tab === 'electronicTransfer'" :key="'electronicTransfer' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
       <ReceiptList v-else-if="tab === 'list'" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" @edit="startEdit" @print="printReceipt" />
+      <ReceiptList v-else-if="viewing && !editing" :key="'view' + viewing.id + locale" :view-id="viewing.id" :api-base="apiBase" :locale="locale" :token="token"
+                   :fiscal-year="fiscalYear" @edit="startEdit" @print="printReceipt" />
       <NoteReceiptForm v-else-if="tab === 'Notes'" :key="'notes' + locale + (editing?.id ?? '')" :api-base="apiBase" :locale="locale" :token="token" :edit="editing ?? undefined"
                        @saved="editing ? editSaved() : savedCount++" @cancelled="editing = null" />
       <ReceiptForm v-else :key="tab + locale + (editing?.id ?? '')" :kind="tab" :api-base="apiBase" :locale="locale" :token="token" :edit="editing ?? undefined"

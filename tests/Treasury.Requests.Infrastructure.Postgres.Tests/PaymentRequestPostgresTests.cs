@@ -53,6 +53,21 @@ public sealed class PaymentRequestPostgresTests : IDisposable
         Assert.Equal("Concurrency.Conflict", (await _requests.ChangeAsync(new(Key(), r.Value, "cancel", 2, "x"), CancellationToken.None)).ErrorCode);
     }
 
+    // Owner's report of 28 Nov 2026, item 8: the dates of the neighbouring requests are read from the database (year 1404 only here).
+    [Fact]
+    public async Task A_request_is_dated_between_its_neighbours()
+    {
+        var first = await _requests.RegisterAsync(new(Key(), Input() with { Date = "1404/05/12", DueDate = null }), CancellationToken.None);
+        Assert.True(first.IsSuccess, first.ErrorCode);
+        Assert.Equal("PaymentRequest.DateBeforePrevious",
+            (await _requests.RegisterAsync(new(Key(), Input() with { Date = "1404/05/11", DueDate = null }), CancellationToken.None)).ErrorCode);
+        var second = await _requests.RegisterAsync(new(Key(), Input() with { Date = "1404/05/14", DueDate = null }), CancellationToken.None);
+        Assert.True(second.IsSuccess, second.ErrorCode);
+        Assert.Equal("PaymentRequest.DateAfterNext",
+            (await _requests.EditAsync(new(Key(), first.Value, Input() with { Date = "1404/05/15", DueDate = null }, 1), CancellationToken.None)).ErrorCode);
+        Assert.True((await _requests.EditAsync(new(Key(), first.Value, Input() with { Date = "1404/05/14", DueDate = null }, 1), CancellationToken.None)).IsSuccess);
+    }
+
     [Fact]
     public async Task Payments_of_endorsed_cheques_are_kept_with_the_request_Q36()
     {
@@ -72,7 +87,7 @@ public sealed class PaymentRequestPostgresTests : IDisposable
     }
 
     [Fact]
-    public async Task A_cheque_transfer_request_keeps_its_cheque_and_the_cheque_is_on_one_open_request_db_041()
+    public async Task A_cheque_transfer_request_keeps_its_cheque_and_the_cheque_is_on_one_open_request_db_044()
     {
         // Owner, 19 Nov 2026: «ثبت انتقال (خرج چک)». Other tests of this class share the database, so the cheque is one of its own.
         var input = Input(PaymentMethod.ChequeTransfer) with { Currency = "IRR", Amount = FakeCheques.Amount, ChequeId = FakeCheques.Registered };
@@ -116,10 +131,12 @@ public sealed class PaymentRequestPostgresTests : IDisposable
     }
 
     [Fact]
-    public async Task A_request_for_a_transfer_between_the_companys_accounts_round_trips_db_047()
+    public async Task A_request_for_a_transfer_between_the_companys_accounts_round_trips_db_050()
     {
         // Owner, 21 Nov 2026 (answer to Q82): the request names the two bank accounts instead of a beneficiary and a purpose group.
-        var input = new PaymentRequestInput("1405/08/30", FakeReference.Requester, Guid.Empty, Guid.Empty, "تأمین موجودی", 3_000_000_000, PaymentMethod.OwnAccountTransfer,
+        // Dated like the other requests of this class: since the owner's report of 28 Nov 2026 (item 8) a request is not dated before the
+        // latest request of its year, and the tests share one database.
+        var input = new PaymentRequestInput("1405/08/24", FakeReference.Requester, Guid.Empty, Guid.Empty, "تأمین موجودی", 3_000_000_000, PaymentMethod.OwnAccountTransfer,
             PayFromId: FakeAccounts.Bank, TransferToAccountId: FakeAccounts.OtherBank);
         var r = await _requests.RegisterAsync(new(Key(), input), CancellationToken.None);
         Assert.True(r.IsSuccess, r.ErrorCode);

@@ -14,6 +14,8 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { chequeStateName, createApi, formatAmount, normaliseJalali, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import ChequeTransferPrint from '@treasury/cashflow-ui/ChequeTransferPrint.vue'
 import { companyLogoReader, loadTransferSheet, printSheetWhenReady, type TransferSheet } from '@treasury/cashflow-ui/transferSheet'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined })
@@ -167,9 +169,9 @@ watch(year, () => { pending.value = null; void load() })
       <p class="muted small">{{ t(`به ${pending.beneficiaryName}، بابت درخواست ${num(pending.number)} – ${money(pending.amount)} ${pending.currency}. ابتدا انتقال را در سامانهٔ صیاد ثبت کنید و کد رهگیری آن را اینجا وارد کنید.`,
         `To ${pending.beneficiaryName}, for request ${pending.number} – ${money(pending.amount)} ${pending.currency}. Register the transfer in Sayad first and type its tracking code here.`) }}</p>
       <fieldset class="tr-fields">
-        <label class="req">{{ t('تاریخ ثبت انتقال در سامانهٔ صیاد', 'Date of the transfer in Sayad') }} <input v-model="form.date" placeholder="1405/09/08" dir="ltr" /></label>
+        <label class="req">{{ t('تاریخ ثبت انتقال در سامانهٔ صیاد', 'Date of the transfer in Sayad') }} <DateInput v-model="form.date" placeholder="1405/09/08" :locale="locale" /></label>
         <label class="req">{{ t('کد رهگیری ثبت انتقال در صیاد', 'Sayad tracking code of the transfer') }} <input v-model="form.tracking" dir="ltr" maxlength="40" /></label>
-        <label class="wide">{{ t('توضیحات', 'Note') }} <input v-model="form.note" maxlength="500" :placeholder="t('اختیاری', 'Optional')" /></label>
+        <label class="wide">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="form.note" maxlength="500" :placeholder="t('اختیاری', 'Optional')" :locale="locale" /></label>
         <div class="tr-group wide3">
           <span>{{ t('امضاکنندگان برگ پرداخت (دارندگان مجوز «ثبت انتقال / خرج چک»)', 'Signers of the payment sheet (permission holders of the transfer)') }}</span>
           <div v-if="holders.length" class="tr-ticks">

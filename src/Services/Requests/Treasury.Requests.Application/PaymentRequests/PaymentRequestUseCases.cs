@@ -19,7 +19,7 @@ public sealed record PaymentRequestInput(
     decimal Amount,
     PaymentMethod Method,
     string Currency = "IRR",
-    int Priority = 1,
+    int Priority = PaymentRequest.NormalPriority,
     string? Reference1 = null,
     string? Reference2 = null,
     string? TransferAccount = null,
@@ -32,6 +32,10 @@ public sealed record PaymentRequestInput(
     string? Note = null,
     Guid? ChequeId = null,
     Guid? TransferToAccountId = null);
+
+/// <param name="Today">Today in Iran, "1405/09/08".</param>
+/// <param name="LastDate">Date of the latest request of today's fiscal year; null when there is none yet.</param>
+public sealed record RequestDateDefaults(string Today, string? LastDate);
 
 public sealed record RegisterPaymentRequestCommand(string IdempotencyKey, PaymentRequestInput Input);
 
@@ -90,8 +94,10 @@ public sealed class PaymentRequestUseCases(
         Run(command.IdempotencyKey, async ct =>
         {
             var form = await FormAsync(command.Input, null, ct).ConfigureAwait(false);
+            var (last, _) = await requests.NeighbourDatesAsync(form.Date.JalaliYear, null, ct).ConfigureAwait(false);
+            var dates = new RequestDateLimits(IranClock.Today(clock), last);
             var number = await requests.NextNumberAsync(form.Date.JalaliYear, ct).ConfigureAwait(false);
-            var request = PaymentRequest.Register(Guid.NewGuid(), number, form, currentUser.UserId);
+            var request = PaymentRequest.Register(Guid.NewGuid(), number, form, currentUser.UserId, dates);
             await MarkInUseAsync(form, ct).ConfigureAwait(false);
             await requests.AddAsync(request, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(request.Id);
@@ -102,7 +108,8 @@ public sealed class PaymentRequestUseCases(
         {
             var request = await LoadAsync(command.Id, command.ExpectedVersion, ct).ConfigureAwait(false);
             var form = await FormAsync(command.Input, request.Id, ct).ConfigureAwait(false);
-            request.Edit(form, currentUser.UserId);
+            var (before, after) = await requests.NeighbourDatesAsync(request.FiscalYear, request.Number, ct).ConfigureAwait(false);
+            request.Edit(form, currentUser.UserId, new RequestDateLimits(IranClock.Today(clock), before, after));
             await MarkInUseAsync(form, ct).ConfigureAwait(false);
             await requests.SaveAsync(request, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(request.Id);
@@ -189,12 +196,25 @@ public sealed class PaymentRequestUseCases(
     /// Requests of a year, newest first. The list of requests approved for payment («فهرست درخواست وجه های تایید شده جهت پرداخت») is
     /// sorted by payment method and then priority, as the manual asks.
     /// </summary>
+    /// <summary>
+    /// What the form needs for the date of a new request (owner's report of 28 Nov 2026, item 8): today in Iran and the date of the
+    /// latest request of today's fiscal year; the form starts at that date (or today when the year has none) and may move up to today.
+    /// </summary>
+    public Task<RequestDateDefaults> DateDefaultsAsync(CancellationToken cancellationToken) =>
+        unitOfWork.ExecuteAsync(async ct =>
+        {
+            var today = IranClock.Today(clock);
+            var (last, _) = await requests.NeighbourDatesAsync(today.JalaliYear, null, ct).ConfigureAwait(false);
+            return new RequestDateDefaults(today.ToJalaliString(), last?.ToJalaliString());
+        }, cancellationToken);
+
     public Task<IReadOnlyList<PaymentRequestView>> ListAsync(int fiscalYear, PaymentRequestState? state, CancellationToken cancellationToken) =>
         unitOfWork.ExecuteAsync<IReadOnlyList<PaymentRequestView>>(async ct =>
         {
             var list = await requests.ListAsync(fiscalYear, state, ct).ConfigureAwait(false);
+            // Waiting for payment: priority 1 (the highest) first, then the oldest date (owner's report of 28 Nov 2026, item 9).
             var ordered = state == PaymentRequestState.Approved
-                ? list.OrderBy(r => r.Method).ThenBy(r => r.Priority).ThenBy(r => r.Date).ThenBy(r => r.Number)
+                ? list.OrderBy(r => r.Priority).ThenBy(r => r.Date).ThenBy(r => r.Number)
                 : list.OrderByDescending(r => r.Date).ThenByDescending(r => r.Number);
             return ordered.Select(PaymentRequestView.From).ToList();
         }, cancellationToken);

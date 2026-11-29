@@ -58,7 +58,7 @@ public sealed class ReceiptPostgresTests : IDisposable
     }
 
     [Fact]
-    public async Task A_corrected_receipt_and_its_cheques_are_stored_and_a_removed_cheque_is_deleted_db_043()
+    public async Task A_corrected_receipt_and_its_cheques_are_stored_and_a_removed_cheque_is_deleted_db_046()
     {
         // Owner's report no. 6, items 2 and 6: correction before the voucher is confirmed.
         var cash = (await _receipts.RecordCashAsync(new(Key(), Header(), _desk, 5_000_000), CancellationToken.None)).Value;
@@ -176,7 +176,7 @@ public sealed class ReceiptPostgresTests : IDisposable
     }
 
     [Fact]
-    public async Task A_note_receipt_round_trips_with_its_terms_notes_and_guarantors_db_033()
+    public async Task A_note_receipt_round_trips_with_its_terms_notes_and_guarantors_db_039()
     {
         var number = Guid.NewGuid().ToString("N")[..8];
         var terms = new NoteTermsInput(NoteReason.Guarantee, NoteForm.Electronic, NoteMaturity.Fixed, "0123456789", "021-88990011", "حسن انجام قرارداد ۴۵",
@@ -241,7 +241,7 @@ public sealed class ReceiptPostgresTests : IDisposable
     }
 
     [Fact]
-    public async Task A_cheque_transfer_keeps_the_number_and_signatories_of_its_payment_sheet_db_042()
+    public async Task A_cheque_transfer_keeps_the_number_and_signatories_of_its_payment_sheet_db_045()
     {
         // Owner's answers to Q57 (19 Nov 2026): the payment sheet has a serial number of its own and is signed by the authorised signatories.
         var useCases = new InstrumentUseCases(new PostgresUnitOfWork(_dataSource), new PostgresInstrumentRepository(), new PostgresChequeBookRepository(),

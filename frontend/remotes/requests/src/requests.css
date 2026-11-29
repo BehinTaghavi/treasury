@@ -35,3 +35,6 @@ button:disabled { opacity: .5; cursor: default; }
 .small { font-size: .8rem; }
 .tr-scroll { overflow-x: auto; }
 @media (max-width: 720px) { .wide { grid-column: auto; } }
+/* A list box with the accounting system's microphone beside it (owner, 29 Nov 2026): the box takes the room, the button its end. */
+.tr-voice-row { display: flex; gap: .3rem; align-items: stretch; min-width: 0; }
+.tr-voice-row > :first-child { flex: 1 1 auto; min-width: 0; }

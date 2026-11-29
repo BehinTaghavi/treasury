@@ -42,6 +42,8 @@ import ChequeTransferPrint from '@treasury/cashflow-ui/ChequeTransferPrint.vue'
 import PrintRange from './PrintRange.vue'
 import { listPage, printPage, rangeText } from './printing'
 import { companyLogoReader, loadTransferSheet, printSheetWhenReady, type TransferSheet } from '@treasury/cashflow-ui/transferSheet'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 type Tab = 'desk' | 'bank' | 'back' | 'endorsed' | 'cancelled'
 
@@ -359,7 +361,7 @@ onMounted(async () => { await L.load(); await load() })
     <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
 
     <div class="tr-buttons">
-      <label style="width: 10rem">{{ t('سررسید تا', 'Due until') }} <input v-model="dueUntil" placeholder="1405/09/30" dir="ltr" /></label>
+      <label style="width: 10rem">{{ t('سررسید تا', 'Due until') }} <DateInput v-model="dueUntil" placeholder="1405/09/30" :locale="locale" /></label>
       <label style="flex: 1; min-width: 14rem">{{ t('جستجو (شماره، پرداخت کننده، بانک، گیرنده)', 'Search (number, payer, bank, receiver)') }} <input v-model="search" /></label>
       <label v-if="dueTab" class="tr-check"><input v-model="dueOnly" type="checkbox" /> {{ t('فقط چک‌های سررسید شده', 'Only cheques that reached their due date') }}</label>
       <!-- Owner's answer to Q63: the cheques of the tab are printed between two due dates, filled from the list. -->
@@ -375,16 +377,16 @@ onMounted(async () => { await L.load(); await load() })
         : pending.action === 'Cancel' ? t('تاریخ ابطال', 'Date of cancellation')
         : pending.action === 'RegisterSayad' ? (guaranteedBySayad(pending.cheque) ? t('تاریخ کنترل چک در سامانهٔ صیاد', 'Date of the check in Sayad') : t('تاریخ ثبت در سامانهٔ صیاد', 'Date of the Sayad registration'))
         : t('تاریخ', 'Date') }}
-        <input v-model="pending.date" dir="ltr" /></label>
+        <DateInput v-model="pending.date" :locale="locale" /></label>
       <template v-if="pending.action === 'RecordBounced' || pending.action === 'RecordEndorsementReturned'">
         <label class="req">{{ t('شمارهٔ گواهی عدم پرداخت', 'Bounce notice no.') }} <input v-model="pending.reference" dir="ltr" /></label>
         <label>{{ t('کد رهگیری گواهی عدم پرداخت', 'Tracking code of the certificate') }} <input v-model="pending.tracking" dir="ltr" /></label>
-        <label class="wide">{{ t('علت برگشت', 'Reason') }} <input v-model="pending.note" /></label>
+        <label class="wide">{{ t('علت برگشت', 'Reason') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
       </template>
       <template v-else-if="pending.action === 'Cancel'">
         <label class="req">{{ t('شمارهٔ دستور مدیریت', "Management's order no.") }} <input v-model="pending.reference" /></label>
-        <label class="req">{{ t('تاریخ دستور مدیریت', "Date of the order") }} <input v-model="pending.documentDate" dir="ltr" /></label>
-        <label class="wide req">{{ t('علت ابطال', 'Reason') }} <input v-model="pending.note" /></label>
+        <label class="req">{{ t('تاریخ دستور مدیریت', "Date of the order") }} <DateInput v-model="pending.documentDate" :locale="locale" /></label>
+        <label class="wide req">{{ t('علت ابطال', 'Reason') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
         <!-- Owner's answer to Q62: the stamp on the original, with the user and the computer's date and time beside it. -->
         <label class="tr-check wide3"><input v-model="pending.stamped" type="checkbox" />
           <strong>{{ t('اصل چک ممهور به مهر ابطال شد', 'The original cheque was stamped «ابطال»') }}</strong>
@@ -397,7 +399,7 @@ onMounted(async () => { await L.load(); await load() })
       <template v-else-if="pending.action === 'RegisterSayad'">
         <label>{{ guaranteedBySayad(pending.cheque) ? t('کد رهگیری استعلام / کنترل در سامانهٔ صیاد', 'Tracking no. of the Sayad check') : t('کد رهگیری ثبت در سامانهٔ صیاد', 'Sayad registration tracking no.') }}
           <input v-model="pending.reference" dir="ltr" /></label>
-        <label class="wide">{{ t('توضیحات', 'Note') }} <input v-model="pending.note" /></label>
+        <label class="wide">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
         <!-- Owner's report no. 6, item 18: the bank that issued a «چک تضمین شده صیاد» registered it in Sayad; the company only checks it. -->
         <p v-if="guaranteedBySayad(pending.cheque)" class="muted small wide3">{{ t('«چک تضمین شده صیاد» را بانکِ صاحب حساب صادر و خودش در سامانهٔ صیاد ثبت کرده است؛ پیش از واگذاری به بانک فقط «کنترل چک در صیاد» انجام و در اینجا ثبت می‌شود.',
           'The drawer\'s bank issued the «Sayad guaranteed cheque» and registered it in Sayad itself; before the deposit it is only checked in Sayad, which is recorded here.') }}</p>
@@ -429,11 +431,11 @@ onMounted(async () => { await L.load(); await load() })
           <span v-else class="muted small">{{ t('در اطلاعات پایه ← «دارندگان مجوزها (فرم‌ها)» کسی برای عملیات «ثبت انتقال (خرج چک)» نقش ندارد؛ برگ پرداخت فقط با امضای تحویل‌دهنده و تحویل‌گیرنده چاپ می‌شود.',
             'Nobody holds a role in the transfer of a cheque (Basic Information → Permission holders); the sheet is printed with the two parties\' signatures only.') }}</span>
         </div>
-        <label class="wide">{{ t('توضیحات', 'Note') }} <input v-model="pending.note" /></label>
+        <label class="wide">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
       </template>
       <template v-else>
         <label v-if="pending.action === 'RecordCleared'">{{ t('شمارهٔ مرجع (صورتحساب بانک)', 'Reference (bank statement)') }} <input v-model="pending.reference" dir="ltr" /></label>
-        <label class="wide">{{ t('توضیحات', 'Note') }} <input v-model="pending.note" /></label>
+        <label class="wide">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
       </template>
       <div class="tr-buttons wide">
         <button type="button" :disabled="busy || (pending.action === 'Endorse' && !notes && !requestChoices.length)" @click="confirmStep">{{ t('ثبت', 'Record') }}</button>
@@ -515,7 +517,7 @@ onMounted(async () => { await L.load(); await load() })
 
     <fieldset v-if="(tab === 'desk' || tab === 'back') && tickable.length" style="margin-top: .75rem">
       <legend>{{ t('واگذاری چک‌های تیک‌خورده به بانک جهت وصول', 'Deposit the ticked cheques for collection') }}</legend>
-      <label class="req">{{ t('تاریخ واگذاری', 'Date') }} <input v-model="deposit.date" dir="ltr" /></label>
+      <label class="req">{{ t('تاریخ واگذاری', 'Date') }} <DateInput v-model="deposit.date" :locale="locale" /></label>
       <label class="wide">{{ t('حساب بانکی شرکت', 'Company bank account') }}
         <SearchSelect v-model="deposit.accountId" :options="accountChoices" required :aria-label="t('حساب بانکی شرکت', 'Company bank account')"
                       :none-text="t('حساب بانکی فعالی با ارز این چک‌ها نیست', 'No active account in this currency')" />

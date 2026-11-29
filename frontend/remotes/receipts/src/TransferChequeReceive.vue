@@ -16,6 +16,7 @@ import { createApi, dueMark, formatAmount, normaliseJalali, searchKey, todayJala
 import { useLookups } from '@treasury/cashflow-ui/lookups'
 import TransferVoucher from '@treasury/cashflow-ui/TransferVoucher.vue'
 import { accountText, chequeTransferStatus, groupSayad, isConfirmed, receiverSteps, totalRial, type Transfer } from '@treasury/cashflow-ui/transfers'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined })
@@ -132,7 +133,7 @@ defineExpose({ load })
               <td class="num">{{ money(x.amount) }} <span v-if="x.currency !== 'IRR'">{{ x.currency }}</span></td>
               <td class="num">{{ x.cheque?.dueDate }}
                 <span :class="['tr-tag', 'tr-under', x.cheque?.payerSayadOn ? 'current' : 'later']">{{ x.cheque?.payerSayadOn ? t('پرداخت ثبت صیاد شد', 'registered in Sayad by the payer') : t('ثبت صیادی پرداخت نشده', 'not yet registered in Sayad by the payer') }}</span></td>
-              <td><input v-model="dates[x.id]" dir="ltr" style="width: 8rem" :aria-label="t('تاریخ دریافت', 'Received on')" /></td>
+              <td><DateInput v-model="dates[x.id]" style="width: 8rem" :aria-label="t('تاریخ دریافت', 'Received on')" :locale="locale" /></td>
               <td class="tr-actions"><button type="button" :disabled="busy" @click="receive(x)">{{ t('ثبت دریافت', 'Record the receipt') }}</button></td>
             </tr>
             <tr v-if="!waiting.length"><td colspan="8" class="muted">{{ t('چک نقل و انتقالی در انتظار دریافت نیست.', 'No transfer cheque waits to be received.') }}</td></tr>

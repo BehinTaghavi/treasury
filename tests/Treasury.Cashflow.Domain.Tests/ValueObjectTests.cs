@@ -10,6 +10,8 @@ public sealed class FiscalDateTests
     [InlineData("14030101", 2024, 3, 20)]   // Nowruz 1403
     [InlineData("1404/01/01", 2025, 3, 21)] // Nowruz 1404
     [InlineData("1405/08/18", 2026, 11, 9)]
+    [InlineData("۱۴۰۵/۰۹/۰۸", 2026, 11, 29)] // Persian digits (owner's report of 28 Nov 2026, item 7)
+    [InlineData("١٤٠٥/٠٩/٠٨", 2026, 11, 29)] // Arabic digits, as some Windows keyboards type them
     public void Parses_old_and_display_formats_to_real_dates(string jalali, int year, int month, int day) =>
         Assert.Equal(new DateOnly(year, month, day), FiscalDate.ParseJalali(jalali).Value);
 

@@ -25,6 +25,8 @@ import TransferVoucher from './TransferVoucher.vue'
 import { amountText } from './amount'
 import { accountText, channelName, channelShortName, channels, limitFor, limitLines, methodName, methodShortName, methodUse, payableRequests, requestLabel, totalRial, waysFor,
   type DayUsage, type FeeAccount, type Transfer, type TransferChannel, type TransferLimit, type TransferRequest } from './transfers'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
+import DateInput from '@treasury/ui-kit/DateInput.vue'
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined })
@@ -347,7 +349,7 @@ watch(year, () => { void load(); void loadRequests() })
               {{ t('برای هر نقل و انتقال ابتدا باید در «درخواست وجه» یک درخواست با نوع پرداخت «نقل و انتقال بین بانک‌های شرکت» ثبت و تایید شود؛ سپس همان درخواست در اینجا انتخاب می‌شود.',
                 "Every transfer first needs a payment request of the kind \"transfer between the company's accounts\", written and approved under Payment requests; that request is then chosen here.") }}
             </p>
-            <label class="req">{{ t('تاریخ انتقال', 'Date') }} <input v-model="form.date" placeholder="1405/08/29" dir="ltr" /></label>
+            <label class="req">{{ t('تاریخ انتقال', 'Date') }} <DateInput v-model="form.date" placeholder="1405/08/29" :locale="locale" /></label>
             <label class="wide">{{ t('حساب مبدأ (انتقال دهنده)', 'Source account (the payer)') }}
               <SearchSelect v-model="form.sourceId" :options="sourceChoices" required disabled :aria-label="t('حساب مبدأ (انتقال دهنده)', 'Source account')"
                             :empty-label="t('— از درخواست وجه —', '— from the request —')" />
@@ -418,7 +420,7 @@ watch(year, () => { void load(); void loadRequests() })
                 `The fee account (${feeAccount?.accountCode}) takes a detail account; allowed: ${feeAccount?.detailTypes.join(', ')}`) }}</small>
             </label>
             <label>{{ t('شماره پیگیری', 'Tracking no.') }} <input v-model="form.tracking" dir="ltr" :placeholder="t('اختیاری', 'Optional')" /></label>
-            <label class="wide3">{{ t('شرح', 'Description') }} <input v-model="form.description" maxlength="500" :placeholder="t('اختیاری', 'Optional')" /></label>
+            <label class="wide3">{{ t('شرح', 'Description') }} <VoiceInput v-model="form.description" maxlength="500" :placeholder="t('اختیاری', 'Optional')" :locale="locale" /></label>
           </fieldset>
         </section>
 
