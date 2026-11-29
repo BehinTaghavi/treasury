@@ -16,7 +16,8 @@ export interface BankAccount { id: string; accountNumber: string; bankId: string
   /** The company's bank cards on the account; card-to-card deposits need one. */
   cards?: { number: string; holderName?: string | null }[] | null }
 export interface Detail { code: string; name: string; type: string | null; isActive: boolean }
-export interface LedgerAccount { code: string; name: string }
+/** <c>detail1Types</c>: the types of تفصیل ۱ the account takes, from the chart of accounts (empty: any). */
+export interface LedgerAccount { code: string; name: string; detail1Types?: string[] }
 /** A type of تفصیل account as the accounting system names it, with the role of its accounts (Customer, PersonOrCompany…). */
 export interface DetailType { type: string; activeCount: number; role: string | null }
 

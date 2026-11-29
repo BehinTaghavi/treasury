@@ -69,10 +69,17 @@ const approvedTotal = computed(() => lines.value.filter(l => l.approved).reduce(
 const remaining = computed(() => (fund.value?.amount ?? 0) - approvedTotal.value)
 const above = (l: Line) => !!fund.value && amountOf(l) > fund.value.payCeiling
 const detailChoices = (l: Line): Choice[] => l.found.map(d => ({ value: d.code, label: d.name, hint: d.code, muted: !d.isActive }))
+/**
+ * Owner's answer to QP16 (29 Nov 2026): the detail is optional, but when the payment's account is an expense account — one whose تفصیل ۱
+ * is of a cost-centre type in the chart of accounts — its list offers cost centres («مرکز هزینه») only.
+ */
+const costCentreTypes = computed(() => new Set(L.detailTypes.value.filter(d => d.role === 'CostCentre').map(d => d.type)))
+const accountOf = (l: Line) => l.account.trim() || group(l.groupId)?.ledgerAccountCode || ''
+const isExpense = (l: Line) => (L.ledger.value.find(a => a.code === accountOf(l))?.detail1Types ?? []).some(x => costCentreTypes.value.has(x))
 const timers: Record<number, ReturnType<typeof setTimeout>> = {}
 function onDetailSearch(l: Line, text: string) {
   clearTimeout(timers[l.key])
-  timers[l.key] = setTimeout(async () => { l.found = await L.searchDetails(text, l.detail1 || undefined) }, 250)
+  timers[l.key] = setTimeout(async () => { l.found = await L.searchDetails(text, l.detail1 || undefined, isExpense(l) ? 'CostCentre' : undefined) }, 250)
 }
 
 function fromStatement(s: PettyCashStatement) {
@@ -255,7 +262,8 @@ onMounted(async () => {
         <label>{{ t('شماره سریال', 'Serial no.') }} <span class="tr-box">{{ current ? num(current.number) : t('خودکار – پس از ذخیره', 'Given when saved') }}</span></label>
         <label class="req">{{ t('تاریخ', 'Date') }} <input v-model="date" dir="ltr" :disabled="recorded" placeholder="1405/09/08" /></label>
         <label>{{ t('وضعیت', 'State') }} <span :class="['tr-box', recorded ? 'ok' : '']">{{ recorded ? t('ثبت قطعی', 'Recorded') : current ? t('پیش‌نویس', 'Draft') : t('جدید', 'New') }}</span></label>
-        <label>{{ t('وارد کننده / تایید کننده', 'Entered / recorded by') }} <span class="tr-box">{{ current?.recordedBy ?? '—' }} / {{ current?.finalisedBy ?? '—' }}</span></label>
+        <!-- Owner's answer to QP13: the approver's role is the chief accountant («رئیس حسابداری»); the permission comes with the Keycloak login. -->
+        <label>{{ t('وارد کننده / تایید کننده (رئیس حسابداری)', 'Entered by / approved by (chief accountant)') }} <span class="tr-box">{{ current?.recordedBy ?? '—' }} / {{ current?.finalisedBy ?? '—' }}</span></label>
       </fieldset>
 
       <fieldset class="tr-block">
@@ -282,8 +290,10 @@ onMounted(async () => {
                            :aria-label="t('حساب معین (خالی: حساب گروه بابت)', 'Account (empty: the group\'s)')" /></td>
                 <td style="min-width: 12rem">
                   <SearchSelect :model-value="l.detail1" :options="detailChoices(l)" remote :disabled="recorded" :empty-label="t('— ندارد —', '— none —')"
-                                :aria-label="t(`تفصیل ۱ ردیف ${num(i + 1)}`, `Detail 1 of payment ${i + 1}`)" :none-text="t('تفصیلی پیدا نشد', 'Not found')"
+                                :aria-label="t(`تفصیل ۱ ردیف ${num(i + 1)}`, `Detail 1 of payment ${i + 1}`)"
+                                :none-text="isExpense(l) ? t('مرکز هزینه‌ای پیدا نشد', 'No cost centre found') : t('تفصیلی پیدا نشد', 'Not found')"
                                 @update:model-value="l.detail1 = $event" @search="onDetailSearch(l, $event)" />
+                  <small v-if="isExpense(l)" class="muted small">{{ t('حساب هزینه: مرکز هزینه (اختیاری)', 'Expense account: cost centre (optional)') }}</small>
                 </td>
                 <td><input v-model="l.detail2" dir="ltr" :disabled="recorded" style="min-width: 5rem" :aria-label="t('تفصیل ۲', 'Detail 2')" /></td>
                 <td class="req"><AmountInput v-model="l.amount" :decimals="0" :disabled="recorded" :aria-label="t(`مبلغ ردیف ${num(i + 1)}`, `Amount of payment ${i + 1}`)" /></td>

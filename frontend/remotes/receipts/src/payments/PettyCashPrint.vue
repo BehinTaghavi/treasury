@@ -54,7 +54,7 @@ onMounted(async () => { const r = await props.api.get<CompanyProfile>(COMPANY_PA
             </tbody>
           </table>
           <table class="signatures">
-            <thead><tr><th>{{ t('دارندهٔ تنخواه گردان', 'Holder') }}</th><th>{{ t('وارد کنندهٔ اطلاعات', 'Entered by') }}</th><th>{{ t('تایید کننده', 'Approved by') }}</th></tr></thead>
+            <thead><tr><th>{{ t('دارندهٔ تنخواه گردان', 'Holder') }}</th><th>{{ t('وارد کنندهٔ اطلاعات', 'Entered by') }}</th><th>{{ t('تایید کننده (رئیس حسابداری)', 'Approved by (chief accountant)') }}</th></tr></thead>
             <tbody><tr>
               <td><span>{{ statement.holderName }}</span><span>{{ t('امضا:', 'Signature:') }}</span></td>
               <td><span>{{ statement.recordedBy }}</span><span>{{ t('امضا:', 'Signature:') }}</span></td>
