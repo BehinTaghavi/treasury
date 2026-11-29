@@ -7,8 +7,13 @@ using Treasury.Cashflow.Domain.Vouchers;
 
 namespace Treasury.Cashflow.Application.Vouchers;
 
+/// <param name="Editable">The line comes from a purpose group and may be changed before the voucher is confirmed (owner, 29 Nov 2026).</param>
 public sealed record VoucherLineView(
-    bool IsDebit, string? AccountCode, string? DetailCode, decimal AmountRial, string Description, string? Missing, decimal? ForeignAmount, string? Currency);
+    bool IsDebit, string? AccountCode, string? DetailCode, decimal AmountRial, string Description, string? Missing, decimal? ForeignAmount, string? Currency,
+    bool Editable = false);
+
+/// <summary>A line the treasurer writes in place of the purpose-group lines (owner, 29 Nov 2026).</summary>
+public sealed record VoucherLineInput(bool IsDebit, string? AccountCode, string? DetailCode, decimal AmountRial, string? Description);
 
 /// <param name="Step">0 for a receipt; for a cheque the number of the step in its history.</param>
 public sealed record VoucherView(
@@ -17,7 +22,7 @@ public sealed record VoucherView(
 {
     public static VoucherView From(Voucher v, string source, int step, ConfirmedVoucher? confirmed = null) => new(
         source, step, v.Operation, v.Date.ToJalaliString(),
-        v.Lines.Select(l => new VoucherLineView(l.IsDebit, l.AccountCode, l.DetailCode, l.AmountRial, l.Description, l.Missing?.ToString(), l.ForeignAmount, l.Currency)).ToList(),
+        v.Lines.Select(l => new VoucherLineView(l.IsDebit, l.AccountCode, l.DetailCode, l.AmountRial, l.Description, l.Missing?.ToString(), l.ForeignAmount, l.Currency, l.Editable)).ToList(),
         v.TotalDebit, v.TotalCredit, v.IsComplete, confirmed?.ConfirmedBy, confirmed?.ConfirmedAt);
 }
 
@@ -81,6 +86,10 @@ public sealed class VoucherUseCases(
         }, cancellationToken);
 
     public Task<Result<Guid>> ConfirmReceiptVoucherAsync(string idempotencyKey, Guid receiptId, CancellationToken cancellationToken) =>
+        ConfirmReceiptVoucherAsync(idempotencyKey, receiptId, null, cancellationToken);
+
+    /// <param name="lines">The treasurer's lines in place of the purpose-group lines (owner, 29 Nov 2026); null: as proposed.</param>
+    public Task<Result<Guid>> ConfirmReceiptVoucherAsync(string idempotencyKey, Guid receiptId, IReadOnlyList<VoucherLineInput>? lines, CancellationToken cancellationToken) =>
         Run(idempotencyKey, async ct =>
         {
             var receipt = await receipts.GetAsync(receiptId, ct).ConfigureAwait(false)
@@ -96,8 +105,8 @@ public sealed class VoucherUseCases(
             }
 
             await EnsureNotConfirmedAsync(VoucherSource.Receipt, receiptId, 0, ct).ConfigureAwait(false);
-            var voucher = ConfirmedVoucher.Confirm(
-                Guid.NewGuid(), VoucherSource.Receipt, receiptId, 0, await ComputeReceiptAsync(receipt, ct).ConfigureAwait(false), currentUser.UserId, clock.GetUtcNow());
+            var computed = await EditAsync(await ComputeReceiptAsync(receipt, ct).ConfigureAwait(false), lines, ct).ConfigureAwait(false);
+            var voucher = ConfirmedVoucher.Confirm(Guid.NewGuid(), VoucherSource.Receipt, receiptId, 0, computed, currentUser.UserId, clock.GetUtcNow(), lines is not null);
             await vouchers.AddAsync(voucher, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(voucher.Id);
         }, cancellationToken);
@@ -130,6 +139,11 @@ public sealed class VoucherUseCases(
         }, cancellationToken);
 
     public Task<Result<Guid>> ConfirmChequeVoucherAsync(string idempotencyKey, Guid instrumentId, int step, CancellationToken cancellationToken) =>
+        ConfirmChequeVoucherAsync(idempotencyKey, instrumentId, step, null, cancellationToken);
+
+    /// <param name="lines">The treasurer's lines in place of the purpose-group lines (owner, 29 Nov 2026); null: as proposed.</param>
+    public Task<Result<Guid>> ConfirmChequeVoucherAsync(string idempotencyKey, Guid instrumentId, int step, IReadOnlyList<VoucherLineInput>? lines,
+        CancellationToken cancellationToken) =>
         Run(idempotencyKey, async ct =>
         {
             var cheque = await instruments.GetAsync(instrumentId, ct).ConfigureAwait(false)
@@ -137,10 +151,47 @@ public sealed class VoucherUseCases(
             await EnsureNotConfirmedAsync(VoucherSource.ChequeStep, instrumentId, step, ct).ConfigureAwait(false);
             var computed = await ComputeStepAsync(cheque, step, ct).ConfigureAwait(false)
                 ?? throw new DomainException("Voucher.NoVoucherForStep", "This step of the cheque has no voucher.");
-            var voucher = ConfirmedVoucher.Confirm(Guid.NewGuid(), VoucherSource.ChequeStep, instrumentId, step, computed, currentUser.UserId, clock.GetUtcNow());
+            computed = await EditAsync(computed, lines, ct).ConfigureAwait(false);
+            var voucher = ConfirmedVoucher.Confirm(Guid.NewGuid(), VoucherSource.ChequeStep, instrumentId, step, computed, currentUser.UserId, clock.GetUtcNow(), lines is not null);
             await vouchers.AddAsync(voucher, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(voucher.Id);
         }, cancellationToken);
+
+    /// <summary>
+    /// The treasurer's lines in place of the purpose-group lines, checked against the chart and the treasury's own accounts (owner,
+    /// 29 Nov 2026); null lines leave the voucher as proposed.
+    /// </summary>
+    private async Task<Voucher> EditAsync(Voucher proposed, IReadOnlyList<VoucherLineInput>? lines, CancellationToken ct)
+    {
+        if (lines is null)
+        {
+            return proposed;
+        }
+
+        var edited = lines.Select(l => new EditedLine(l.IsDebit, l.AccountCode, l.DetailCode, l.AmountRial, l.Description)).ToList();
+        var facts = new Dictionary<string, LedgerAccountFact>(StringComparer.Ordinal);
+        foreach (var code in edited.Select(l => l.AccountCode?.Trim()).OfType<string>().Where(c => c.Length > 0).Distinct(StringComparer.Ordinal))
+        {
+            if (await reference.LedgerAccountAsync(code, ct).ConfigureAwait(false) is { } fact)
+            {
+                facts[code] = fact;
+            }
+        }
+
+        var details = new Dictionary<string, LedgerDetailFact>(StringComparer.Ordinal);
+        foreach (var code in edited.Select(l => l.DetailCode?.Trim()).OfType<string>().Where(c => c.Length > 0).Distinct(StringComparer.Ordinal))
+        {
+            if (await reference.DetailAsync(code, ct).ConfigureAwait(false) is { } fact)
+            {
+                details[code] = new LedgerDetailFact(fact.Code, fact.Name, fact.Type, fact.IsActive);
+            }
+        }
+
+        var template = await templates.GetAsync(ct).ConfigureAwait(false);
+        var treasury = new HashSet<string>(await accounts.TreasuryLedgerCodesAsync(ct).ConfigureAwait(false), StringComparer.Ordinal);
+        treasury.UnionWith(template.Accounts.Values);
+        return VoucherEditing.Apply(proposed, edited, facts, details, treasury);
+    }
 
     private async Task EnsureNotConfirmedAsync(VoucherSource source, Guid id, int step, CancellationToken ct)
     {

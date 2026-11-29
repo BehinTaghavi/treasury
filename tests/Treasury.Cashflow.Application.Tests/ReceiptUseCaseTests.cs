@@ -35,6 +35,10 @@ public sealed class FakeReceiptAccounts : IReceiptAccountLookup
         : kind == ReceiptAccountKind.CompanyCard && (id == CompanyCard || id == ClosedCompanyCard)
             ? new ReceiptAccountFact(kind, id, "شرکت نمونه – 6037991234567893", "IRR", id == CompanyCard, "1105", "600009")
         : null);
+
+    /// <summary>The ledger accounts of the desks and bank accounts above, and of a petty cash fund (1105).</summary>
+    public Task<IReadOnlySet<string>> TreasuryLedgerCodesAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { "1101", "1102", "1103", "1105" });
 }
 
 /// <summary>reference-svc stand-in: two payers (one switched off), a receipt and a payment purpose group, two banks.</summary>
@@ -69,22 +73,32 @@ public sealed class FakeReceiptReference : IReceiptReferenceLookup
     public Task<string?> BankNameAsync(Guid id, CancellationToken cancellationToken) =>
         Check(id == Mellat ? "بانک ملت" : id == Melli ? "بانک ملی" : null);
 
-    /// <summary>The chart: 1201, 1202, 1203, 9101, 9201 take entries; 12 has a lower level; 1299 is inactive.</summary>
+    /// <summary>
+    /// The chart: 1201, 1202, 1203, 9101, 9201 take entries; 12 has a lower level; 1299 is inactive. For edited vouchers: 4101 and 4102
+    /// (sales, allow customers' تفصیل), 6201 (discounts, no تفصیل), and the treasury's 1101, 1102, 1105.
+    /// </summary>
     public Task<Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact?> LedgerAccountAsync(string code, CancellationToken cancellationToken) => Check(code switch
     {
-        "1201" or "1202" or "1203" or "9101" or "9201" or "8101" => new Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact(code, "حساب " + code, true, true),
+        "4101" or "4102" => new Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact(code, "فروش " + code, true, true, ["مشتری"]),
+        "1201" or "1202" or "1203" or "9101" or "9201" or "8101" or "6201" or "1101" or "1102" or "1105" or "2101" =>
+            new Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact(code, "حساب " + code, true, true),
         "8205" => new Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact(code, "هزینه کارمزد خدمات بانکی", true, true, FeeAccountDetailTypes),
         "12" => new Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact(code, "کل", false, true),
         "1299" => new Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact(code, "قدیمی", true, false),
         _ => null,
     });
 
-    /// <summary>تفصیل by code with its type: 810001 a cost centre of the finance department, 810002 one that is switched off, 200015 a customer.</summary>
+    /// <summary>
+    /// تفصیل by code with its type: 810001 a cost centre of the finance department, 810002 one that is switched off; 200015 and 200016
+    /// customers, 200099 a customer switched off, 300001 staff.
+    /// </summary>
     public Task<Treasury.Cashflow.Domain.Transfers.FeeDetailFact?> DetailAsync(string detailCode, CancellationToken cancellationToken) => Check(detailCode switch
     {
         "810001" => new Treasury.Cashflow.Domain.Transfers.FeeDetailFact("810001", "مرکز هزینه امور مالی", "مراکز هزینه", true),
         "810002" => new Treasury.Cashflow.Domain.Transfers.FeeDetailFact("810002", "مرکز هزینه قدیمی", "مراکز هزینه", false),
-        "200015" => new Treasury.Cashflow.Domain.Transfers.FeeDetailFact("200015", "شرکت نمونه بازرگانی", "مشتریان", true),
+        "200015" or "200016" => new Treasury.Cashflow.Domain.Transfers.FeeDetailFact(detailCode, "مشتری " + detailCode, "مشتری", true),
+        "200099" => new Treasury.Cashflow.Domain.Transfers.FeeDetailFact(detailCode, "مشتری قدیمی", "مشتری", false),
+        "300001" => new Treasury.Cashflow.Domain.Transfers.FeeDetailFact(detailCode, "کارمند", "کارکنان", true),
         _ => null,
     });
 

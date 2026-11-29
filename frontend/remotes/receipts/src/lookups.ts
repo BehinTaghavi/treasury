@@ -26,7 +26,7 @@ export interface DepositCard { value: string; kind: 'PettyCashCard' | 'CompanyCa
 interface PettyCashFund { id: string; holderName: string | null; isActive: boolean; keeping: { card: boolean; cardHolderName: string | null; cardNumber: string | null } | null }
 interface CompanyCard { id: string; cardNumber: string; holderName: string; isActive: boolean }
 export const cardValue = (kind: string | null | undefined, id: string | null | undefined) => (kind && id ? `${kind}:${id}` : '')
-export interface LedgerAccount { code: string; name: string }
+export interface LedgerAccount { code: string; name: string; isPostable?: boolean; isActive?: boolean }
 /** A type of تفصیل account as the accounting system names it, with the role of its accounts (Customer, PersonOrCompany…). */
 export interface DetailType { type: string; activeCount: number; role: string | null }
 
