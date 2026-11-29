@@ -35,6 +35,8 @@ The MVC version is not repaired. The system is rebuilt, and each part runs besid
 
 By 15 Nov 2026 eight pull requests were merged into `main`. The CI run of the latest one, #8, was green before it was merged.
 
+**29 Nov 2026, waiting for review — all the work on one branch:** the work of 19–21 Nov that never reached `main` («ثبت انتقال (خرج چک)», report no. 6 with receipt correction and deletion, the new look, **transfers between the company's own bank accounts**) is joined with `main`, report no. 1 and the editing of treasury vouchers. The base is the version the owner tested on his server; a database built from `main` is upgraded too.
+
 **29 Nov 2026, waiting for review — the owner's report no. 1 on the cloud treasury (12 items):**
 - **Dates:** a **Shamsi calendar** beside every date field (Persian digits, Fridays in red, «امروز»); date fields accept **Persian and Arabic digits** and the separators «/ . ٫»; **today's Shamsi date at the top of every screen**, the Gregorian date in the other corner; the version's date in Shamsi.
 - **Payment requests:** priority **1 very urgent, 2 urgent, 3 normal** (default 3), the list waiting for payment by priority then date; a new request starts at the date of the latest request and may move forward up to today (not back, not past today); **the year's requests under the form**, newest first; the save message says the request waits for «تایید» (item 12 was not a fault).
