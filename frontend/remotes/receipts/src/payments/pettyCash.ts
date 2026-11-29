@@ -9,4 +9,6 @@ export interface PettyCashStatement {
   fundAmount: number; payCeiling: number; recordedBy: string; note: string | null; lines: PettyCashLine[]; total: number; approvedTotal: number; rejectedTotal: number
   remaining: number; state: 'Draft' | 'Recorded'; finalisedBy: string | null; finalisedAt: string | null; replenishmentRequestId: string | null
   replenishmentRequestNumber: number | null; voucherConfirmed: boolean; version: number
+  /** Each «خروج از ثبت قطعی» (owner's answer to QP14). */
+  reopenings?: { by: string; at: string; reason: string }[] | null
 }

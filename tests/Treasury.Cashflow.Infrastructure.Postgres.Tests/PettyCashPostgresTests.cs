@@ -45,6 +45,12 @@ public sealed class PettyCashPostgresTests : IDisposable
         Assert.True(changed.IsSuccess, changed.ErrorCode);
         Assert.Equal("Concurrency.Conflict", (await _petty.SaveAsync(new(Key(), id, _fund, null, [new("1405/09/02", Group, "x", 1)], ExpectedVersion: 1), CancellationToken.None)).ErrorCode);
         Assert.True((await _petty.RecordAsync(new(Key(), id, 2), CancellationToken.None)).IsSuccess);
+
+        // Owner's answer to QP14: taken out of «ثبت قطعی» with its reason, kept in the stored statement, and recorded again.
+        Assert.True((await _petty.ReopenAsync(new(Key(), id, 3, "اصلاح بابت"), CancellationToken.None)).IsSuccess);
+        var reopened = (await _petty.GetAsync(id, CancellationToken.None))!;
+        Assert.Equal(("Draft", "اصلاح بابت"), (reopened.State, Assert.Single(reopened.Reopenings!).Reason));
+        Assert.True((await _petty.RecordAsync(new(Key(), id, 4), CancellationToken.None)).IsSuccess);
         var linked = await _petty.RequestReplenishmentAsync(new(Key(), id, Guid.NewGuid(), Holder, TopUp), CancellationToken.None);
         Assert.True(linked.IsSuccess, linked.ErrorCode);
 

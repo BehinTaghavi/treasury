@@ -59,7 +59,7 @@ public sealed class PettyCashUseCaseTests : IDisposable
         Assert.True((await _petty.ConfirmVoucherAsync(Key(), saved.Value, CancellationToken.None)).IsSuccess);
         Assert.True((await _petty.ListAsync(1405, Funds.Fund, CancellationToken.None)).Single().VoucherConfirmed);
 
-        var again = await _petty.SaveAsync(new(Key(), saved.Value, Funds.Fund, null, [Line(1)], ExpectedVersion: v.Version + 1), CancellationToken.None);
+        var again = await _petty.SaveAsync(new(Key(), saved.Value, Funds.Fund, null, [Line(1)], ExpectedVersion: v.Version + 2), CancellationToken.None); // recorded, then its voucher confirmed
         Assert.Equal("PettyCash.StatementRecorded", again.ErrorCode);
     }
 
@@ -102,6 +102,25 @@ public sealed class PettyCashUseCaseTests : IDisposable
         // Asked again: the same request, nothing registered twice.
         Assert.Equal(r.Value, (await _petty.RequestReplenishmentAsync(new(Key(), id, requester, Funds.Holder, Funds.TopUpGroup), CancellationToken.None)).Value);
         Assert.Single(_requests.Registered);
+    }
+
+    [Fact]
+    public async Task A_recorded_statement_is_reopened_corrected_and_recorded_again_but_not_once_its_voucher_is_confirmed_QP14()
+    {
+        var id = (await _petty.SaveAsync(new(Key(), null, Funds.Fund, null, [Line(4_000_000)]), CancellationToken.None)).Value;
+        Assert.True((await _petty.RecordAsync(new(Key(), id, 1), CancellationToken.None)).IsSuccess);
+        Assert.Equal("PettyCash.ReopenReasonRequired", (await _petty.ReopenAsync(new(Key(), id, 2, ""), CancellationToken.None)).ErrorCode);
+        Assert.True((await _petty.ReopenAsync(new(Key(), id, 2, "مبلغ ردیف ۱ اشتباه است"), CancellationToken.None)).IsSuccess);
+        var v = (await _petty.GetAsync(id, CancellationToken.None))!;
+        Assert.Equal(("Draft", "مبلغ ردیف ۱ اشتباه است"), (v.State, Assert.Single(v.Reopenings!).Reason));
+        Assert.True((await _petty.SaveAsync(new(Key(), id, Funds.Fund, null, [Line(3_500_000)], ExpectedVersion: v.Version), CancellationToken.None)).IsSuccess);
+        Assert.True((await _petty.RecordAsync(new(Key(), id, v.Version + 1), CancellationToken.None)).IsSuccess);
+
+        Assert.True((await _petty.ConfirmVoucherAsync(Key(), id, CancellationToken.None)).IsSuccess);
+        v = (await _petty.GetAsync(id, CancellationToken.None))!;
+        Assert.True(v.VoucherConfirmed);
+        Assert.Equal(3_500_000m, v.ApprovedTotal);
+        Assert.Equal("PettyCash.VoucherConfirmed", (await _petty.ReopenAsync(new(Key(), id, v.Version, "دوباره"), CancellationToken.None)).ErrorCode);
     }
 
     /// <summary>accounts-svc and reference-svc for the form: one petty cash (account 1103, holder 500001) and the holder's beneficiary record.</summary>

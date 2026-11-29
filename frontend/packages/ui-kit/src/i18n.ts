@@ -542,6 +542,8 @@ const messages: Record<Locale, Record<string, string>> = {
     'Payment.SourceCardInvalid': 'شمارهٔ کارت شرکت ۱۶ رقم است (فقط برای کارت به کارت).',
     'Instrument.TextTooLong': 'متن واردشده بیش از حد طولانی است.',
     'PaymentRequest.ReversalTooLarge': 'مبلغ برگشتی از مبلغ این پرداخت بیشتر است.',
+    'PettyCash.VoucherConfirmed': 'سند این صورت تایید شده است؛ دیگر از ثبت قطعی خارج نمی‌شود.',
+    'PettyCash.ReopenReasonRequired': 'علت خروج از ثبت قطعی را بنویسید.',
     'Unknown': 'خطای پیش‌بینی نشده رخ داد.',
   },
   en: {
@@ -1084,6 +1086,8 @@ const messages: Record<Locale, Record<string, string>> = {
     'Payment.SourceCardInvalid': 'The company\'s card number has 16 digits (card to card only).',
     'Instrument.TextTooLong': 'The text is too long.',
     'PaymentRequest.ReversalTooLarge': 'More is given back than the payment was.',
+    'PettyCash.VoucherConfirmed': 'Its voucher is confirmed; the statement is no longer reopened.',
+    'PettyCash.ReopenReasonRequired': 'Give the reason the statement is reopened.',
     'Unknown': 'An unexpected error occurred.',
   },
 }

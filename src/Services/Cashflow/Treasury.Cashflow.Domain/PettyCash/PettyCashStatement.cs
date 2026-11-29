@@ -62,6 +62,7 @@ public sealed class PettyCashStatement : AggregateRoot<Guid>
     public const int MaxTextLength = 300;
 
     private readonly List<PettyCashLine> _lines = [];
+    private readonly List<PettyCashReopening> _reopenings = [];
 
     private PettyCashStatement(Guid id, int number, PettyCashFact fund, FiscalDate date, string recordedBy)
         : base(id)
@@ -115,6 +116,12 @@ public sealed class PettyCashStatement : AggregateRoot<Guid>
     public DateTimeOffset? FinalisedAt { get; private set; }
 
     /// <summary>The payment request that tops the petty cash up («ترمیم تنخواه گردان»), once issued.</summary>
+    /// <summary>Its voucher was confirmed («تایید سند»); from then on it is never reopened.</summary>
+    public bool VoucherConfirmed { get; private set; }
+
+    /// <summary>Each time the statement was taken out of «ثبت قطعی» (owner's answer to QP14), oldest first.</summary>
+    public IReadOnlyList<PettyCashReopening> Reopenings => _reopenings;
+
     public Guid? ReplenishmentRequestId { get; private set; }
 
     public int? ReplenishmentRequestNumber { get; private set; }
@@ -167,6 +174,31 @@ public sealed class PettyCashStatement : AggregateRoot<Guid>
         Raise(new PettyCashStatementRecorded(Id, FundId, FiscalYear, Number, Date, ApprovedTotal, RejectedTotal, userId));
     }
 
+    /// <summary>
+    /// «خروج از ثبت قطعی» (owner's answer to QP14, 29 Nov 2026, option ب): a user with the right — the chief accountant («رئیس حسابداری»),
+    /// enforced once Keycloak login exists — takes a recorded statement back to a draft to correct it, with the reason, only while its
+    /// voucher is not confirmed and its top-up request not issued. It is recorded again with «ثبت قطعی».
+    /// </summary>
+    public void Reopen(string userId, string reason, DateTimeOffset at)
+    {
+        Require(!string.IsNullOrWhiteSpace(userId), "PettyCash.UserRequired", "User is required.");
+        Require(State == PettyCashStatementState.Recorded, "PettyCash.StatementNotRecorded", "Only a recorded statement is reopened.");
+        Require(!VoucherConfirmed, "PettyCash.VoucherConfirmed", "Its voucher is confirmed; the statement is no longer reopened.");
+        Require(ReplenishmentRequestId is null, "PettyCash.ReplenishmentIssued", "Its top-up request is issued; the statement is no longer reopened.");
+        Require(!string.IsNullOrWhiteSpace(reason), "PettyCash.ReopenReasonRequired", "Give the reason the statement is reopened.");
+        Require(reason.Trim().Length <= MaxTextLength, "PettyCash.TextTooLong", "One of the texts is too long.");
+        _reopenings.Add(new PettyCashReopening(userId, at, reason.Trim(), FinalisedBy, FinalisedAt));
+        (State, FinalisedBy, FinalisedAt) = (PettyCashStatementState.Draft, null, null);
+        Raise(new PettyCashStatementReopened(Id, FundId, FiscalYear, Number, reason.Trim(), userId));
+    }
+
+    /// <summary>The voucher was confirmed (in the same transaction as the confirmed voucher): a reopening racing with it fails its version check.</summary>
+    public void MarkVoucherConfirmed()
+    {
+        Require(State == PettyCashStatementState.Recorded, "PettyCash.StatementNotRecorded", "Record the statement before its voucher is confirmed.");
+        VoucherConfirmed = true;
+    }
+
     /// <summary>The replenishment request («ترمیم تنخواه گردان») was issued in requests-svc; a statement tops the fund up once.</summary>
     public void LinkReplenishment(Guid requestId, int requestNumber)
     {
@@ -182,7 +214,8 @@ public sealed class PettyCashStatement : AggregateRoot<Guid>
     public static PettyCashStatement Restore(
         Guid id, int number, FiscalDate date, Guid fundId, string holderDetailCode, string holderName, string? fundLedgerAccountCode, decimal fundAmount,
         decimal payCeiling, string recordedBy, string? note, IEnumerable<PettyCashLine> lines, PettyCashStatementState state, string? finalisedBy,
-        DateTimeOffset? finalisedAt, Guid? replenishmentRequestId, int? replenishmentRequestNumber, long version)
+        DateTimeOffset? finalisedAt, Guid? replenishmentRequestId, int? replenishmentRequestNumber, long version, bool voucherConfirmed = false,
+        IEnumerable<PettyCashReopening>? reopenings = null)
     {
         var fund = new PettyCashFact(fundId, holderDetailCode, holderName, fundLedgerAccountCode, fundAmount, 0, payCeiling, [], PettyCashRecovery.Cash, true);
         var s = new PettyCashStatement(id, number, fund, date, recordedBy)
@@ -193,8 +226,10 @@ public sealed class PettyCashStatement : AggregateRoot<Guid>
             FinalisedAt = finalisedAt,
             ReplenishmentRequestId = replenishmentRequestId,
             ReplenishmentRequestNumber = replenishmentRequestNumber,
+            VoucherConfirmed = voucherConfirmed,
         };
         s._lines.AddRange(lines);
+        s._reopenings.AddRange(reopenings ?? []);
         s.SetLoadedVersion(version);
         return s;
     }
@@ -256,5 +291,10 @@ public sealed record PettyCashStatementSaved(Guid StatementId, Guid FundId, int 
 
 public sealed record PettyCashStatementRecorded(
     Guid StatementId, Guid FundId, int FiscalYear, int Number, FiscalDate Date, decimal ApprovedTotal, decimal RejectedTotal, string UserId) : DomainEvent;
+
+/// <summary>A reopening: who, when, why, and who had recorded it before.</summary>
+public sealed record PettyCashReopening(string By, DateTimeOffset At, string Reason, string? WasRecordedBy, DateTimeOffset? WasRecordedAt);
+
+public sealed record PettyCashStatementReopened(Guid StatementId, Guid FundId, int FiscalYear, int Number, string Reason, string UserId) : DomainEvent;
 
 public sealed record PettyCashReplenishmentRequested(Guid StatementId, Guid FundId, Guid PaymentRequestId, decimal Amount) : DomainEvent;

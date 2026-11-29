@@ -203,19 +203,20 @@ public sealed record PaymentSnapshot(
 public sealed record PettyCashStatementSnapshot(
     Guid Id, int FiscalYear, int Number, DateOnly Date, Guid FundId, string HolderDetailCode, string HolderName, string? FundLedgerAccountCode, decimal FundAmount,
     decimal PayCeiling, string RecordedBy, string? Note, IReadOnlyList<PettyCashLineSnapshot> Lines, Treasury.Cashflow.Domain.PettyCash.PettyCashStatementState State,
-    string? FinalisedBy, DateTimeOffset? FinalisedAt, Guid? ReplenishmentRequestId, int? ReplenishmentRequestNumber, long Version)
+    string? FinalisedBy, DateTimeOffset? FinalisedAt, Guid? ReplenishmentRequestId, int? ReplenishmentRequestNumber, long Version, bool VoucherConfirmed = false,
+    IReadOnlyList<Treasury.Cashflow.Domain.PettyCash.PettyCashReopening>? Reopenings = null)
 {
     public static PettyCashStatementSnapshot From(Treasury.Cashflow.Domain.PettyCash.PettyCashStatement s, long version) => new(
         s.Id, s.FiscalYear, s.Number, s.Date.Value, s.FundId, s.HolderDetailCode, s.HolderName, s.FundLedgerAccountCode, s.FundAmount, s.PayCeiling, s.RecordedBy,
         s.Note, s.Lines.Select(l => new PettyCashLineSnapshot(l.PaymentDate.Value, l.PurposeGroupId, l.PurposeGroupName, l.Purpose, l.Amount, l.LedgerAccountCode,
             l.Detail1Code, l.Detail2Code, l.Reference1, l.Reference2, l.Approved)).ToList(),
-        s.State, s.FinalisedBy, s.FinalisedAt, s.ReplenishmentRequestId, s.ReplenishmentRequestNumber, version);
+        s.State, s.FinalisedBy, s.FinalisedAt, s.ReplenishmentRequestId, s.ReplenishmentRequestNumber, version, s.VoucherConfirmed, [.. s.Reopenings]);
 
     public Treasury.Cashflow.Domain.PettyCash.PettyCashStatement ToDomain() => Treasury.Cashflow.Domain.PettyCash.PettyCashStatement.Restore(
         Id, Number, new FiscalDate(Date), FundId, HolderDetailCode, HolderName, FundLedgerAccountCode, FundAmount, PayCeiling, RecordedBy, Note,
         Lines.Select(l => new Treasury.Cashflow.Domain.PettyCash.PettyCashLine(new FiscalDate(l.PaymentDate), l.PurposeGroupId, l.PurposeGroupName, l.Purpose, l.Amount,
             l.LedgerAccountCode, l.Detail1Code, l.Detail2Code, l.Reference1, l.Reference2, l.Approved)),
-        State, FinalisedBy, FinalisedAt, ReplenishmentRequestId, ReplenishmentRequestNumber, Version);
+        State, FinalisedBy, FinalisedAt, ReplenishmentRequestId, ReplenishmentRequestNumber, Version, VoucherConfirmed, Reopenings);
 }
 
 public sealed record PettyCashLineSnapshot(

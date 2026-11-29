@@ -81,6 +81,31 @@ public sealed class PettyCashStatementTests
     }
 
     [Fact]
+    public void A_recorded_statement_is_reopened_with_its_reason_before_its_voucher_and_top_up_QP14()
+    {
+        var fund = Fund();
+        var s = Open(fund, Line(Stationery, 2_000_000));
+        Assert.Equal("PettyCash.StatementNotRecorded", Code(() => { s.Reopen(User, "x", TickedAt); return 0; }));
+        s.Finalise("treasurer", TickedAt);
+        Assert.Equal("PettyCash.ReopenReasonRequired", Code(() => { s.Reopen("chief-accountant", " ", TickedAt); return 0; }));
+        s.Reopen("chief-accountant", "بابت ردیف ۱ اشتباه است", TickedAt);
+        Assert.Equal((PettyCashStatementState.Draft, (string?)null), (s.State, s.FinalisedBy));
+        var r = Assert.Single(s.Reopenings);
+        Assert.Equal(("chief-accountant", "بابت ردیف ۱ اشتباه است", "treasurer"), (r.By, r.Reason, r.WasRecordedBy));
+        s.Change(fund, D("1405/09/08"), D("1405/09/08"), null, [Line(Stationery, 1_500_000)], Groups, User);   // corrected, then recorded again
+        s.Finalise("treasurer", TickedAt);
+
+        var booked = Open(fund, Line(Stationery, 1));
+        booked.Finalise(User, TickedAt);
+        booked.MarkVoucherConfirmed();
+        Assert.Equal("PettyCash.VoucherConfirmed", Code(() => { booked.Reopen(User, "x", TickedAt); return 0; }));
+        var topped = Open(fund, Line(Stationery, 1));
+        topped.Finalise(User, TickedAt);
+        topped.LinkReplenishment(Guid.NewGuid(), 3);
+        Assert.Equal("PettyCash.ReplenishmentIssued", Code(() => { topped.Reopen(User, "x", TickedAt); return 0; }));
+    }
+
+    [Fact]
     public void Nothing_approved_cannot_be_recorded()
     {
         var s = Open(Fund(), Line(Stationery, 1_000, approved: false));

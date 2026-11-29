@@ -9,7 +9,7 @@
  * cash; a payment above the ceiling is shown in red.
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { amountInWords, createApi, formatAmount, normaliseJalali, parseAmount, todayJalali, translate, type Locale } from '@treasury/ui-kit'
+import { amountInWords, createApi, formatAmount, formatJalaliDateTime, normaliseJalali, parseAmount, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups, type Detail } from '../lookups'
@@ -176,6 +176,25 @@ async function save(thenRecord = false) {
     busy.value = false
   }
 }
+/**
+ * «خروج از ثبت قطعی» (owner's answer to QP14, option ب): back to a draft with the reason, while the voucher is not confirmed and the top-up
+ * request not issued. The right is the chief accountant's; it is checked once Keycloak login exists.
+ */
+const reopening = ref(false)
+const reopenReason = ref('')
+const canReopen = computed(() => !!current.value && recorded.value && !current.value.voucherConfirmed && !current.value.replenishmentRequestId)
+async function reopen() {
+  if (!current.value) return
+  busy.value = true
+  const r = await api.post<string>(`/api/cashflow/petty-cash/${current.value.id}/reopen`, { version: current.value.version, reason: reopenReason.value })
+  busy.value = false
+  if (!r.ok) return show('error', translate(r.code, props.locale))
+  reopening.value = false
+  reopenReason.value = ''
+  await reload(current.value.id)
+  show('ok', t('صورت از ثبت قطعی خارج شد و دوباره پیش‌نویس است؛ پس از اصلاح، «ثبت قطعی» را بزنید.', 'The statement is a draft again; correct it and record it.'))
+}
+
 async function confirmVoucher() {
   if (!current.value) return
   busy.value = true
@@ -328,7 +347,17 @@ onMounted(async () => {
           <button type="button" class="tr-secondary" :disabled="busy" @click="save(true)">{{ t('ثبت قطعی', 'Record') }}</button>
         </template>
         <button v-if="current" type="button" class="tr-secondary" @click="print">{{ t('چاپ صورت پرداخت‌ها', 'Print statement') }}</button>
+        <button v-if="canReopen && !reopening" type="button" class="tr-link danger" :disabled="busy" @click="reopening = true">
+          {{ t('خروج از ثبت قطعی (رئیس حسابداری)', 'Reopen (chief accountant)') }}</button>
+        <template v-if="canReopen && reopening">
+          <input v-model="reopenReason" maxlength="300" style="min-width: 14rem" :placeholder="t('علت خروج از ثبت قطعی', 'Reason for reopening')"
+                 :aria-label="t('علت خروج از ثبت قطعی', 'Reason for reopening')" />
+          <button type="button" class="tr-secondary" :disabled="busy" @click="reopen">{{ t('خارج شود', 'Reopen') }}</button>
+          <button type="button" class="tr-link" @click="reopening = false">{{ t('انصراف', 'Back') }}</button>
+        </template>
       </div>
+      <p v-if="current?.reopenings?.length" class="muted small">{{ t('خروج از ثبت قطعی:', 'Reopened:') }}
+        <template v-for="(r, i) in current.reopenings" :key="i">{{ i ? '؛ ' : ' ' }}{{ formatJalaliDateTime(r.at, locale) }} – {{ r.by }} – {{ r.reason }}</template></p>
       <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
 
       <VoucherTable v-if="voucher" :voucher="voucher" :locale="locale" :account-name="L.accountName" :can-confirm="recorded" :busy="busy" @confirm="confirmVoucher" />

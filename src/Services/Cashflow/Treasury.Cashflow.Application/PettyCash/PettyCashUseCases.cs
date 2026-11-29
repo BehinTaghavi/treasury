@@ -20,6 +20,11 @@ public sealed record SavePettyCashCommand(
 
 public sealed record RecordPettyCashCommand(string IdempotencyKey, Guid Id, long ExpectedVersion);
 
+/// <summary>«خروج از ثبت قطعی» (owner's answer to QP14).</summary>
+public sealed record ReopenPettyCashCommand(string IdempotencyKey, Guid Id, long ExpectedVersion, string Reason);
+
+public sealed record PettyCashReopeningView(string By, DateTimeOffset At, string Reason);
+
 /// <summary>The replenishment request: who asks (a requester of funds), the beneficiary record of the holder, the purpose group «ترمیم تنخواه گردان».</summary>
 public sealed record ReplenishPettyCashCommand(string IdempotencyKey, Guid Id, Guid RequesterId, Guid BeneficiaryId, Guid PurposeGroupId, int Priority = 1);
 
@@ -31,7 +36,7 @@ public sealed record PettyCashStatementView(
     Guid Id, int FiscalYear, int Number, string Date, Guid FundId, string HolderDetailCode, string HolderName, string? FundLedgerAccountCode, decimal FundAmount,
     decimal PayCeiling, string RecordedBy, string? Note, IReadOnlyList<PettyCashLineView> Lines, decimal Total, decimal ApprovedTotal, decimal RejectedTotal,
     decimal Remaining, string State, string? FinalisedBy, DateTimeOffset? FinalisedAt, Guid? ReplenishmentRequestId, int? ReplenishmentRequestNumber,
-    bool VoucherConfirmed, long Version)
+    bool VoucherConfirmed, long Version, IReadOnlyList<PettyCashReopeningView>? Reopenings = null)
 {
     public static PettyCashStatementView From(PettyCashStatement s, bool voucherConfirmed) => new(
         s.Id, s.FiscalYear, s.Number, s.Date.ToJalaliString(), s.FundId, s.HolderDetailCode, s.HolderName, s.FundLedgerAccountCode, s.FundAmount, s.PayCeiling,
@@ -39,7 +44,7 @@ public sealed record PettyCashStatementView(
         s.Lines.Select(l => new PettyCashLineView(l.PaymentDate.ToJalaliString(), l.PurposeGroupId, l.PurposeGroupName, l.Purpose, l.Amount, l.LedgerAccountCode,
             l.Detail1Code, l.Detail2Code, l.Reference1, l.Reference2, l.Approved, l.AboveCeiling(s.PayCeiling))).ToList(),
         s.Total, s.ApprovedTotal, s.RejectedTotal, s.Remaining, s.State.ToString(), s.FinalisedBy, s.FinalisedAt, s.ReplenishmentRequestId,
-        s.ReplenishmentRequestNumber, voucherConfirmed, s.Version);
+        s.ReplenishmentRequestNumber, voucherConfirmed || s.VoucherConfirmed, s.Version, s.Reopenings.Select(r => new PettyCashReopeningView(r.By, r.At, r.Reason)).ToList());
 }
 
 /// <summary>
@@ -109,6 +114,27 @@ public sealed class PettyCashUseCases(
             var s = await LoadAsync(command.Id, command.ExpectedVersion, ct).ConfigureAwait(false);
             await EnsureOpenAsync(s.Date, ct).ConfigureAwait(false);
             s.Finalise(currentUser.UserId, _clock.GetUtcNow());
+            await statements.SaveAsync(s, ct).ConfigureAwait(false);
+            return Result<Guid>.Ok(s.Id);
+        }, cancellationToken);
+
+    /// <summary>
+    /// «خروج از ثبت قطعی» (owner's answer to QP14, 29 Nov 2026): back to a draft, with the reason, while its voucher is not confirmed and its
+    /// top-up request not issued. The right belongs to the chief accountant; it is enforced once Keycloak login exists (as QP13).
+    /// </summary>
+    public Task<Result<Guid>> ReopenAsync(ReopenPettyCashCommand command, CancellationToken cancellationToken) =>
+        Run(command.IdempotencyKey, async ct =>
+        {
+            var s = await LoadAsync(command.Id, command.ExpectedVersion, ct).ConfigureAwait(false);
+            await EnsureOpenAsync(s.Date, ct).ConfigureAwait(false);
+
+            // A voucher confirmed before the statement kept the mark (statements of 29 Nov 2026) counts too.
+            if (await vouchers.FindAsync(VoucherSource.PettyCash, s.Id, 0, ct).ConfigureAwait(false) is not null)
+            {
+                throw new DomainException("PettyCash.VoucherConfirmed", "Its voucher is confirmed; the statement is no longer reopened.");
+            }
+
+            s.Reopen(currentUser.UserId, command.Reason ?? string.Empty, _clock.GetUtcNow());
             await statements.SaveAsync(s, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(s.Id);
         }, cancellationToken);
@@ -216,6 +242,10 @@ public sealed class PettyCashUseCases(
 
             var voucher = ConfirmedVoucher.Confirm(Guid.NewGuid(), VoucherSource.PettyCash, id, 0, PettyCashVouchers.ForStatement(s), currentUser.UserId, _clock.GetUtcNow());
             await vouchers.AddAsync(voucher, ct).ConfigureAwait(false);
+
+            // The statement keeps the mark, version-checked: a reopening at the same moment fails instead of reopening a booked statement (QP14).
+            s.MarkVoucherConfirmed();
+            await statements.SaveAsync(s, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(voucher.Id);
         }, cancellationToken);
 

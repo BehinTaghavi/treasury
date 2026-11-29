@@ -84,6 +84,8 @@ public sealed record TransferPaymentRequest(
         new(key, PaymentRequestId, Date, BankAccountId, Method, TrackingNumber, Amount, RateToRial, Destination, SourceCardNumber, Note, Collective, Adjustments);
 }
 
+public sealed record PettyCashReopenRequest(long Version, string Reason);
+
 public sealed record CancelIssuedRequest(string? Date, string Reason);
 
 public sealed record CashPaymentRequest(Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null,
@@ -302,6 +304,9 @@ public static class Endpoints
 
         api.MapPost("/petty-cash/{id:guid}/record", async (Guid id, ChequeBookVersion r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
             ToHttp(await u.RecordAsync(new(Key(http), id, r.Version), ct).ConfigureAwait(false), _ => $"/api/cashflow/petty-cash/{id}"));
+
+        api.MapPost("/petty-cash/{id:guid}/reopen", async (Guid id, PettyCashReopenRequest r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.ReopenAsync(new(Key(http), id, r.Version, r.Reason), ct).ConfigureAwait(false), _ => $"/api/cashflow/petty-cash/{id}"));
 
         api.MapPost("/petty-cash/{id:guid}/replenishment", async (Guid id, ReplenishRequest r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
             ToHttp(await u.RequestReplenishmentAsync(new(Key(http), id, r.RequesterId, r.BeneficiaryId, r.PurposeGroupId, r.Priority), ct).ConfigureAwait(false),
