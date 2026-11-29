@@ -17,6 +17,7 @@ import { useLookups } from './lookups'
 import { ACCEPT, MAX_BYTES, openLegalFile, sizeText, uploadLegalFile, type LegalFile } from './legalFiles'
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Step { action: string; to: string; date: string; userId: string; reference: string | null; note: string | null
   details: { accountId: string | null; documentDate: string | null; trackingCode: string | null } | null }
@@ -264,7 +265,7 @@ onMounted(async () => {
         <label :class="{ req: certificateRequired }">{{ t('تاریخ گواهی عدم پرداخت', 'Date of the certificate') }} <DateInput v-model="form.certificateDate" placeholder="1405/08/27" :disabled="!chosen" :locale="locale" /></label>
         <label :class="{ req: certificateRequired }">{{ t('کد رهگیری گواهی عدم پرداخت', 'Tracking code of the certificate') }} <input v-model="form.certificateCode" dir="ltr" :disabled="!chosen" /></label>
         <label class="full req">{{ t('شرح اقدام حقوقی', 'Description of the legal action') }}
-          <textarea v-model="form.description" rows="3" :disabled="!chosen" />
+          <VoiceInput v-model="form.description" :rows="3" :disabled="!chosen" :locale="locale" />
         </label>
         <label class="full">{{ t('اسکن ضمائم اقدام حقوقی (PDF، JPG یا PNG، هر فایل حداکثر ۵ مگابایت)', 'Scans of the action\'s papers (PDF, JPG or PNG, up to 5 MB each)') }}
           <input ref="fileInput" type="file" :accept="ACCEPT" multiple :disabled="!chosen" @change="chooseFiles" />
@@ -345,7 +346,7 @@ onMounted(async () => {
         <button v-if="!handBack.open" type="button" class="tr-secondary" @click="handBack.open = true">{{ t('تحویل به صندوق (چک قابل وصول شد)', 'Back to the cash desk (collectable)') }}</button>
         <template v-else>
           <label>{{ t('تاریخ تحویل به صندوق', 'Date') }} <DateInput v-model="handBack.date" :locale="locale" /></label>
-          <label style="flex: 1">{{ t('توضیحات', 'Note') }} <input v-model="handBack.note" /></label>
+          <label style="flex: 1">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="handBack.note" :locale="locale" /></label>
           <button type="button" :disabled="busy" @click="returnToDesk">{{ t('ثبت تحویل به صندوق', 'Record') }}</button>
           <button type="button" class="tr-secondary" @click="handBack.open = false">{{ t('انصراف', 'Back') }}</button>
         </template>

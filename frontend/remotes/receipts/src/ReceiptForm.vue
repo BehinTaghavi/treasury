@@ -18,6 +18,7 @@ import { useLookups, type Detail, type Purpose } from './lookups'
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
 import { depositMethods, forForeignCurrency, needsSheba } from './depositMethods'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 type Kind = 'Cash' | 'BankDeposit' | 'Instruments'
 type LineKind = 'OrdinaryCheque' | 'BankCheque' | 'GuaranteeCheque'
@@ -287,18 +288,18 @@ onMounted(async () => { await L.load(); payers.value = await L.searchDetails('',
                       :none-text="t('گروه بابت دریافتی تعریف نشده است', 'No receipt purpose group')" />
       </label>
       <label class="wide req">{{ t('بابت', 'Purpose') }}
-        <input v-model="header.purpose" list="tr-purposes" :placeholder="t('از فهرست انتخاب کنید یا بنویسید', 'Choose or type')" />
+        <VoiceInput v-model="header.purpose" list="tr-purposes" :placeholder="t('از فهرست انتخاب کنید یا بنویسید', 'Choose or type')" :locale="locale" />
         <datalist id="tr-purposes"><option v-for="p in purposes.filter(x => x.isActive)" :key="p.id" :value="p.name" /></datalist>
       </label>
-      <label v-if="group?.reference1Id">{{ refTitle(group.reference1Id) ?? t('عطف ۱', 'Reference 1') }} <input v-model="header.ref1" /></label>
-      <label v-if="group?.reference2Id">{{ refTitle(group.reference2Id) ?? t('عطف ۲', 'Reference 2') }} <input v-model="header.ref2" /></label>
+      <label v-if="group?.reference1Id">{{ refTitle(group.reference1Id) ?? t('عطف ۱', 'Reference 1') }} <VoiceInput v-model="header.ref1" :locale="locale" /></label>
+      <label v-if="group?.reference2Id">{{ refTitle(group.reference2Id) ?? t('عطف ۲', 'Reference 2') }} <VoiceInput v-model="header.ref2" :locale="locale" /></label>
       <!-- «واحد سازمانی دریافت کننده» (owner, 15 Nov 2026: keep it, with this title): the department that received the money (manual, form «دریافت چک و اسناد دریافتنی»). Shown only when departments are
            defined in Basic Information; Iran Nazho Co. defines none (owner, 13 Nov 2026). -->
       <label v-if="departmentChoices.length">{{ t('واحد سازمانی دریافت کننده', 'Receiving department') }}
         <SearchSelect v-model="header.departmentId" :options="departmentChoices" :empty-label="t('— ندارد —', '— none —')" :aria-label="t('واحد سازمانی دریافت کننده', 'Receiving department')" />
       </label>
       <label class="tr-check"><input v-model="header.salesProceeds" type="checkbox" /> {{ t('وجوه حاصل فروش', 'Sales proceeds') }}</label>
-      <label class="wide">{{ t('توضیحات', 'Note') }} <input v-model="header.note" maxlength="500" /></label>
+      <label class="wide">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="header.note" maxlength="500" :locale="locale" /></label>
     </fieldset>
 
     <fieldset v-if="kind !== 'Instruments'">
@@ -354,11 +355,11 @@ onMounted(async () => { await L.load(); payers.value = await L.searchDetails('',
           <label>{{ t('بانک', 'Bank') }}
             <SearchSelect v-model="l.bankId" :options="bankChoices" required :aria-label="t('بانک', 'Bank')" />
           </label>
-          <label>{{ t('شعبه', 'Branch') }} <input v-model="l.branchName" /></label>
+          <label>{{ t('شعبه', 'Branch') }} <VoiceInput v-model="l.branchName" :locale="locale" /></label>
           <label>{{ t('کد شعبه', 'Branch code') }} <input v-model="l.branchCode" dir="ltr" /></label>
           <label>{{ t('شماره حساب', 'Account no.') }} <input v-model="l.accountNumber" dir="ltr" /></label>
           <label class="req">{{ t('شناسهٔ صیاد (۱۶ رقم)', 'Sayad ID (16 digits)') }} <input v-model="l.sayadId" maxlength="16" dir="ltr" inputmode="numeric" /></label>
-          <label>{{ t('نام دارندهٔ حساب', 'Account holder') }} <input v-model="l.accountHolder" :placeholder="t('اگر چک شخص دیگری است', 'If someone else\'s cheque')" /></label>
+          <label>{{ t('نام دارندهٔ حساب', 'Account holder') }} <VoiceInput v-model="l.accountHolder" :placeholder="t('اگر چک شخص دیگری است', 'If someone else\'s cheque')" :locale="locale" /></label>
           <label>{{ t('شهر', 'City') }}
             <SearchSelect :model-value="l.city" :options="cityChoices" :empty-label="t('—', '—')" :aria-label="t('شهر', 'City')" @update:model-value="setCity(l, $event)" />
           </label>

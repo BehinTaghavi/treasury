@@ -9,6 +9,7 @@ import { createApi, formatAmount, searchKey, todayJalali, translate, type Locale
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { methods, priorityText, stateNames, useLookups } from './lookups'
 import { openFile, sizeText, type RequestFile } from './files'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Request {
   id: string; number: number; date: string; requesterName: string; beneficiaryName: string; beneficiaryDetailCode: string; purposeGroupName: string
@@ -191,7 +192,7 @@ onMounted(async () => { await L.load(); await load() })
       <div v-if="(selected.state === 'Registered' || selected.state === 'Approved') && !selected.paidAmount" class="tr-buttons">
         <button v-if="!cancel.open" type="button" class="tr-secondary" @click="cancel.open = true">{{ t('ابطال درخواست', 'Cancel request') }}</button>
         <template v-else>
-          <label style="flex: 1">{{ t('علت ابطال', 'Reason') }} <input v-model="cancel.reason" /></label>
+          <label style="flex: 1">{{ t('علت ابطال', 'Reason') }} <VoiceInput v-model="cancel.reason" :locale="locale" /></label>
           <button type="button" @click="change(selected, 'cancel')">{{ t('تایید ابطال', 'Confirm') }}</button>
           <button type="button" class="tr-secondary" @click="cancel.open = false">{{ t('انصراف', 'Back') }}</button>
         </template>

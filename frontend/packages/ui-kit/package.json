@@ -10,7 +10,9 @@
     "./SearchSelect.vue": "./src/SearchSelect.vue",
     "./AmountInput.vue": "./src/AmountInput.vue",
     "./DateInput.vue": "./src/DateInput.vue",
-    "./RecordNav.vue": "./src/RecordNav.vue"
+    "./RecordNav.vue": "./src/RecordNav.vue",
+    "./VoiceButton.vue": "./src/VoiceButton.vue",
+    "./VoiceInput.vue": "./src/VoiceInput.vue"
   },
   "scripts": {
     "test": "vitest run"

@@ -11,6 +11,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { createApi, toLatinDigits, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Signatory {
   id: string; fullName: string; position: string; detailCode: string | null; nationalCode: string | null; mobile: string | null; phone: string | null
@@ -168,8 +169,8 @@ onMounted(load)
           <SearchSelect :model-value="form.detailCode" :options="detailChoices" remote :empty-label="t('— ندارد —', '— none —')" :aria-label="t('حساب تفصیلی', 'Detail account')"
                         :none-text="t('تفصیلی پیدا نشد', 'No detail account found')" @update:model-value="onDetail" @search="onDetailSearch" />
         </label>
-        <label class="req wide"><span>{{ t('نام و نام خانوادگی', 'Name') }} <span class="star">*</span></span><input v-model="form.fullName" maxlength="100" /></label>
-        <label class="req"><span>{{ t('سمت', 'Position') }} <span class="star">*</span></span><input v-model="form.position" maxlength="100" :placeholder="t('مثلاً مدیر عامل', 'e.g. Managing director')" /></label>
+        <label class="req wide"><span>{{ t('نام و نام خانوادگی', 'Name') }} <span class="star">*</span></span><VoiceInput v-model="form.fullName" maxlength="100" :locale="locale" /></label>
+        <label class="req"><span>{{ t('سمت', 'Position') }} <span class="star">*</span></span><VoiceInput v-model="form.position" maxlength="100" :placeholder="t('مثلاً مدیر عامل', 'e.g. Managing director')" :locale="locale" /></label>
         <label>{{ t('کد ملی', 'National code') }} <input v-model="form.nationalCode" dir="ltr" inputmode="numeric" maxlength="10" /></label>
         <label>{{ t('تلفن همراه', 'Mobile') }} <input v-model="form.mobile" dir="ltr" inputmode="tel" maxlength="13" placeholder="09121234567" /></label>
         <label>{{ t('تلفن ثابت', 'Landline') }} <input v-model="form.phone" dir="ltr" inputmode="tel" maxlength="20" placeholder="021-88990011" /></label>

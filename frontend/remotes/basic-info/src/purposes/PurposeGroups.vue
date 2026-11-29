@@ -9,6 +9,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { createApi, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 type Direction = 'Receipt' | 'Payment'
 interface Group {
@@ -196,7 +197,7 @@ onMounted(async () => {
           <label><input v-model="form.direction" type="radio" value="Payment" :disabled="editingGroup?.isInUse" /> {{ t('پرداخت', 'Payment') }}</label>
         </div>
         <label class="req"><span>{{ t('شرح گروه بابت', 'Description') }} <span class="star">*</span></span>
-          <input v-model="form.name" maxlength="100" autocomplete="off" :placeholder="t('مثلاً پیش دریافت', 'e.g. Advance received')" />
+          <VoiceInput v-model="form.name" maxlength="100" autocomplete="off" :placeholder="t('مثلاً پیش دریافت', 'e.g. Advance received')" :locale="locale" />
         </label>
         <label class="req"><span>{{ t('معین / معین در معین', 'Ledger account') }} <span class="star">*</span></span>
           <SearchSelect v-model="form.ledgerAccountCode" :options="ledgerChoices" required :aria-label="t('معین / معین در معین', 'Ledger account')" :none-text="t('حسابی پیدا نشد', 'No account found')" />
@@ -256,7 +257,7 @@ onMounted(async () => {
     <section v-if="current" class="tr-purposes">
       <h4>{{ t(`بابت‌های گروه «${current.name}»`, `Purposes of "${current.name}"`) }} <small class="muted">({{ dirLabel(current.direction) }})</small></h4>
       <form class="tr-inline-form" @submit.prevent="addPurpose">
-        <label>{{ t('شرح بابت جدید', 'New purpose') }}<input v-model="newPurpose" maxlength="150" autocomplete="off" :disabled="!current.isActive" /></label>
+        <label>{{ t('شرح بابت جدید', 'New purpose') }}<VoiceInput v-model="newPurpose" maxlength="150" autocomplete="off" :disabled="!current.isActive" :locale="locale" /></label>
         <button type="submit" :disabled="busy || !current.isActive">{{ t('افزودن', 'Add') }}</button>
         <label>{{ t('جستجو', 'Search') }}<input v-model="purposeSearch" type="search" autocomplete="off" /></label>
       </form>

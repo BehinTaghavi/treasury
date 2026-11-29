@@ -24,6 +24,7 @@ import { useLookups } from './lookups'
 import ReceiptForm from './ReceiptForm.vue'
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Step { action: string; from: string | null; to: string; date: string; userId: string; reference: string | null; note: string | null
   details: { accountId: string | null; partyName: string | null; documentDate: string | null; purpose: string | null; sayadTracking: string | null; receiptId: string | null
@@ -291,16 +292,16 @@ onMounted(async () => { await L.load(); await load() })
       <template v-if="pending.action === 'RecordBounced' || pending.action === 'RecordEndorsementReturned'">
         <label class="req">{{ t('شمارهٔ گواهی عدم پرداخت', 'Bounce notice no.') }} <input v-model="pending.reference" dir="ltr" /></label>
         <label>{{ t('کد رهگیری گواهی عدم پرداخت', 'Tracking code of the certificate') }} <input v-model="pending.tracking" dir="ltr" /></label>
-        <label class="wide">{{ t('علت برگشت', 'Reason') }} <input v-model="pending.note" /></label>
+        <label class="wide">{{ t('علت برگشت', 'Reason') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
       </template>
       <template v-else-if="pending.action === 'Cancel'">
-        <label class="req">{{ t('شمارهٔ دستور مدیریت', "Management's order no.") }} <input v-model="pending.reference" /></label>
+        <label class="req">{{ t('شمارهٔ دستور مدیریت', "Management's order no.") }} <VoiceInput v-model="pending.reference" :locale="locale" /></label>
         <label class="req">{{ t('تاریخ دستور مدیریت', "Date of the order") }} <DateInput v-model="pending.documentDate" :locale="locale" /></label>
-        <label class="wide req">{{ t('علت ابطال', 'Reason') }} <input v-model="pending.note" /></label>
+        <label class="wide req">{{ t('علت ابطال', 'Reason') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
       </template>
       <template v-else-if="pending.action === 'RegisterSayad'">
         <label>{{ t('کد رهگیری ثبت در سامانهٔ صیاد', 'Sayad registration tracking no.') }} <input v-model="pending.reference" dir="ltr" /></label>
-        <label class="wide">{{ t('توضیحات', 'Note') }} <input v-model="pending.note" /></label>
+        <label class="wide">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
       </template>
       <template v-else-if="pending.action === 'Endorse'">
         <label class="wide">{{ t('درخواست وجه تاییدشده', 'Approved payment request') }}
@@ -314,11 +315,11 @@ onMounted(async () => { await L.load(); await load() })
           {{ t('پس از این چک مانده', 'left after this cheque') }} {{ money(chosenRequest.amount - chosenRequest.paidAmount - pending.cheque.amount) }}
         </p>
         <label v-if="!notes" class="req">{{ t('کد پیگیری انتقال در سامانهٔ صیاد', 'Sayad transfer tracking no.') }} <input v-model="pending.sayad" dir="ltr" /></label>
-        <label class="wide">{{ t('توضیحات', 'Note') }} <input v-model="pending.note" /></label>
+        <label class="wide">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
       </template>
       <template v-else>
         <label v-if="pending.action === 'RecordCleared'">{{ t('شمارهٔ مرجع (صورتحساب بانک)', 'Reference (bank statement)') }} <input v-model="pending.reference" dir="ltr" /></label>
-        <label class="wide">{{ t('توضیحات', 'Note') }} <input v-model="pending.note" /></label>
+        <label class="wide">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="pending.note" :locale="locale" /></label>
       </template>
       <div class="tr-buttons wide">
         <button type="button" :disabled="busy" @click="confirmStep">{{ t('ثبت', 'Record') }}</button>

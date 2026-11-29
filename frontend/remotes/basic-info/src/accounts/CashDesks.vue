@@ -9,6 +9,7 @@ import { createApi, normaliseJalali, todayJalali, translate, type Locale } from 
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Desk {
   id: string; name: string; ledgerAccountCode: string; holderDetailCode: string; holderName: string | null; detail2Code: string | null
@@ -155,7 +156,7 @@ onMounted(async () => {
       <fieldset>
         <legend>{{ editing ? t('ویرایش صندوق', 'Edit cash desk') : t('صندوق جدید', 'New cash desk') }}</legend>
         <label class="req"><span>{{ t('نام صندوق', 'Name') }} <span class="star">*</span></span>
-          <input v-model="form.name" maxlength="100" autocomplete="off" :placeholder="t('مثلاً صندوق مرکزی', 'e.g. Head office cash')" />
+          <VoiceInput v-model="form.name" maxlength="100" autocomplete="off" :placeholder="t('مثلاً صندوق مرکزی', 'e.g. Head office cash')" :locale="locale" />
         </label>
         <label class="req"><span>{{ t('معین / معین در معین صندوق', 'Ledger account') }} <span class="star">*</span></span>
           <SearchSelect v-model="form.ledgerAccountCode" :options="ledgerChoices" required :aria-label="t('معین صندوق', 'Ledger account')" :none-text="t('حسابی پیدا نشد', 'No account found')" />

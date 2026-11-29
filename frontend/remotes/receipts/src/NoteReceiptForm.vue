@@ -22,6 +22,7 @@ interface RuleSignatory { id: string; fullName: string; position: string }
 interface SignatureRule { required: number; compulsory: RuleSignatory[]; optional: RuleSignatory[] }
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Line { key: number; number: string; issueDate: string; dueDate: string; amount: string; checks: NoteChecks }
 interface Guarantor { key: number; detailCode: string; name: string; nationalCode: string; phone: string; noteNumber: string; found: Detail[] }
@@ -254,7 +255,7 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
       </label>
       <label class="wide">{{ t('حساب معین گروه بابت', "The group's ledger account") }} <span class="tr-box">{{ groupAccount || t('با انتخاب گروه بابت مشخص می‌شود', 'Follows the purpose group') }}</span></label>
       <label class="wide req">{{ t('بابت', 'Purpose') }}
-        <input v-model="header.purpose" list="tr-note-purposes" :placeholder="t('از فهرست انتخاب کنید یا بنویسید', 'Choose or type')" />
+        <VoiceInput v-model="header.purpose" list="tr-note-purposes" :placeholder="t('از فهرست انتخاب کنید یا بنویسید', 'Choose or type')" :locale="locale" />
         <datalist id="tr-note-purposes"><option v-for="p in purposes.filter(x => x.isActive)" :key="p.id" :value="p.name" /></datalist>
       </label>
       <div class="tr-group wide">
@@ -263,8 +264,8 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
           <label v-for="k in Object.keys(reasonNames)" :key="k"><input v-model="terms.reason" type="radio" name="tr-note-reason" :value="k" /> {{ pick(reasonNames, k) }}</label>
         </div>
       </div>
-      <label v-if="group?.reference1Id">{{ refTitle(group.reference1Id) ?? t('عطف ۱', 'Reference 1') }} <input v-model="header.ref1" /></label>
-      <label v-if="group?.reference2Id">{{ refTitle(group.reference2Id) ?? t('عطف ۲', 'Reference 2') }} <input v-model="header.ref2" /></label>
+      <label v-if="group?.reference1Id">{{ refTitle(group.reference1Id) ?? t('عطف ۱', 'Reference 1') }} <VoiceInput v-model="header.ref1" :locale="locale" /></label>
+      <label v-if="group?.reference2Id">{{ refTitle(group.reference2Id) ?? t('عطف ۲', 'Reference 2') }} <VoiceInput v-model="header.ref2" :locale="locale" /></label>
     </fieldset>
 
     <fieldset class="tr-block">
@@ -289,7 +290,7 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
             </tr>
             <tr v-for="(g, i) in guarantors" :key="g.key">
               <td>{{ t('ضامن / ظهرنویس', 'Guarantor / endorser') }}</td>
-              <td class="req"><input v-model="g.name" :aria-label="t('نام ضامن', 'Name of the guarantor')" /></td>
+              <td class="req"><VoiceInput v-model="g.name" :aria-label="t('نام ضامن', 'Name of the guarantor')" :locale="locale" /></td>
               <td style="min-width: 13rem">
                 <SearchSelect :model-value="g.detailCode" :options="guarantorChoices(g)" remote :empty-label="t('— بدون تفصیلی —', '— none —')"
                               :aria-label="t('حساب تفصیلی ضامن', 'Detail account of the guarantor')" :none-text="t('تفصیلی پیدا نشد', 'No detail account found')"
@@ -371,13 +372,13 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
     <fieldset>
       <legend>{{ t('اطلاعات تکمیلی', 'Supplementary information') }}</legend>
       <label class="wide">{{ t('موضوع تعهد (در سفتهٔ تضمینی)', 'What the guarantee secures') }}
-        <input v-model="terms.commitmentSubject" maxlength="500" :disabled="!guarantee" :placeholder="t('مثلاً اجرای تعهدات قرارداد یا انجام کار مشخص', 'e.g. performance of a contract')" />
+        <VoiceInput v-model="terms.commitmentSubject" maxlength="500" :disabled="!guarantee" :placeholder="t('مثلاً اجرای تعهدات قرارداد یا انجام کار مشخص', 'e.g. performance of a contract')" :locale="locale" />
       </label>
       <label class="wide">{{ t('شرایط و مرجع تأیید استرداد سفته به متعهد', 'Terms of returning the note to the obligor') }}
-        <input v-model="terms.returnTerms" maxlength="500" :disabled="terms.reason === 'Debt'" :placeholder="t('مثلاً پس از تأیید انجام موضوع تعهد توسط …', 'e.g. after … confirms the commitment was met')" />
+        <VoiceInput v-model="terms.returnTerms" maxlength="500" :disabled="terms.reason === 'Debt'" :placeholder="t('مثلاً پس از تأیید انجام موضوع تعهد توسط …', 'e.g. after … confirms the commitment was met')" :locale="locale" />
       </label>
       <label class="wide">{{ t('محل نگهداری اصل سند / مرجع الکترونیکی', 'Where the original is kept / electronic reference') }}
-        <input v-model="terms.custodyPlace" maxlength="500" :placeholder="t('مثلاً صندوق شرکت، نزد واحد خزانه‌داری', 'e.g. the company safe, treasury')" />
+        <VoiceInput v-model="terms.custodyPlace" maxlength="500" :placeholder="t('مثلاً صندوق شرکت، نزد واحد خزانه‌داری', 'e.g. the company safe, treasury')" :locale="locale" />
       </label>
       <div class="tr-group">
         <span>{{ t('وضعیت دریافت اصل سند', 'Original note') }}</span>
@@ -389,7 +390,7 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
       <label v-if="terms.originalReceived" class="req">{{ t('تاریخ دریافت اصل سند', 'Date the original was received') }}
         <DateInput v-model="terms.originalReceivedOn" placeholder="1405/08/25" :locale="locale" />
       </label>
-      <label class="wide">{{ t('شرح نقص یا مغایرت احتمالی', 'Defect or discrepancy, if any') }} <input v-model="terms.discrepancy" maxlength="500" /></label>
+      <label class="wide">{{ t('شرح نقص یا مغایرت احتمالی', 'Defect or discrepancy, if any') }} <VoiceInput v-model="terms.discrepancy" maxlength="500" :locale="locale" /></label>
       <div class="tr-group wide">
         <span>{{ t('پیوست‌ها', 'Attachments') }}</span>
         <div class="tr-ticks">
@@ -421,7 +422,7 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
       </div>
       <p class="tr-msg warning">{{ t(confirmationText[0], confirmationText[1]) }}</p>
       <div class="tr-buttons" style="align-items: flex-end">
-        <label style="flex: 1; min-width: 12rem">{{ t('تحویل‌دهنده', 'Handed over by') }} <input v-model="terms.deliveredBy" maxlength="500" :placeholder="t('نام تحویل‌دهندهٔ سفته', 'Name')" /></label>
+        <label style="flex: 1; min-width: 12rem">{{ t('تحویل‌دهنده', 'Handed over by') }} <VoiceInput v-model="terms.deliveredBy" maxlength="500" :placeholder="t('نام تحویل‌دهندهٔ سفته', 'Name')" :locale="locale" /></label>
         <label style="flex: 1; min-width: 12rem">{{ t('تحویل‌گیرندهٔ خزانه', 'Received by (treasury)') }} <span class="tr-box">{{ t('کاربر ثبت‌کننده', 'The user saving') }}</span></label>
       </div>
       <div class="tr-group" style="margin-top: .6rem">
@@ -435,7 +436,7 @@ onMounted(async () => { await Promise.all([L.load(), loadRule()]); issuers.value
           'No signature rule is set for the receipt of notes (Basic Information → Authorised signatories); the receipt is saved without authorised signatories.') }}</span>
       </div>
       <p class="muted small" style="margin: .4rem 0 0">{{ t('امضا و تاریخ همهٔ این افراد روی رسید چاپی می‌آید.', 'They all sign and date the printed receipt.') }}</p>
-      <label style="margin-top: .6rem">{{ t('توضیحات', 'Remarks') }} <textarea v-model="header.note" rows="2" maxlength="500" /></label>
+      <label style="margin-top: .6rem">{{ t('توضیحات', 'Remarks') }} <VoiceInput v-model="header.note" :rows="2" maxlength="500" :locale="locale" /></label>
     </fieldset>
 
     <div class="tr-buttons">

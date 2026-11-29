@@ -12,6 +12,7 @@ import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 type Recovery = 'Cash' | 'Cheque' | 'BankCard'
 interface Keeping { bank: boolean; bankAccountName: string | null; bankAccountNumber: string | null; cash: boolean; card: boolean; cardHolderName: string | null; cardNumber: string | null }
@@ -189,7 +190,7 @@ onMounted(async () => {
           <div class="keep-row">
             <label class="tr-check"><input v-model="form.keeping.bank" type="checkbox" /> {{ t('بانک', 'Bank') }}</label>
             <template v-if="form.keeping.bank">
-              <label class="req"><span>{{ t('نام حساب', 'Account name') }}</span><input v-model="form.keeping.bankAccountName" /></label>
+              <label class="req"><span>{{ t('نام حساب', 'Account name') }}</span><VoiceInput v-model="form.keeping.bankAccountName" :locale="locale" /></label>
               <label class="req"><span>{{ t('شماره حساب', 'Account number') }}</span><input v-model="form.keeping.bankAccountNumber" dir="ltr" /></label>
             </template>
           </div>
@@ -198,7 +199,7 @@ onMounted(async () => {
             <label class="tr-check"><input v-model="form.keeping.card" type="checkbox" /> {{ t('کارت بانک', 'Bank card') }}</label>
             <small v-if="form.keeping.bank && !form.keeping.card" class="muted">{{ t('اگر وجوه تنخواه در حساب بانکی روی کارت بانک است، «کارت بانک» را هم انتخاب کنید.', 'If the money is on a bank card, tick «Bank card» too.') }}</small>
             <template v-if="form.keeping.card">
-              <label class="req"><span>{{ t('عنوان دارندهٔ کارت', 'Card holder') }}</span><input v-model="form.keeping.cardHolderName" /></label>
+              <label class="req"><span>{{ t('عنوان دارندهٔ کارت', 'Card holder') }}</span><VoiceInput v-model="form.keeping.cardHolderName" :locale="locale" /></label>
               <label class="req"><span>{{ t('شماره کارت (۱۶ رقم)', 'Card number (16 digits)') }}</span><input v-model="form.keeping.cardNumber" dir="ltr" inputmode="numeric" maxlength="19" placeholder="6037-9900-0000-0000" /></label>
             </template>
           </div>

@@ -13,6 +13,7 @@ import RecordNav from '@treasury/ui-kit/RecordNav.vue'
 import { methods, NORMAL_PRIORITY, priorityNames, priorityText, stateNames, useLookups, type Purpose } from './lookups'
 import { ACCEPT, openFile, sizeText, uploadFile, type RequestFile } from './files'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface View {
   id: string; number: number; date: string; requesterId: string; beneficiaryId: string; purposeGroupId: string; purpose: string
@@ -293,11 +294,11 @@ onMounted(async () => {
                       :none-text="t('گروه بابت پرداختی تعریف نشده است', 'No payment purpose group')" />
       </label>
       <label class="wide req">{{ t('بابت', 'Purpose') }}
-        <input v-model="form.purpose" list="tr-req-purposes" maxlength="300" :placeholder="t('از فهرست انتخاب کنید یا بنویسید', 'Choose or type')" />
+        <VoiceInput v-model="form.purpose" list="tr-req-purposes" maxlength="300" :placeholder="t('از فهرست انتخاب کنید یا بنویسید', 'Choose or type')" :locale="locale" />
         <datalist id="tr-req-purposes"><option v-for="p in purposes.filter(x => x.isActive)" :key="p.id" :value="p.name" /></datalist>
       </label>
-      <label v-if="group?.reference1Id">{{ refTitle(group.reference1Id) ?? t('عطف ۱', 'Reference 1') }} <input v-model="form.ref1" /></label>
-      <label v-if="group?.reference2Id">{{ refTitle(group.reference2Id) ?? t('عطف ۲', 'Reference 2') }} <input v-model="form.ref2" /></label>
+      <label v-if="group?.reference1Id">{{ refTitle(group.reference1Id) ?? t('عطف ۱', 'Reference 1') }} <VoiceInput v-model="form.ref1" :locale="locale" /></label>
+      <label v-if="group?.reference2Id">{{ refTitle(group.reference2Id) ?? t('عطف ۲', 'Reference 2') }} <VoiceInput v-model="form.ref2" :locale="locale" /></label>
       <!-- Owner's report no. 4, item 11: titled «واحد سازمانی درخواست کننده». -->
       <label v-if="departmentChoices.length">{{ t('واحد سازمانی درخواست کننده', 'Requesting department') }}
         <SearchSelect v-model="form.departmentId" :options="departmentChoices" :empty-label="t('— ندارد —', '— none —')" :aria-label="t('واحد سازمانی درخواست کننده', 'Requesting department')" />
@@ -321,7 +322,7 @@ onMounted(async () => {
       </label>
       <label :class="{ req: form.method === 'PostDatedCheque' }">{{ t('سررسید', 'Due date') }} <DateInput v-model="form.dueDate" placeholder="1405/09/30" :locale="locale" /></label>
       <label>{{ t('تعداد ضمائم', 'Attachments') }} <input v-model="form.attachments" inputmode="numeric" dir="ltr" /></label>
-      <label class="full">{{ t('توضیحات', 'Note') }} <input v-model="form.note" maxlength="500" /></label>
+      <label class="full">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="form.note" maxlength="500" :locale="locale" /></label>
     </fieldset>
 
     <fieldset :disabled="readOnly">

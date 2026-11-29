@@ -16,6 +16,7 @@ import { createApi, normaliseJalali, translate, type Locale, toLatinDigits } fro
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Entry { id: string; name: string; code: string | null; isActive: boolean; parentId: string | null }
 interface LedgerAccount { code: string; name: string; isPostable: boolean; isActive: boolean; detail1Types: string[]; detail2Types: string[] }
@@ -321,7 +322,7 @@ onMounted(async () => {
               <input v-model="c.number" dir="ltr" maxlength="19" inputmode="numeric" autocomplete="off" />
             </label>
             <label class="req"><span>{{ t('عنوان دارندهٔ کارت', 'Name on the card') }}</span>
-              <input v-model="c.holderName" :placeholder="t('نام شرکت یا دارندهٔ تنخواه', 'Company or petty-cash holder')" />
+              <VoiceInput v-model="c.holderName" :placeholder="t('نام شرکت یا دارندهٔ تنخواه', 'Company or petty-cash holder')" :locale="locale" />
             </label>
             <button type="button" class="tr-link danger" @click="form.cards.splice(i, 1)">{{ t('حذف کارت', 'Remove') }}</button>
           </div>
@@ -336,7 +337,7 @@ onMounted(async () => {
         <label class="req"><span>{{ t('نام بانک', 'Bank') }} <span class="star">*</span></span>
           <SearchSelect v-model="form.bankId" :options="bankChoices" required :disabled="!!editing?.mainAccountId || form.isBackup" :aria-label="t('نام بانک', 'Bank')" />
         </label>
-        <label class="req"><span>{{ t('نام شعبه', 'Branch') }} <span class="star">*</span></span><input v-model="form.branchName" /></label>
+        <label class="req"><span>{{ t('نام شعبه', 'Branch') }} <span class="star">*</span></span><VoiceInput v-model="form.branchName" :locale="locale" /></label>
         <label class="req"><span>{{ t('کد شعبه', 'Branch code') }} <span class="star">*</span></span><input v-model="form.branchCode" dir="ltr" /></label>
         <label>{{ t('استان', 'Province') }}
           <SearchSelect :model-value="form.provinceId" :options="provinceChoices" :empty-label="t('همه', 'All')" :aria-label="t('استان', 'Province')" @update:model-value="onProvinceChange" />

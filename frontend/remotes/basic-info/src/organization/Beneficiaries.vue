@@ -8,6 +8,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { createApi, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { searchKey } from '../text'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Beneficiary {
   id: string; detailCode: string; detailName: string | null; legalName: string; bankId: string | null; branchName: string | null
@@ -146,7 +147,7 @@ onMounted(load)
                         @search="onDetailSearch" @update:model-value="onDetail" />
         </label>
         <label class="req wide"><span>{{ t('عنوان حقوقی ثبت‌شده (روی چک)', 'Registered legal title (printed on cheques)') }} <span class="star">*</span></span>
-          <input v-model="form.legalName" maxlength="150" autocomplete="off" />
+          <VoiceInput v-model="form.legalName" maxlength="150" autocomplete="off" :locale="locale" />
         </label>
         <div class="kind">
           <label class="tr-check"><input v-model="form.kind" type="radio" value="Natural" /> {{ t('شخص حقیقی', 'Person') }}</label>
@@ -155,10 +156,10 @@ onMounted(load)
         <label class="req"><span>{{ form.kind === 'Natural' ? t('کد ملی (۱۰ رقم)', 'National code (10 digits)') : t('شناسه ملی (۱۱ رقم)', 'National ID (11 digits)') }} <span class="star">*</span></span>
           <input v-model="form.nationalId" dir="ltr" inputmode="numeric" :maxlength="form.kind === 'Natural' ? 10 : 11" autocomplete="off" />
         </label>
-        <label class="wide">{{ t('نشانی پستی', 'Postal address') }}<input v-model="form.postalAddress" maxlength="300" /></label>
+        <label class="wide">{{ t('نشانی پستی', 'Postal address') }}<VoiceInput v-model="form.postalAddress" maxlength="300" :locale="locale" /></label>
         <label>{{ t('کد پستی (۱۰ رقم)', 'Postal code (10 digits)') }}<input v-model="form.postalCode" dir="ltr" inputmode="numeric" maxlength="11" /></label>
         <label>{{ t('نام بانک', 'Bank') }}<SearchSelect v-model="form.bankId" :options="bankChoices" :empty-label="t('ندارد', 'None')" :aria-label="t('نام بانک', 'Bank')" /></label>
-        <label>{{ t('نام شعبه', 'Branch') }}<input v-model="form.branchName" maxlength="100" /></label>
+        <label>{{ t('نام شعبه', 'Branch') }}<VoiceInput v-model="form.branchName" maxlength="100" :locale="locale" /></label>
         <label>{{ t('شماره حساب', 'Account number') }}<input v-model="form.accountNumber" dir="ltr" maxlength="40" /></label>
         <label class="wide">{{ t('شماره شبا', 'Sheba (IBAN)') }}<input v-model="form.sheba" dir="ltr" placeholder="IR00 0000 0000 0000 0000 0000 00" maxlength="40" />
           <small class="muted">{{ t('وقتی بانک صادرکنندهٔ چک با بانک ذینفع متفاوت است، شبا روی حواله‌کرد چک می‌آید.', 'Used on the cheque when the paying bank differs from the beneficiary\'s bank.') }}</small>

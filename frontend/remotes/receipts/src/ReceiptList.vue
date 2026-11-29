@@ -19,6 +19,7 @@ import { depositMethodName } from './depositMethods'
 import NoteReceiptPrint from './NoteReceiptPrint.vue'
 import { attachmentNames, checkNames, formNames, maturityNames, reasonNames, type NoteChecks, type NoteReceipt, type NoteTerms } from './notes'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Instrument {
   id: string; kind: string; number: string | null; bankName: string | null; amount: number; currency: string; amountInRial: number
@@ -282,7 +283,7 @@ onMounted(async () => {
         <button v-if="!cancel.open" type="button" class="tr-secondary" @click="cancel.open = true">{{ t('ابطال رسید', 'Cancel receipt') }}</button>
         <template v-else>
           <label>{{ t('تاریخ ابطال', 'Date') }} <DateInput v-model="cancel.date" :locale="locale" /></label>
-          <label style="flex: 1">{{ t('علت ابطال', 'Reason') }} <input v-model="cancel.reason" /></label>
+          <label style="flex: 1">{{ t('علت ابطال', 'Reason') }} <VoiceInput v-model="cancel.reason" :locale="locale" /></label>
           <button type="button" @click="confirmCancel">{{ t('تایید ابطال', 'Confirm') }}</button>
           <button type="button" class="tr-secondary" @click="cancel.open = false">{{ t('انصراف', 'Back') }}</button>
         </template>
