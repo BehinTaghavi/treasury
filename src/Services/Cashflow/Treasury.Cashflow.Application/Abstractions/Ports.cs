@@ -25,6 +25,9 @@ public interface IInstrumentRepository
     /// <summary>The cheques and notes received on one receipt, in the order they were entered.</summary>
     Task<IReadOnlyList<Instrument>> ListByReceiptAsync(Guid receiptId, CancellationToken cancellationToken);
 
+    /// <summary>The cheques and notes issued on one payment sheet, in the order they were entered.</summary>
+    Task<IReadOnlyList<Instrument>> ListByPaymentAsync(Guid paymentId, CancellationToken cancellationToken);
+
     /// <summary>The latest state of the cheques and notes of several receipts (the «وضعیت» column of the receipts list).</summary>
     Task<IReadOnlyList<ReceiptChequeStatus>> ListStatusesByReceiptsAsync(IReadOnlyCollection<Guid> receiptIds, CancellationToken cancellationToken);
 }
@@ -72,6 +75,23 @@ public interface IReceiptRepository
 
     /// <summary>Receipts of a year, newest first; of one kind or all.</summary>
     Task<IReadOnlyList<Receipt>> ListAsync(int fiscalYear, ReceiptKind? kind, CancellationToken cancellationToken);
+}
+
+/// <summary>Payment sheets («برگ پرداخت») of one fiscal year, numbered per kind.</summary>
+public interface IPaymentRepository
+{
+    Task<Treasury.Cashflow.Domain.Payments.Payment?> GetAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>The next serial number of <paramref name="kind"/> in <paramref name="fiscalYear"/>; taken numbers are never reused.</summary>
+    Task<int> NextNumberAsync(int fiscalYear, Treasury.Cashflow.Domain.Payments.PaymentKind kind, CancellationToken cancellationToken);
+
+    /// <summary>The date of the latest sheet of <paramref name="kind"/> in <paramref name="fiscalYear"/>; null when there is none.</summary>
+    Task<FiscalDate?> LastDateAsync(int fiscalYear, Treasury.Cashflow.Domain.Payments.PaymentKind kind, CancellationToken cancellationToken);
+
+    Task AddAsync(Treasury.Cashflow.Domain.Payments.Payment payment, CancellationToken cancellationToken);
+
+    /// <summary>Sheets of a year, newest first; of one kind or all.</summary>
+    Task<IReadOnlyList<Treasury.Cashflow.Domain.Payments.Payment>> ListAsync(int fiscalYear, Treasury.Cashflow.Domain.Payments.PaymentKind? kind, CancellationToken cancellationToken);
 }
 
 /// <summary>The company's codes of the fixed accounts of the voucher template (owner's report no. 4, item 8).</summary>
@@ -141,6 +161,23 @@ public interface IChequeBookRepository
     Task<IReadOnlyList<ChequeBook>> ListAsync(Guid? bankAccountId, bool includeInactive, CancellationToken cancellationToken);
 }
 
+/// <summary>Batches of blank promissory notes («دفتر سفته‌های سفید»), with their used serials.</summary>
+public interface IBlankNoteBookRepository
+{
+    /// <summary>Loads the batch locked for update until the transaction ends (SELECT … FOR UPDATE).</summary>
+    Task<Treasury.Cashflow.Domain.Payments.BlankNoteBook?> GetForUpdateAsync(Guid id, CancellationToken cancellationToken);
+
+    Task AddAsync(Treasury.Cashflow.Domain.Payments.BlankNoteBook book, CancellationToken cancellationToken);
+
+    /// <summary>Saves the batch and its newly used serials. Version-checked.</summary>
+    Task SaveAsync(Treasury.Cashflow.Domain.Payments.BlankNoteBook book, CancellationToken cancellationToken);
+
+    /// <summary>Removes a batch none of whose notes was used. Version-checked.</summary>
+    Task DeleteAsync(Treasury.Cashflow.Domain.Payments.BlankNoteBook book, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<Treasury.Cashflow.Domain.Payments.BlankNoteBook>> ListAsync(bool includeInactive, CancellationToken cancellationToken);
+}
+
 /// <summary>Cheque types (print designs) of our bank accounts, with their scans.</summary>
 public interface IChequeFormatRepository
 {
@@ -176,6 +213,9 @@ public interface IBankAccountLookup
 
     /// <summary>Tells accounts-svc a cheque book or cheque type is about to name the account, so it is never deleted.</summary>
     Task MarkInUseAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>The backup account («حساب پشتیبان») of a main account, if it has one. Stand-ins that do not know backups answer none.</summary>
+    Task<Guid?> BackupOfAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<Guid?>(null);
 }
 
 /// <summary>Answered by the Fiscal Periods context: may operations be recorded on this date? (rule R2)</summary>
@@ -202,12 +242,15 @@ public interface ICurrentUser
 }
 
 /// <summary>What requests-svc says about a payment request (answer to Q36: an endorsed cheque pays an approved request).</summary>
+/// <param name="Date">The request's date as Jalali text; <paramref name="Method"/> its «نوع پرداخت» (requests-svc PaymentMethod).</param>
 public sealed record PaymentRequestFact(
     Guid Id, int Number, string State, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId, string Purpose, decimal Amount,
-    string Currency, decimal PaidAmount);
+    string Currency, decimal PaidAmount, string? Date = null, string? Method = null, string? Reference1 = null, string? Reference2 = null,
+    Guid? DepartmentId = null, string? RequesterName = null, bool HasMainBeneficiaries = false, string? TransferAccount = null, string? CardNumber = null);
 
-/// <summary>A payment made by a received cheque on a request; <see cref="Key"/> makes a repeated call harmless.</summary>
-public sealed record RequestPaymentInput(string Key, Guid InstrumentId, string Reference, decimal Amount, string Currency, string Date);
+/// <summary>A payment made on a request (an endorsed cheque or a payment sheet); <see cref="Key"/> makes a repeated call harmless.</summary>
+/// <param name="Kind">What paid it: "EndorsedCheque", or the kind of payment sheet ("Cheques", "Cash", "Notes").</param>
+public sealed record RequestPaymentInput(string Key, Guid? InstrumentId, string Reference, decimal Amount, string Currency, string Date, string Kind = "EndorsedCheque");
 
 /// <summary>Payment requests in requests-svc, over its API (ADR 0001).</summary>
 public interface IPaymentRequestLookup
@@ -218,4 +261,73 @@ public interface IPaymentRequestLookup
     Task RecordPaymentAsync(Guid requestId, RequestPaymentInput payment, CancellationToken cancellationToken);
 
     Task ReversePaymentAsync(Guid requestId, string paymentKey, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives back <paramref name="amount"/> of the payment <paramref name="paymentKey"/> (a cancelled cheque of a payment sheet, owner's answer
+    /// to QP12): the request is to be paid again by that much. <paramref name="reversalKey"/> makes a repeated call harmless.
+    /// </summary>
+    Task ReversePartAsync(Guid requestId, string paymentKey, decimal amount, string reversalKey, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Part reversals are not supported by this adapter.");
+}
+
+/// <summary>Petty cash statements («ثبت پرداخت های تنخواه گردان») of one fiscal year, numbered per year.</summary>
+public interface IPettyCashStatementRepository
+{
+    Task<Treasury.Cashflow.Domain.PettyCash.PettyCashStatement?> GetAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>The next serial number in <paramref name="fiscalYear"/>; taken numbers are never reused.</summary>
+    Task<int> NextNumberAsync(int fiscalYear, CancellationToken cancellationToken);
+
+    /// <summary>The date of the petty cash's latest statement other than <paramref name="except"/>; null when there is none.</summary>
+    Task<FiscalDate?> LastDateAsync(Guid fundId, Guid? except, CancellationToken cancellationToken);
+
+    Task AddAsync(Treasury.Cashflow.Domain.PettyCash.PettyCashStatement statement, CancellationToken cancellationToken);
+
+    /// <summary>Saves a changed draft, a recording or a replenishment link. Version-checked.</summary>
+    Task SaveAsync(Treasury.Cashflow.Domain.PettyCash.PettyCashStatement statement, CancellationToken cancellationToken);
+
+    /// <summary>Statements of a year, newest first; of one petty cash or all.</summary>
+    Task<IReadOnlyList<Treasury.Cashflow.Domain.PettyCash.PettyCashStatement>> ListAsync(int fiscalYear, Guid? fundId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// What the petty cash form needs from Basic Information over the APIs (ADR 0001): the petty cash from accounts-svc, and the تفصیل of a
+/// beneficiary from reference-svc (the replenishment request is paid to the holder). Null: unknown.
+/// </summary>
+public interface IPettyCashLookup
+{
+    Task<Treasury.Cashflow.Domain.PettyCash.PettyCashFact?> FundAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<string?> BeneficiaryDetailCodeAsync(Guid beneficiaryId, CancellationToken cancellationToken);
+}
+
+/// <summary>The replenishment request («ترمیم تنخواه گردان») registered in requests-svc for a recorded petty cash statement.</summary>
+/// <param name="Method">requests-svc PaymentMethod: Cash, CurrentCheque or CardToCard.</param>
+public sealed record ReplenishmentRequestInput(
+    string Date, Guid RequesterId, Guid BeneficiaryId, Guid PurposeGroupId, string Purpose, decimal Amount, string Method, string? CardNumber, int Priority,
+    string? Note);
+
+/// <summary>Registers payment requests in requests-svc; the same idempotency key always answers with the same request.</summary>
+public interface IReplenishmentRequests
+{
+    Task<(Guid Id, int Number)> RegisterAsync(ReplenishmentRequestInput input, string idempotencyKey, CancellationToken cancellationToken);
+}
+
+/// <summary>The opening balance («موجودی اول دوره») accounts-svc keeps for an account: for the year, or carried from the latest earlier one.</summary>
+public sealed record OpeningBalanceFact(decimal Amount, FiscalDate Date);
+
+/// <summary>Answered by accounts-svc. Null: no opening balance was ever entered for the account.</summary>
+public interface IOpeningBalanceLookup
+{
+    Task<OpeningBalanceFact?> FindAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid accountId, int fiscalYear, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// What cashflow-svc recorded on a bank account or cash desk from <paramref name="from"/> on, in the account's currency (see
+/// <see cref="Treasury.Cashflow.Domain.Balances.AccountBalance"/>): receipts, collected cheques, payments, current cheques, post-dated cheques
+/// due by <paramref name="today"/>, and backup-account top-ups. Cancelled receipts and cheques do not count.
+/// </summary>
+public interface IBalanceMovements
+{
+    Task<decimal> SinceAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid accountId, FiscalDate from, FiscalDate today, CancellationToken cancellationToken);
 }

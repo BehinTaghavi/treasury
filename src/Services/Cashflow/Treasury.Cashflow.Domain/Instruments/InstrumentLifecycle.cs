@@ -73,6 +73,8 @@ public static class InstrumentLifecycle
         new(InstrumentDirection.Issued, InstrumentState.Issued, InstrumentAction.Deliver, InstrumentState.Delivered, AnyKind, "Check_deliv_m: 21 -> 22"),
         new(InstrumentDirection.Issued, InstrumentState.BeingIssued, InstrumentAction.Cancel, InstrumentState.Cancelled, AnyKind, "Check_Print_single: 20 -> 26"),
         new(InstrumentDirection.Issued, InstrumentState.Issued, InstrumentAction.Cancel, InstrumentState.Cancelled, AnyKind, "Check_Print_single: 21 -> 26"),
+        // Owner's answer to QP12 (29 Nov 2026), «ابطال و تعویض»: the beneficiary hands the cheque back and it is cancelled (and paid again).
+        new(InstrumentDirection.Issued, InstrumentState.Delivered, InstrumentAction.Cancel, InstrumentState.Cancelled, AnyKind, "Owner's answer to QP12: a cheque handed back"),
 
         // Issued: a post-dated cheque, instalment or note reaching maturity is reclassified (no state change). Old: Ctocash, D3, D5.
         new(InstrumentDirection.Issued, InstrumentState.Issued, InstrumentAction.RecordMatured, InstrumentState.Issued, k => k != InstrumentKind.OrdinaryCheque, "Check_longtocash_m: Ctocash = True"),

@@ -13,7 +13,8 @@ public sealed record ChangeRequest(long Version, string? Reason = null);
 /// <summary>A payment against an approved request, sent by cashflow-svc when a received cheque is endorsed (answer to Q36).</summary>
 public sealed record PaymentInput(string Key, string Kind, Guid? InstrumentId, string? Reference, decimal Amount, string Currency, string Date);
 
-public sealed record ReversePaymentInput(string Key);
+/// <param name="Amount">Part of the payment given back (a cancelled cheque of a sheet); null: all of it.</param>
+public sealed record ReversePaymentInput(string Key, decimal? Amount = null);
 
 public static class Endpoints
 {
@@ -65,7 +66,7 @@ public static class Endpoints
             ToHttp(await u.RecordPaymentAsync(new(Key(http), id, p.Key, p.Kind, p.InstrumentId, p.Reference, p.Amount, p.Currency, p.Date), ct).ConfigureAwait(false)));
 
         api.MapPost("/{id:guid}/payments/reverse", async (Guid id, ReversePaymentInput p, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
-            ToHttp(await u.ReversePaymentAsync(Key(http), id, p.Key, ct).ConfigureAwait(false)));
+            ToHttp(await u.ReversePaymentAsync(Key(http), id, p.Key, ct, p.Amount).ConfigureAwait(false)));
     }
 
     private static string Key(HttpRequest http) => http.Headers["Idempotency-Key"].ToString();

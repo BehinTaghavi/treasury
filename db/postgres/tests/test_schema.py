@@ -183,7 +183,8 @@ def test_the_scripts_can_run_again_over_data_that_uses_the_newest_states_account
             for state in ("SayadRegistered", "InLegal"):                                   # states of 033
                 insert_instrument(c, 1405, state=state)
             for key in ("ProtestedChequesInLegal", "GuaranteeChequesInLegal",              # fixed accounts of 035
-                        "GuaranteeNotesForCompany", "NotesInCollection"):                  # and of 039 and 041
+                        "GuaranteeNotesForCompany", "NotesInCollection",                   # and of 039 and 041
+                        "NotesPayable", "GuaranteeChequesByCompany", "GuaranteeNotesByCompany"):  # and of 043
                 c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES (%s, '1')", (key,))
             c.execute(                                                                     # receipt kind of 039
                 """INSERT INTO cashflow.receipt (fiscal_year, id, kind, number, receipt_date, payer_id, payer_name, payer_detail_code,
@@ -198,6 +199,9 @@ def test_the_scripts_can_run_again_over_data_that_uses_the_newest_states_account
                    VALUES (1405, %s, 'BankDeposit', 1, '2026-11-18', %s, 'payer', '200015', %s, 'sales', 'sales', 'clerk', 'BankAccount', %s, 'Paya', 1000,
                            'IRR', 1000, 'Recorded', 'IR062960000000100324200001')""",
                 (uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()))
+            c.execute(                                                                     # voucher source of 044
+                """INSERT INTO cashflow.voucher (fiscal_year, id, source, source_id, step, operation, voucher_date, lines, total_rial, confirmed_by, confirmed_at)
+                   VALUES (1405, %s, 'PettyCash', %s, 0, 'پرداخت تنخواه گردان', '2026-11-29', '[]', 1, 'test', now())""", (uuid.uuid4(), uuid.uuid4()))
         again = subprocess.run([str(HERE / "apply.sh"), name], env=env, capture_output=True, text=True)
         assert again.returncode == 0, again.stderr
         with psycopg.connect(psycopg.conninfo.make_conninfo(db, dbname=name)) as c:
@@ -944,3 +948,108 @@ def test_signatories_are_unique_and_a_signature_rule_keeps_its_numbers_together(
                 c.execute("SELECT 1 FROM reference.signatory")
         c.rollback()
 
+
+
+def test_a_payment_sheet_is_numbered_once_per_kind_written_once_and_has_its_voucher(db):
+    # 043_cashflow_payments.sql: payment sheets («برگ پرداخت») of cheques, cash and notes; their vouchers are step 0 like a receipt's.
+    add = """INSERT INTO cashflow.payment (fiscal_year, id, kind, number, payment_date, payment_request_id, beneficiary_detail_code, total, currency,
+                 total_rial, state, data, recorded_by, recorded_at)
+             VALUES (1405, %s, %s, %s, '2026-11-29', %s, '300001', 1000, 'IRR', 1000, 'Recorded', '{}', 'treasurer', now())"""
+    voucher = """INSERT INTO cashflow.voucher (fiscal_year, id, source, source_id, step, operation, voucher_date, lines, total_rial, confirmed_by, confirmed_at)
+                 VALUES (1405, %s, 'Payment', %s, %s, 'پرداخت نقدی', '2026-11-29', '[]', 1000, 'treasurer', now())"""
+    with psycopg.connect(db) as c:
+        names = {r[0] for r in c.execute("SELECT relname FROM pg_class WHERE relname LIKE 'payment_fy14%'")}
+        assert {"payment_fy1404", "payment_fy1405"} <= names
+        c.execute("SET ROLE cashflow_svc")
+        sheet = uuid.uuid4()
+        c.execute(add, (sheet, "Cash", 1, uuid.uuid4()))
+        c.execute(add, (uuid.uuid4(), "Cheques", 1, uuid.uuid4()))          # every kind has its own numbers
+        c.execute(voucher, (uuid.uuid4(), sheet, 0))
+        for statement, args, error in (
+            (add, (uuid.uuid4(), "Cash", 1, uuid.uuid4()), psycopg.errors.UniqueViolation),       # a number once per kind and year
+            (add, (uuid.uuid4(), "Wire", 2, uuid.uuid4()), psycopg.errors.CheckViolation),        # an unknown kind (046 added Transfer)
+            (voucher, (uuid.uuid4(), uuid.uuid4(), 1), psycopg.errors.CheckViolation),            # a sheet's voucher is step 0
+            (voucher, (uuid.uuid4(), sheet, 0), psycopg.errors.UniqueViolation),                  # and confirmed once
+            ("UPDATE cashflow.payment SET total = 1", (), psycopg.errors.InsufficientPrivilege),   # written once
+            ("DELETE FROM cashflow.payment", (), psycopg.errors.InsufficientPrivilege),
+        ):
+            with pytest.raises(error):
+                with c.transaction():
+                    c.execute(statement, args)
+        c.execute("INSERT INTO cashflow.payment_number (fiscal_year, kind, last_number) VALUES (1405, 'Notes', 1)")
+        c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES ('NotesPayable', '3101') "
+                  "ON CONFLICT (account_key) DO NOTHING")
+        c.rollback()
+
+
+def test_a_petty_cash_statement_is_numbered_once_a_year_changed_but_not_deleted_and_has_its_voucher(db):
+    # 044_cashflow_petty_cash.sql: «ثبت پرداخت های تنخواه گردان», drafts and recorded statements, a voucher at step 0.
+    add = """INSERT INTO cashflow.petty_cash_statement (fiscal_year, id, number, statement_date, fund_id, holder_detail_code, approved_total, state, data)
+             VALUES (1405, %s, %s, '2026-11-29', %s, '500001', 1000, %s, '{}')"""
+    voucher = """INSERT INTO cashflow.voucher (fiscal_year, id, source, source_id, step, operation, voucher_date, lines, total_rial, confirmed_by, confirmed_at)
+                 VALUES (1405, %s, 'PettyCash', %s, %s, 'پرداخت تنخواه گردان', '2026-11-29', '[]', 1000, 'treasurer', now())"""
+    with psycopg.connect(db) as c:
+        names = {r[0] for r in c.execute("SELECT relname FROM pg_class WHERE relname LIKE 'petty_cash_statement_fy14%'")}
+        assert {"petty_cash_statement_fy1404", "petty_cash_statement_fy1405"} <= names
+        c.execute("SET ROLE cashflow_svc")
+        sheet = uuid.uuid4()
+        c.execute(add, (sheet, 1, uuid.uuid4(), "Draft"))
+        c.execute("UPDATE cashflow.petty_cash_statement SET state = 'Recorded', version = version + 1 WHERE id = %s", (sheet,))
+        c.execute(voucher, (uuid.uuid4(), sheet, 0))
+        for statement, args, error in (
+            (add, (uuid.uuid4(), 1, uuid.uuid4(), "Draft"), psycopg.errors.UniqueViolation),       # a number once a year
+            (add, (uuid.uuid4(), 2, uuid.uuid4(), "Paid"), psycopg.errors.CheckViolation),
+            (voucher, (uuid.uuid4(), uuid.uuid4(), 3), psycopg.errors.CheckViolation),              # step 0
+            ("DELETE FROM cashflow.petty_cash_statement", (), psycopg.errors.InsufficientPrivilege),
+        ):
+            with pytest.raises(error):
+                with c.transaction():
+                    c.execute(statement, args)
+        c.rollback()
+
+
+def test_a_blank_note_is_used_once_a_batch_keeps_its_range_and_used_notes_stay(db):
+    # 045_cashflow_blank_notes.sql: «دفتر سفته‌های سفید» (owner's answer to QP10).
+    book = """INSERT INTO cashflow.blank_note_book (id, first_serial, last_serial, serial_digits, ceiling, purchased_on)
+              VALUES (%s, %s, %s, %s, %s, '2026-11-22')"""
+    sheet = "INSERT INTO cashflow.blank_note_sheet (blank_note_book_id, serial, sheet_use, reason) VALUES (%s, %s, %s, %s)"
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE cashflow_svc")
+        a, b = uuid.uuid4(), uuid.uuid4()
+        c.execute(book, (a, 4501, 4510, 7, 500_000_000))
+        c.execute(book, (b, 7001, 7010, 4, 1_000))
+        c.execute(sheet, (a, 4501, "Issued", None))
+        c.execute(sheet, (a, 4502, "Voided", "مخدوش شد"))
+        c.execute("DELETE FROM cashflow.blank_note_book WHERE id = %s", (b,))   # an unused batch may go
+        for statement, args, error in (
+            (sheet, (a, 4501, "Issued", None), psycopg.errors.UniqueViolation),            # a note once
+            (sheet, (a, 4503, "Voided", None), psycopg.errors.CheckViolation),             # a voided note has its reason
+            (sheet, (a, 4504, "Issued", "x"), psycopg.errors.CheckViolation),
+            (sheet, (a, 4505, "Lost", None), psycopg.errors.CheckViolation),
+            (book, (uuid.uuid4(), 10, 9, 2, 1), psycopg.errors.CheckViolation),
+            (book, (uuid.uuid4(), 1, 501, 3, 1), psycopg.errors.CheckViolation),            # at most 500 notes
+            (book, (uuid.uuid4(), 1, 5, 2, 0), psycopg.errors.CheckViolation),              # a ceiling above zero
+            ("DELETE FROM cashflow.blank_note_book WHERE id = %s", (a,), psycopg.errors.ForeignKeyViolation),
+            ("DELETE FROM cashflow.blank_note_sheet", (), psycopg.errors.InsufficientPrivilege),
+            ("UPDATE cashflow.blank_note_sheet SET reason = 'x'", (), psycopg.errors.InsufficientPrivilege),
+        ):
+            with pytest.raises(error):
+                with c.transaction():
+                    c.execute(statement, args)
+        c.rollback()
+
+
+def test_a_transfer_sheet_is_a_payment_kind_numbered_on_its_own(db):
+    # 046_cashflow_transfer_payments.sql: «نقل و انتقال» and «کارت به کارت» (owner's answer to QP11).
+    add = """INSERT INTO cashflow.payment (fiscal_year, id, kind, number, payment_date, payment_request_id, beneficiary_detail_code, total, currency,
+                                         total_rial, state, data, recorded_by, recorded_at)
+             VALUES (1405, %s, %s, 1, '2026-11-29', %s, '300001', 1000, 'IRR', 1000, 'Recorded', '{}', 'treasurer', now())"""
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE cashflow_svc")
+        c.execute(add, (uuid.uuid4(), "Transfer", uuid.uuid4()))
+        c.execute("INSERT INTO cashflow.payment_number (fiscal_year, kind, last_number) VALUES (1405, 'Transfer', 1)")
+        for statement, args in ((add, (uuid.uuid4(), "Transfer", uuid.uuid4())), (add, (uuid.uuid4(), "Wire", uuid.uuid4()))):
+            with pytest.raises((psycopg.errors.UniqueViolation, psycopg.errors.CheckViolation)):
+                with c.transaction():
+                    c.execute(statement, args)
+        c.rollback()

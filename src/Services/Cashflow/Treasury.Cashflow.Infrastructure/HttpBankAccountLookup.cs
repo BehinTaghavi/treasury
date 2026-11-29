@@ -34,6 +34,15 @@ public sealed class HttpBankAccountLookup(HttpClient http) : IBankAccountLookup
         }
     }
 
+    private sealed record Listed(Guid Id, Guid? MainAccountId, bool IsActive);
+
+    /// <summary>accounts-svc keeps the main account on the backup («حساب پشتیبان»); the list is read to find it (a handful of accounts).</summary>
+    public async Task<Guid?> BackupOfAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var list = await ServiceHttp.GetAsync<Listed[]>(http, "api/accounts/bank-accounts?includeInactive=true", "Accounts.Unavailable", cancellationToken).ConfigureAwait(false) ?? [];
+        return list.FirstOrDefault(a => a.MainAccountId == id && a.IsActive)?.Id;
+    }
+
     public async Task MarkInUseAsync(Guid id, CancellationToken cancellationToken)
     {
         var path = $"api/accounts/bank-accounts/{id}/in-use";

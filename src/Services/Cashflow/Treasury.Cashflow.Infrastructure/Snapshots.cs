@@ -44,7 +44,7 @@ public sealed record InstrumentSnapshot(
         i.IssueDate.Value, i.DueDate?.Value, i.Counterparty.Id, i.Counterparty.DisplayName, i.Purpose, i.Destination,
         i.State, i.OriginFiscalYear,
         i.History.Select(h => new HistorySnapshot(h.Action, h.From, h.To, h.Date.Value, h.UserId, h.Reference, h.Note, StepDetailsSnapshot.From(h.Details))).ToList(),
-        version, i.ReceiptId, i.Direction == InstrumentDirection.Received ? i.Details : null, i.Counterparty.DetailCode, i.CollectionAccountId,
+        version, i.ReceiptId, i.Direction == InstrumentDirection.Received || i.Kind.IsNote() ? i.Details : null, i.Counterparty.DetailCode, i.CollectionAccountId,
         i.SayadRegistration?.At, i.SayadRegistration?.UserId);
 
     public Instrument ToDomain() => Instrument.Restore(
@@ -122,6 +122,18 @@ public sealed record ChequeBookSnapshot(
         SayadMiddle is { } m && SayadFirstSerial is { } s ? ChequeBookSayad.Restore(m, s) : null, PartlyUsed, SerialDigits);
 }
 
+public sealed record BlankNoteBookSnapshot(
+    Guid Id, long FirstSerial, long LastSerial, int SerialDigits, decimal Ceiling, DateOnly PurchasedOn, string? PurchasedFrom, bool IsActive,
+    IReadOnlyDictionary<long, Treasury.Cashflow.Domain.Payments.BlankNoteSheet> Used, long Version)
+{
+    public static BlankNoteBookSnapshot From(Treasury.Cashflow.Domain.Payments.BlankNoteBook b, long version) =>
+        new(b.Id, b.FirstSerial, b.LastSerial, b.SerialDigits, b.Ceiling, b.PurchasedOn.Value, b.PurchasedFrom, b.IsActive,
+            new Dictionary<long, Treasury.Cashflow.Domain.Payments.BlankNoteSheet>(b.UsedSerials), version);
+
+    public Treasury.Cashflow.Domain.Payments.BlankNoteBook ToDomain() => Treasury.Cashflow.Domain.Payments.BlankNoteBook.Restore(
+        Id, FirstSerial, LastSerial, SerialDigits, Ceiling, new FiscalDate(PurchasedOn), PurchasedFrom, IsActive, Used, Version);
+}
+
 public sealed record ChequeFormatSnapshot(Guid Id, int Number, Guid? BankAccountId, ChequePrintType PrintType, string? ImageType, bool IsActive, long Version)
 {
     public static ChequeFormatSnapshot From(ChequeFormat f, long version) => new(f.Id, f.Number, f.BankAccountId, f.PrintType, f.ImageType, f.IsActive, version);
@@ -156,3 +168,57 @@ public sealed class FiscalDateJsonConverter : JsonConverter<FiscalDate>
         writer.WriteStringValue(value.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
     }
 }
+
+/// <summary>Flat, storable form of a payment sheet («برگ پرداخت»); dates are ISO dates. Kept as JSON in cashflow.payment.data.</summary>
+public sealed record PaymentSnapshot(
+    Guid Id, Treasury.Cashflow.Domain.Payments.PaymentKind Kind, int FiscalYear, int Number, DateOnly Date, Guid RequestId, int RequestNumber, DateOnly RequestDate,
+    string RequestMethod, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId, string PurposeGroupName, string Purpose, string? Reference1,
+    string? Reference2, Guid? DepartmentId, string? RequesterName, string Currency, string? Note, string RecordedBy, DateTimeOffset RecordedAt, Guid? CashDeskId,
+    decimal? Amount, decimal? RateToRial, IReadOnlyList<Guid> InstrumentIds, Treasury.Cashflow.Domain.Payments.NotePaymentTerms? NoteTerms,
+    IReadOnlyList<ReceiptSigner>? Signers, decimal Total, decimal TotalRial, Treasury.Cashflow.Domain.Payments.PaymentState State, long Version,
+    Guid? BankAccountId = null, IReadOnlyList<Treasury.Cashflow.Domain.Payments.CollectivePayment>? Collective = null,
+    IReadOnlyList<Treasury.Cashflow.Domain.Payments.VoucherAdjustment>? Adjustments = null, Treasury.Cashflow.Domain.Payments.TransferDetails? Transfer = null)
+{
+    public static PaymentSnapshot From(Treasury.Cashflow.Domain.Payments.Payment p, long version) => new(
+        p.Id, p.Kind, p.FiscalYear, p.Number, p.Date.Value, p.RequestId, p.RequestNumber, p.RequestDate.Value, p.RequestMethod, p.Beneficiary.DetailCode ?? string.Empty,
+        p.Beneficiary.DisplayName, p.PurposeGroupId, p.PurposeGroupName, p.Purpose, p.Reference1, p.Reference2, p.DepartmentId, p.RequesterName, p.Currency, p.Note,
+        p.RecordedBy, p.RecordedAt, p.CashDeskId, p.Amount?.Amount, p.Amount?.RateToRial, [.. p.InstrumentIds], p.NoteTerms, p.Signers, p.Total, p.TotalRial, p.State,
+        version, p.BankAccountId, p.Extras.CollectiveList, p.Extras.AdjustmentList, p.Transfer);
+
+    public Treasury.Cashflow.Domain.Payments.Payment ToDomain()
+    {
+        var request = new Treasury.Cashflow.Domain.Payments.PaidRequestFact(
+            RequestId, RequestNumber, new FiscalDate(RequestDate), "Approved", RequestMethod, BeneficiaryDetailCode, BeneficiaryName, PurposeGroupId, Purpose, Total,
+            Currency, 0, Reference1, Reference2, DepartmentId, RequesterName);
+        var header = new Treasury.Cashflow.Domain.Payments.PaymentHeader(
+            new FiscalDate(Date), request, new PurposeGroupFact(PurposeGroupId, PurposeGroupName, false, true), new FiscalDate(Date), null, Note);
+        var amount = Amount is { } a ? (Currency == Money.Rial ? Money.Rials(a) : Money.Foreign(a, Currency, RateToRial ?? 0)) : null;
+        return Treasury.Cashflow.Domain.Payments.Payment.Restore(
+            Id, Kind, Number, header, RecordedBy, RecordedAt, CashDeskId, amount, InstrumentIds, NoteTerms, Signers, Total, TotalRial, State, Version, BankAccountId,
+            new Treasury.Cashflow.Domain.Payments.PaymentExtras(Collective, Adjustments), Transfer);
+    }
+}
+
+/// <summary>Storable form of a petty cash statement; dates are ISO dates. Kept as JSON in cashflow.petty_cash_statement.data.</summary>
+public sealed record PettyCashStatementSnapshot(
+    Guid Id, int FiscalYear, int Number, DateOnly Date, Guid FundId, string HolderDetailCode, string HolderName, string? FundLedgerAccountCode, decimal FundAmount,
+    decimal PayCeiling, string RecordedBy, string? Note, IReadOnlyList<PettyCashLineSnapshot> Lines, Treasury.Cashflow.Domain.PettyCash.PettyCashStatementState State,
+    string? FinalisedBy, DateTimeOffset? FinalisedAt, Guid? ReplenishmentRequestId, int? ReplenishmentRequestNumber, long Version, bool VoucherConfirmed = false,
+    IReadOnlyList<Treasury.Cashflow.Domain.PettyCash.PettyCashReopening>? Reopenings = null)
+{
+    public static PettyCashStatementSnapshot From(Treasury.Cashflow.Domain.PettyCash.PettyCashStatement s, long version) => new(
+        s.Id, s.FiscalYear, s.Number, s.Date.Value, s.FundId, s.HolderDetailCode, s.HolderName, s.FundLedgerAccountCode, s.FundAmount, s.PayCeiling, s.RecordedBy,
+        s.Note, s.Lines.Select(l => new PettyCashLineSnapshot(l.PaymentDate.Value, l.PurposeGroupId, l.PurposeGroupName, l.Purpose, l.Amount, l.LedgerAccountCode,
+            l.Detail1Code, l.Detail2Code, l.Reference1, l.Reference2, l.Approved)).ToList(),
+        s.State, s.FinalisedBy, s.FinalisedAt, s.ReplenishmentRequestId, s.ReplenishmentRequestNumber, version, s.VoucherConfirmed, [.. s.Reopenings]);
+
+    public Treasury.Cashflow.Domain.PettyCash.PettyCashStatement ToDomain() => Treasury.Cashflow.Domain.PettyCash.PettyCashStatement.Restore(
+        Id, Number, new FiscalDate(Date), FundId, HolderDetailCode, HolderName, FundLedgerAccountCode, FundAmount, PayCeiling, RecordedBy, Note,
+        Lines.Select(l => new Treasury.Cashflow.Domain.PettyCash.PettyCashLine(new FiscalDate(l.PaymentDate), l.PurposeGroupId, l.PurposeGroupName, l.Purpose, l.Amount,
+            l.LedgerAccountCode, l.Detail1Code, l.Detail2Code, l.Reference1, l.Reference2, l.Approved)),
+        State, FinalisedBy, FinalisedAt, ReplenishmentRequestId, ReplenishmentRequestNumber, Version, VoucherConfirmed, Reopenings);
+}
+
+public sealed record PettyCashLineSnapshot(
+    DateOnly PaymentDate, Guid PurposeGroupId, string PurposeGroupName, string Purpose, decimal Amount, string? LedgerAccountCode, string? Detail1Code,
+    string? Detail2Code, string? Reference1, string? Reference2, bool Approved);

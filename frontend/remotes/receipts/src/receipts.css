@@ -1,7 +1,8 @@
 /* Shared by the receipt screens (same look as the Basic Information screens). */
 h3 { margin: 0 0 .5rem; }
 .tr-form { display: grid; gap: .75rem; margin: 1rem 0; }
-fieldset { border: 1px solid #e4e7eb; border-radius: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .75rem; align-items: end; padding: .75rem; margin: 0; }
+/* min-width 0: a fieldset is as wide as its content by default, which pushed wide tables past a phone's width (ADR 0006). */
+fieldset { min-width: 0; border: 1px solid #e4e7eb; border-radius: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .75rem; align-items: end; padding: .75rem; margin: 0; }
 legend { font-weight: 600; padding: 0 .25rem; }
 label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
 .wide { grid-column: span 2; }
@@ -48,3 +49,4 @@ fieldset.tr-block { display: block; }
 .tr-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: .4rem 1.5rem; margin-top: .75rem; padding: .75rem; background: #fff;
   border: 1px solid #e4e7eb; border-radius: 6px; font-size: .9rem; }
 @media (max-width: 720px) { .wide { grid-column: auto; } }
+.tr-secondary.danger { color: #b42318; border-color: #b42318; }

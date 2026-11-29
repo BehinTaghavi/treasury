@@ -16,6 +16,8 @@ export default defineConfig({
       dts: false,
       exposes: {
         './Receipts': './src/Receipts.vue',
+        // Payments (29 Nov 2026): the same service (cashflow-svc) and the same building blocks (vouchers, notes, print sheets) as the receipts.
+        './Payments': './src/payments/Payments.vue',
       },
       shared: {
         vue: { singleton: true, requiredVersion: '^3.5.0' },

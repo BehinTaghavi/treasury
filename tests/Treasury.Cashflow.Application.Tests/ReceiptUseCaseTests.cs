@@ -30,6 +30,9 @@ public sealed class FakeReceiptReference : IReceiptReferenceLookup
 {
     public static readonly Guid SalesGroup = Guid.NewGuid();
     public static readonly Guid PaymentGroup = Guid.NewGuid();
+
+    /// <summary>«ترمیم تنخواه گردان»: a payment group that books the petty cash account 1103.</summary>
+    public static readonly Guid TopUpGroup = Guid.NewGuid();
     public static readonly Guid Mellat = Guid.NewGuid();
     public static readonly Guid Melli = Guid.NewGuid();
 
@@ -52,7 +55,8 @@ public sealed class FakeReceiptReference : IReceiptReferenceLookup
     });
 
     public Task<PurposeGroupFact?> PurposeGroupAsync(Guid id, CancellationToken cancellationToken) => Check(
-        id == SalesGroup ? new PurposeGroupFact(id, "وجوه حاصل فروش", true, true, "4101") : id == PaymentGroup ? new PurposeGroupFact(id, "خرید مواد", false, true, "2101") : null);
+        id == SalesGroup ? new PurposeGroupFact(id, "وجوه حاصل فروش", true, true, "4101") : id == PaymentGroup ? new PurposeGroupFact(id, "خرید مواد", false, true, "2101")
+        : id == TopUpGroup ? new PurposeGroupFact(id, "ترمیم تنخواه گردان", false, true, "1103") : null);
 
     public Task<string?> BankNameAsync(Guid id, CancellationToken cancellationToken) =>
         Check(id == Mellat ? "بانک ملت" : id == Melli ? "بانک ملی" : null);
@@ -97,8 +101,16 @@ public sealed class FakePaymentRequests : IPaymentRequestLookup
 
     public Task<PaymentRequestFact?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(Requests.GetValueOrDefault(id));
 
+    /// <summary>An error code requests-svc answers every payment with, as when it refuses one; null: payments are accepted.</summary>
+    public string? Refuse { get; set; }
+
     public Task RecordPaymentAsync(Guid requestId, RequestPaymentInput payment, CancellationToken cancellationToken)
     {
+        if (Refuse is { } code)
+        {
+            throw new DomainException(code, "requests-svc refused the payment");
+        }
+
         if (!Payments.ContainsKey(payment.Key))
         {
             var r = Requests[requestId];
@@ -107,6 +119,21 @@ public sealed class FakePaymentRequests : IPaymentRequestLookup
             Payments[payment.Key] = (requestId, payment.Amount);
         }
 
+        return Task.CompletedTask;
+    }
+
+    public Task ReversePartAsync(Guid requestId, string paymentKey, decimal amount, string reversalKey, CancellationToken cancellationToken)
+    {
+        if (Payments.ContainsKey(reversalKey))
+        {
+            return Task.CompletedTask;
+        }
+
+        Payments[reversalKey] = (requestId, 0);
+        var (id, paid) = Payments[paymentKey];
+        Payments[paymentKey] = (id, paid - amount);
+        var r = Requests[id];
+        Requests[id] = r with { PaidAmount = r.PaidAmount - amount, State = "Approved" };
         return Task.CompletedTask;
     }
 
