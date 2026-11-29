@@ -13,9 +13,9 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { chequeStateName, createApi, formatAmount, instrumentKindName, normaliseJalali, searchKey, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
-import { useLookups } from './lookups'
+import { useLookups } from '@treasury/cashflow-ui/lookups'
 import { ACCEPT, MAX_BYTES, openLegalFile, sizeText, uploadLegalFile, type LegalFile } from './legalFiles'
-import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 
 interface Step { action: string; to: string; date: string; userId: string; reference: string | null; note: string | null
   details: { accountId: string | null; documentDate: string | null; trackingCode: string | null } | null }
@@ -368,7 +368,7 @@ onMounted(async () => {
   </div>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>
 <style scoped>
 .full { grid-column: 1 / -1; }
 .tr-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .35rem 1.25rem; margin: 0; padding: .6rem .75rem; background: #f8fafc; border-radius: 6px; }

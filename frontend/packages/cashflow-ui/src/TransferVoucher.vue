@@ -63,7 +63,7 @@ onMounted(load)
   </section>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="./forms.css"></style>
 <style scoped>
 .tr-tv { margin-top: .75rem; }
 .tr-tv-one + .tr-tv-one { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #dfe4ec; }

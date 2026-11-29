@@ -16,8 +16,7 @@ export default defineConfig({
       dts: false,
       exposes: {
         './Receipts': './src/Receipts.vue',
-        // The Payments area (owner's report no. 7: the payment side of a bank transfer) belongs to cashflow-svc like the receipts.
-        './Payments': './src/Payments.vue',
+        // «پرداخت‌ها» is a micro-frontend of its own since 29 Nov 2026 (remotes/payments); the screens both share are @treasury/cashflow-ui.
       },
       shared: {
         vue: { singleton: true, requiredVersion: '^3.5.0' },

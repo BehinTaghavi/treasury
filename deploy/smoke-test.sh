@@ -20,6 +20,8 @@ location="$(curl -s -o /dev/null -w '%{redirect_url}' "$base/receipts")"
 [[ "$(status "$base/remotes/receipts/remoteEntry.js")" == 200 ]] || fail "receipts micro-frontend entry missing"
 [[ "$(status "$base/remotes/basic-info/mf-manifest.json")" == 200 ]] || fail "basic information micro-frontend manifest missing"
 [[ "$(status "$base/remotes/requests/mf-manifest.json")" == 200 ]] || fail "payment requests micro-frontend manifest missing"
+[[ "$(status "$base/remotes/payments/mf-manifest.json")" == 200 ]] || fail "payments micro-frontend manifest missing"
+[[ "$(status "$base/remotes/payments/remoteEntry.js")" == 200 ]] || fail "payments micro-frontend entry missing"
 
 # Basic Information (reference-svc -> PostgreSQL as reference_svc): the default lists are there on a new database.
 for _ in $(seq 1 60); do
@@ -77,4 +79,4 @@ curl -sf "$base$path" | grep -q '"state":"DepositedForCollection"' || fail "stat
 curl -sf "$base/api/cashflow/transfer-limits" | grep -q '"method":"Satna","bankId":null,"minPerOrder":2000000000' || fail "transfer limits (schema 049) are not served with the starting figures"
 [[ "$(status "$base/api/cashflow/transfers?year=1405")" == 200 ]] || fail "the list of transfers between bank accounts does not answer"
 
-echo "OK: shell, receipts, basic information and payment requests micro-frontends, Keycloak, and the cashflow, reference, accounts and requests APIs with PostgreSQL work at $base"
+echo "OK: shell, receipts, basic information, payment requests and payments micro-frontends, Keycloak, and the cashflow, reference, accounts and requests APIs with PostgreSQL work at $base"

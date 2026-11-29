@@ -32,17 +32,16 @@
  * deposited only at the destination account of its transfer, which the deposit box then offers alone.
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { COMPANY_LOGO_PATH, COMPANY_PATH, createApi, dueMark, dueWaitsFor, formatAmount, instrumentKindName, normaliseJalali, searchKey, todayJalali, translate,
-  type CompanyInfo, type Locale } from '@treasury/ui-kit'
+import { createApi, dueMark, dueWaitsFor, formatAmount, instrumentKindName, normaliseJalali, searchKey, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
-import { useLookups } from './lookups'
+import { useLookups } from '@treasury/cashflow-ui/lookups'
 import ReceiptForm from './ReceiptForm.vue'
 import ChequeCard from './ChequeCard.vue'
 import { actionNameOf, isTransferCheque, noteWording, stateNameOf, transferChequeMark, type Cheque } from './cheque'
-import ChequeTransferPrint from './ChequeTransferPrint.vue'
+import ChequeTransferPrint from '@treasury/cashflow-ui/ChequeTransferPrint.vue'
 import PrintRange from './PrintRange.vue'
 import { listPage, printPage, rangeText } from './printing'
-import type { TransferSheet } from './transferSheet'
+import { companyLogoReader, loadTransferSheet, printSheetWhenReady, type TransferSheet } from '@treasury/cashflow-ui/transferSheet'
 
 type Tab = 'desk' | 'bank' | 'back' | 'endorsed' | 'cancelled'
 
@@ -293,47 +292,16 @@ const sheet = ref<TransferSheet | null>(null)
 const sheetChequeId = ref('')
 const hasTransfer = (c: Cheque) => !props.notes && c.state === 'Endorsed'
 /** The company's logo as the shell reads it (with the login token once there is one), kept for the next sheet. */
-let logo: string | null | undefined
-async function logoUrl(): Promise<string | null> {
-  if (logo !== undefined) return logo
-  try {
-    const token = props.token?.()
-    const res = await fetch(`${props.apiBase}${COMPANY_LOGO_PATH}`, { cache: 'no-store', headers: token ? { Authorization: `Bearer ${token}` } : {} })
-    logo = res.ok ? URL.createObjectURL(await res.blob()) : null
-  } catch { logo = null }
-  return logo
-}
-/** Builds the sheet of the cheque's latest transfer and opens the browser's print window; only the sheet is printed. */
+const logoUrl = companyLogoReader(props.apiBase, props.token)
+/** Builds the sheet of the cheque's latest transfer (@treasury/cashflow-ui, shared with «پرداخت‌ها») and prints only the sheet. */
 async function printTransfer(c: Cheque) {
   message.value = null
-  const full = await api.get<Cheque>(`/api/cashflow/instruments/${c.id}`)
-  if (!full.ok) return show('error', translate(full.code, props.locale))
-  const step = [...full.value.history].reverse().find(h => h.action === 'Endorse')
-  if (!step) return show('error', translate('Instrument.InvalidTransition', props.locale))
-  const [request, company] = await Promise.all([
-    step.details?.paymentRequestId ? api.get<PayRequest>(`/api/requests/payment-requests/${step.details.paymentRequestId}`) : Promise.resolve(null),
-    api.get<CompanyInfo>(COMPANY_PATH),
-  ])
-  const d = full.value.details
+  const r = await loadTransferSheet(api, c.id, logoUrl)
+  if (!r.ok) return show('error', translate(r.code, props.locale))
   sheetChequeId.value = c.id
-  sheet.value = {
-    company: { name: company.ok ? company.value.name : '', logoUrl: company.ok && company.value.hasLogo ? await logoUrl() : null },
-    sheetNumber: step.details?.sheetNumber ?? null, signers: step.details?.signers ?? [],
-    requestNumber: request?.ok ? request.value.number : null,
-    date: step.date, sayadTracking: step.details?.sayadTracking ?? step.reference ?? '',
-    receiverName: step.details?.partyName ?? full.value.destination ?? '', receiverDetailCode: step.details?.partyDetailCode ?? null,
-    purposeGroupName: request?.ok ? request.value.purposeGroupName : null, purpose: step.details?.purpose ?? null,
-    cheque: {
-      sayadId: d?.sayadId ?? null, number: full.value.number ?? '', bankName: full.value.bankName, branchName: d?.branchName ?? null, accountNumber: d?.accountNumber ?? null,
-      dueDate: full.value.dueDate, amount: full.value.amount, currency: full.value.currency, accountHolder: d?.accountHolder ?? null, payerName: full.value.counterparty,
-    },
-    recordedBy: step.userId, note: step.note,
-  }
+  sheet.value = r.sheet
   await nextTick()
-  // The logo is fetched for the sheet: give it a moment so the print shows it.
-  const img = document.querySelector<HTMLImageElement>('.tr-print-root .logo')
-  if (img && !img.complete) await new Promise(done => { img.onload = img.onerror = () => done(null); setTimeout(() => done(null), 1500) })
-  window.print()
+  await printSheetWhenReady()
 }
 
 const printAgain = () => printTransfer({ id: sheetChequeId.value } as Cheque)
@@ -587,7 +555,7 @@ onMounted(async () => { await L.load(); await load() })
   </div>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>
 <style scoped>
 .tr-actions { white-space: nowrap; }
 .tr-subtabs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }

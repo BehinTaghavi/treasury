@@ -23,8 +23,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createApi, dueMark, dueWaitsFor, formatAmount, groupChequeStatuses, instrumentKindName, normaliseJalali, receiptNumber, searchKey, todayJalali, toLatinDigits, translate,
   type ChequeStatus, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
-import { useLookups } from './lookups'
-import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import { useLookups } from '@treasury/cashflow-ui/lookups'
+import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 import { depositMethodName } from './depositMethods'
 import ChequeCard from './ChequeCard.vue'
 import { stateNameOf } from './cheque'
@@ -432,4 +432,4 @@ onMounted(async () => { await L.load(); await load() })
   </div>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>

@@ -34,8 +34,8 @@ import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import ComboInput from '@treasury/ui-kit/ComboInput.vue'
 import ShebaInput from '@treasury/ui-kit/ShebaInput.vue'
-import { cardValue, useLookups, type Detail, type Purpose } from './lookups'
-import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import { cardValue, useLookups, type Detail, type Purpose } from '@treasury/cashflow-ui/lookups'
+import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 import { depositMethods, forCard, forForeignCurrency, needsSheba } from './depositMethods'
 import { amountText, type SavedReceipt } from './savedReceipt'
 import { isCheque, isGuarantee, lineIncomplete, lineTiming, rialOf, summariseLines } from './chequeLines'
@@ -647,7 +647,7 @@ onMounted(async () => {
   </form>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>
 <style scoped>
 /* The form and the summary beside it; in a narrow place (a small window, the replacement form on the cheque steps screen) the summary goes under the form. */
 .tr-rf { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.25rem; margin: 0 0 1rem; }

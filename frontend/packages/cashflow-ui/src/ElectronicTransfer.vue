@@ -22,7 +22,7 @@ import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups } from './lookups'
 import VoucherTable, { type Voucher } from './VoucherTable.vue'
 import TransferVoucher from './TransferVoucher.vue'
-import { amountText } from './savedReceipt'
+import { amountText } from './amount'
 import { accountText, channelName, channelShortName, channels, limitFor, limitLines, methodName, methodShortName, methodUse, payableRequests, requestLabel, totalRial, waysFor,
   type DayUsage, type FeeAccount, type Transfer, type TransferChannel, type TransferLimit, type TransferRequest } from './transfers'
 
@@ -512,5 +512,5 @@ watch(year, () => { void load(); void loadRequests() })
   </div>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="./forms.css"></style>
 <style scoped src="./transferForm.css"></style>

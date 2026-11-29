@@ -27,7 +27,7 @@ import { createApi, dueMark, formatAmount, groupChequeStatuses, receiptNumber, s
 import PrintRange from './PrintRange.vue'
 import { listPage, printPage, rangeText } from './printing'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
-import { useLookups } from './lookups'
+import { useLookups } from '@treasury/cashflow-ui/lookups'
 import { depositMethodName, depositMethods, forCard } from './depositMethods'
 import ChequeCard from './ChequeCard.vue'
 
@@ -296,7 +296,7 @@ defineExpose({ printHtml, load, inRange })
   </section>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>
 <style scoped>
 .tr-panel { margin-top: 1.5rem; padding-top: .75rem; border-top: 1px dashed #cbd2d9; }
 .tr-filters { align-items: end; margin-top: .5rem; }

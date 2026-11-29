@@ -20,13 +20,13 @@ import ComboInput from '@treasury/ui-kit/ComboInput.vue'
 import { amountText, type SavedReceipt } from './savedReceipt'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
-import { useLookups, type Purpose } from './lookups'
+import { useLookups, type Purpose } from '@treasury/cashflow-ui/lookups'
 import NoteReceiptPrint from './NoteReceiptPrint.vue'
 import { attachmentNames, checkNames, confirmationText, formNames, maturityNames, reasonNames, type NoteAttachments, type NoteChecks, type NoteReceipt } from './notes'
 
 /** A holder of a permission in the receipt of notes (Basic Information → «دارندگان مجوزها»), with its roles and job title in `position`. */
 interface OperationHolder { id: string; fullName: string; position: string }
-import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 
 interface Line { /** The saved note this line corrects. */ id?: string; /** A step was recorded on it: shown, not corrected or removed (answer to Q60). */ locked?: boolean; key: number; number: string; issueDate: string; dueDate: string; amount: string; checks: NoteChecks }
 interface Guarantor { key: number; detailCode: string; name: string; nationalCode: string; phone: string; noteNumber: string }
@@ -517,4 +517,4 @@ onMounted(async () => {
   </form>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>

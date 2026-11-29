@@ -59,7 +59,7 @@ defineExpose({ range, toggle, print })
   </fieldset>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>
 <style scoped>
 /* The boxes take a line of their own under the buttons they were opened from. */
 .tr-range { flex-basis: 100%; margin-top: .25rem; background: #f8fafc; grid-template-columns: repeat(auto-fill, minmax(11rem, 14rem)); }

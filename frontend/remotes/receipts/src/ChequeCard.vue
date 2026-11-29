@@ -9,7 +9,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { createApi, dueMark, dueWaitsFor, formatAmount, instrumentKindName, translate, type Locale } from '@treasury/ui-kit'
-import VoucherTable, { type Voucher } from './VoucherTable.vue'
+import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 import { actionNameOf, isNoteKind, isTransferCheque, noteWording, stateNameOf, transferChequeMark, type Cheque, type Step } from './cheque'
 
 const props = withDefaults(defineProps<{
@@ -127,7 +127,7 @@ function onCardClick(e: MouseEvent) {
   </section>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>
 <style scoped>
 .tr-card { margin-top: 1.25rem; padding: .75rem; border: 1px solid #d9e2ec; border-radius: 8px; background: #fff; }
 .tr-card.closable { cursor: pointer; border-color: #93b4f5; box-shadow: 0 1px 6px rgba(37, 99, 235, .12); }

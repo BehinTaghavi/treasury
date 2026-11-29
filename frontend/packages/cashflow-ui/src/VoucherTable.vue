@@ -96,7 +96,7 @@ const at = computed(() => (props.voucher.confirmedAt ? new Date(props.voucher.co
   </div>
 </template>
 
-<style scoped src="./receipts.css"></style>
+<style scoped src="./forms.css"></style>
 <style scoped>
 .tr-voucher { border: 1px dashed #9fb3c8; border-radius: 8px; padding: .75rem; background: #fbfcfe; margin-top: .75rem; }
 .tr-missing { color: #b42318; font-size: .85rem; }

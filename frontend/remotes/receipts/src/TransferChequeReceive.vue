@@ -13,9 +13,9 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createApi, dueMark, formatAmount, normaliseJalali, searchKey, todayJalali, translate, type Locale } from '@treasury/ui-kit'
-import { useLookups } from './lookups'
-import TransferVoucher from './TransferVoucher.vue'
-import { accountText, chequeTransferStatus, groupSayad, isConfirmed, receiverSteps, totalRial, type Transfer } from './transfers'
+import { useLookups } from '@treasury/cashflow-ui/lookups'
+import TransferVoucher from '@treasury/cashflow-ui/TransferVoucher.vue'
+import { accountText, chequeTransferStatus, groupSayad, isConfirmed, receiverSteps, totalRial, type Transfer } from '@treasury/cashflow-ui/transfers'
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined })
@@ -194,8 +194,8 @@ defineExpose({ load })
   </div>
 </template>
 
-<style scoped src="./receipts.css"></style>
-<style scoped src="./transferForm.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>
+<style scoped src="@treasury/cashflow-ui/transferForm.css"></style>
 <style scoped>
 .tr-limits { margin-bottom: .75rem; }
 .tr-limits .tr-link { padding: 0 .2rem; font-weight: 600; }

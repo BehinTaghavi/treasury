@@ -25,12 +25,12 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { amountTextInWords, createApi, formatAmount, markMissing, normaliseJalali, parseAmount, searchKey, todayJalali, toLatinDigits, translate, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
-import { useLookups } from './lookups'
-import VoucherTable, { type Voucher } from './VoucherTable.vue'
-import TransferVoucher from './TransferVoucher.vue'
-import { amountText } from './savedReceipt'
+import { useLookups } from '@treasury/cashflow-ui/lookups'
+import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
+import TransferVoucher from '@treasury/cashflow-ui/TransferVoucher.vue'
+import { amountText } from '@treasury/cashflow-ui/amount'
 import { accountText, chequeTransferStatus, groupSayad, isConfirmed, isOpenCheque, payableRequests, payerSteps, requestLabel, sayadParts, sheetNumber, sheetText, totalRial,
-  type Transfer, type TransferChequeBook, type TransferRequest } from './transfers'
+  type Transfer, type TransferChequeBook, type TransferRequest } from '@treasury/cashflow-ui/transfers'
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined })
@@ -555,8 +555,8 @@ watch(year, () => { void load(); void loadRequests() })
   </div>
 </template>
 
-<style scoped src="./receipts.css"></style>
-<style scoped src="./transferForm.css"></style>
+<style scoped src="@treasury/cashflow-ui/forms.css"></style>
+<style scoped src="@treasury/cashflow-ui/transferForm.css"></style>
 <style scoped>
 .tr-receive-now { display: block; margin-top: .5rem; }
 .tr-step-panel { margin-top: .75rem; display: grid; gap: .6rem; }

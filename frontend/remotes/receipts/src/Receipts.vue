@@ -27,7 +27,7 @@ import ChequeOperations from './ChequeOperations.vue'
 import LegalAction from './LegalAction.vue'
 import ReceiptsPanel from './ReceiptsPanel.vue'
 import ReceiptPrint from './ReceiptPrint.vue'
-import ElectronicTransfer from './ElectronicTransfer.vue'
+import ElectronicTransfer from '@treasury/cashflow-ui/ElectronicTransfer.vue'
 import TransferChequeReceive from './TransferChequeReceive.vue'
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number }>(),

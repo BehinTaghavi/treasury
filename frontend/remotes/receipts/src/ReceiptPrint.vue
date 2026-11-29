@@ -6,8 +6,8 @@
  * promissory notes on the form the owner designed on 16 Nov 2026 (NoteReceiptSheet).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { COMPANY_LOGO_PATH, COMPANY_PATH, createApi, translate, type CompanyInfo, type Locale } from '@treasury/ui-kit'
-import { useLookups } from './lookups'
+import { COMPANY_LOGO_PATH, COMPANY_PATH, createApi, translate, type CompanyProfile, type Locale } from '@treasury/ui-kit'
+import { useLookups } from '@treasury/cashflow-ui/lookups'
 import ReceiptSheet, { type PrintedReceipt } from './ReceiptSheet.vue'
 import NoteReceiptSheet from './NoteReceiptSheet.vue'
 import type { NoteReceipt } from './notes'
@@ -45,11 +45,11 @@ async function loadLogo(): Promise<string | null> {
 async function load() {
   const id = props.receiptId
   error.value = ''
-  const [r, c] = await Promise.all([api.get<PrintedReceipt>(`/api/cashflow/receipts/${id}`), api.get<CompanyInfo>(COMPANY_PATH), L.load()])
+  const [r, c] = await Promise.all([api.get<PrintedReceipt>(`/api/cashflow/receipts/${id}`), api.get<CompanyProfile>(COMPANY_PATH), L.load()])
   if (id !== props.receiptId) return
   if (!r.ok) { receipt.value = null; error.value = translate(r.code, props.locale); return }
   if (c.ok && c.value.hasLogo && !logoUrl) logoUrl = await loadLogo()
-  company.value = { name: c.ok ? c.value.name : '', logoUrl }
+  company.value = { name: c.ok ? c.value.name ?? '' : '', logoUrl }
   receipt.value = r.value
   await nextTick()
   section.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })

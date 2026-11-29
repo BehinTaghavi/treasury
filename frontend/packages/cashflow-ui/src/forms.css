@@ -1,5 +1,5 @@
-/* Shared by the receipt screens. Owner, 20 Nov 2026 (the design he approved): white cards on the grey page, taller boxes with rounder
-   corners, dark-blue headings, one blue for the buttons. The measures of the boxes come from --tr-field-* (set in Receipts.vue), which
+/* Shared by the screens of cashflow-svc («دریافت‌ها» and «پرداخت‌ها»). Owner, 20 Nov 2026 (the design he approved): white cards on the grey page, taller boxes with rounder
+   corners, dark-blue headings, one blue for the buttons. The measures of the boxes come from --tr-field-* (set in Receipts.vue and Payments.vue), which
    the shared boxes of the ui-kit follow too. */
 h3 { margin: 0 0 .5rem; }
 .tr-form { display: grid; gap: .75rem; margin: 1rem 0; }
