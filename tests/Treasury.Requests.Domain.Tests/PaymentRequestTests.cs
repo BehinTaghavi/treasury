@@ -16,10 +16,23 @@ public sealed class PaymentRequestTests
 
     private static FiscalDate D(string s) => FiscalDate.ParseJalali(s);
 
-    private static PaymentRequestForm Form(PaymentMethod method = PaymentMethod.CurrentCheque, decimal amount = 25_000_000, string currency = "IRR") =>
-        new(D("1405/08/24"), Requester, Beneficiary, Purchases, "خرید ورق", amount, currency, method, Reference1: "INV-12");
+    private static PaymentRequestForm Form(decimal amount = 25_000_000, string currency = "IRR") =>
+        new(D("1405/08/24"), Requester, Beneficiary, Purchases, "خرید ورق", amount, currency, Reference1: "INV-12");
 
     private static string Code(Action a) => Assert.Throws<DomainException>(a).Code;
+
+    private static PaymentRequest New(PaymentRequestForm? form = null) => PaymentRequest.Register(Guid.NewGuid(), 1, form ?? Form(), User);
+
+    /// <summary>A request whose payment method the treasurer has set, so it is pending approval.</summary>
+    private static PaymentRequest Pending(PaymentRequestForm? form = null, PaymentInstruction? payment = null)
+    {
+        var r = New(form);
+        r.SetPaymentMethod(payment ?? new PaymentInstruction(PaymentMethod.CurrentCheque), "treasurer", DateTimeOffset.UnixEpoch);
+        return r;
+    }
+
+    private static string SetCode(PaymentInstruction payment, PaymentRequestForm? form = null) =>
+        Code(() => New(form).SetPaymentMethod(payment, "treasurer", DateTimeOffset.UnixEpoch));
 
     [Fact]
     public void A_request_is_registered_with_the_requesters_department_and_cost_centre()
@@ -28,6 +41,49 @@ public sealed class PaymentRequestTests
         Assert.Equal((PaymentRequestState.Registered, 1405, 7, 1), (r.State, r.FiscalYear, r.Number, r.Priority));
         Assert.Equal((Requester.DepartmentId, "810001", "300200"), (r.RequesterDepartmentId, r.CostCenterCode, r.BeneficiaryDetailCode));
         Assert.IsType<PaymentRequestRegistered>(Assert.Single(r.PendingEvents));
+    }
+
+    [Fact]
+    public void The_requester_registers_without_the_payment_method_the_treasurer_sets_it_owner_29_Nov_2026()
+    {
+        var r = New();
+        Assert.Null(r.Method);
+        Assert.Equal("PaymentRequest.PaymentMethodNotSet", Code(() => r.Approve("manager", DateTimeOffset.UnixEpoch)));
+        var at = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+        r.SetPaymentMethod(new PaymentInstruction(PaymentMethod.Cash, PayFrom: Desk), "treasurer", at);
+        Assert.Equal((PaymentRequestState.PendingApproval, PaymentMethod.Cash, Desk.Id, "treasurer", at), (r.State, r.Method, r.PayFromId, r.PaymentSetBy, r.PaymentSetAt));
+        Assert.IsType<PaymentRequestPaymentMethodSet>(r.PendingEvents[^1]);
+
+        // Changed again until approved; then approved.
+        r.SetPaymentMethod(new PaymentInstruction(PaymentMethod.CurrentCheque, PayFrom: Bank), "treasurer", at);
+        Assert.Equal((PaymentMethod.CurrentCheque, PayFromKind.BankAccount), (r.Method, r.PayFromKind));
+        r.Approve("manager", DateTimeOffset.UnixEpoch);
+        Assert.Equal("PaymentRequest.NotEditable", Code(() => r.SetPaymentMethod(new PaymentInstruction(PaymentMethod.Cash), "treasurer", at)));
+        Assert.Equal("PaymentRequest.NotPendingApproval", Code(() => r.Approve("manager", DateTimeOffset.UnixEpoch)));
+
+        var copy = PaymentRequest.Restore(r.Id, r.Number, r.FiscalYear, r.RecordedBy, r.Data(), 3);
+        Assert.Equal(("treasurer", (DateTimeOffset?)at, (PaymentMethod?)PaymentMethod.CurrentCheque), (copy.PaymentSetBy, copy.PaymentSetAt, copy.Method));
+    }
+
+    [Fact]
+    public void A_request_waiting_for_the_treasurer_is_corrected_or_cancelled()
+    {
+        var r = New();
+        r.Edit(Form(amount: 30_000_000) with { Note = "پیش‌پرداخت قرارداد" }, User);
+        Assert.Equal((30_000_000m, "پیش‌پرداخت قرارداد", PaymentRequestState.Registered), (r.Amount, r.Note, r.State));
+        r.Cancel("منتفی شد", User);
+        Assert.Equal(PaymentRequestState.Cancelled, r.State);
+        Assert.Equal("PaymentRequest.NotEditable", Code(() => r.SetPaymentMethod(new PaymentInstruction(PaymentMethod.Cash), "treasurer", DateTimeOffset.UnixEpoch)));
+    }
+
+    [Fact]
+    public void A_correction_after_the_payment_method_must_still_fit_it()
+    {
+        var r = Pending(payment: new PaymentInstruction(PaymentMethod.PostDatedCheque, PayFrom: Bank, DueDate: D("1405/09/10")));
+        Assert.Equal("PaymentRequest.PayFromCurrency", Code(() => r.Edit(Form(currency: "USD"), User)));
+        Assert.Equal("PaymentRequest.DueBeforeRequest", Code(() => r.Edit(Form() with { Date = D("1405/09/20") }, User)));
+        r.Edit(Form() with { Priority = 2 }, User);
+        Assert.Equal((2, PaymentRequestState.PendingApproval), (r.Priority, r.State));
     }
 
     [Fact]
@@ -64,24 +120,24 @@ public sealed class PaymentRequestTests
     [Fact]
     public void A_transfer_needs_the_receiving_account_a_Sheba_is_checked()
     {
-        Assert.Equal("PaymentRequest.TransferAccountRequired", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.Transfer), User)));
-        Assert.Equal("PaymentRequest.ShebaInvalid", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.Transfer) with { TransferAccount = "IR460120000000003123456788" }, User)));
-        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.Transfer) with { TransferAccount = "ir46 0120 0000 0000 3123 4567 89" }, User);
+        Assert.Equal("PaymentRequest.TransferAccountRequired", SetCode(new PaymentInstruction(PaymentMethod.Transfer)));
+        Assert.Equal("PaymentRequest.ShebaInvalid", SetCode(new PaymentInstruction(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456788")));
+        var r = Pending(payment: new PaymentInstruction(PaymentMethod.Transfer, TransferAccount: "ir46 0120 0000 0000 3123 4567 89"));
         Assert.Equal("IR460120000000003123456789", r.TransferAccount);
     }
 
     [Fact]
     public void Card_to_card_needs_a_valid_card_number()
     {
-        Assert.Equal("PaymentRequest.CardNumberRequired", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.CardToCard), User)));
-        Assert.Equal("PaymentRequest.CardNumberInvalid", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.CardToCard) with { CardNumber = "6037991234567890" }, User)));
-        Assert.Equal("6037991234567893", PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.CardToCard) with { CardNumber = "6037-9912-3456-7893" }, User).CardNumber);
+        Assert.Equal("PaymentRequest.CardNumberRequired", SetCode(new PaymentInstruction(PaymentMethod.CardToCard)));
+        Assert.Equal("PaymentRequest.CardNumberInvalid", SetCode(new PaymentInstruction(PaymentMethod.CardToCard, CardNumber: "6037991234567890")));
+        Assert.Equal("6037991234567893", Pending(payment: new PaymentInstruction(PaymentMethod.CardToCard, CardNumber: "6037-9912-3456-7893")).CardNumber);
     }
 
     [Fact]
     public void Transfer_account_and_card_belong_to_their_own_method_only()
     {
-        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form() with { TransferAccount = "x", CardNumber = "y" }, User);
+        var r = Pending(payment: new PaymentInstruction(PaymentMethod.CurrentCheque, TransferAccount: "x", CardNumber: "y"));
         Assert.Null(r.TransferAccount);
         Assert.Null(r.CardNumber);
     }
@@ -89,33 +145,33 @@ public sealed class PaymentRequestTests
     [Fact]
     public void Cash_is_paid_from_a_cash_desk_everything_else_from_a_bank_account()
     {
-        Assert.Equal(Desk.Id, PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.Cash) with { PayFrom = Desk }, User).PayFromId);
-        Assert.Equal("PaymentRequest.PayFromWrongKind", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.Cash) with { PayFrom = Bank }, User)));
-        Assert.Equal("PaymentRequest.PayFromWrongKind", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form() with { PayFrom = Desk }, User)));
-        Assert.Equal("PaymentRequest.PayFromCurrency", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form(currency: "USD") with { PayFrom = Bank }, User)));
-        Assert.Equal("PaymentRequest.PayFromInactive", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form() with { PayFrom = Bank with { IsActive = false } }, User)));
+        Assert.Equal(Desk.Id, Pending(payment: new PaymentInstruction(PaymentMethod.Cash, PayFrom: Desk)).PayFromId);
+        Assert.Equal("PaymentRequest.PayFromWrongKind", SetCode(new PaymentInstruction(PaymentMethod.Cash, PayFrom: Bank)));
+        Assert.Equal("PaymentRequest.PayFromWrongKind", SetCode(new PaymentInstruction(PaymentMethod.CurrentCheque, PayFrom: Desk)));
+        Assert.Equal("PaymentRequest.PayFromCurrency", SetCode(new PaymentInstruction(PaymentMethod.CurrentCheque, PayFrom: Bank), Form(currency: "USD")));
+        Assert.Equal("PaymentRequest.PayFromInactive", SetCode(new PaymentInstruction(PaymentMethod.CurrentCheque, PayFrom: Bank with { IsActive = false })));
     }
 
     [Fact]
     public void A_post_dated_cheque_needs_a_due_date_not_before_the_request()
     {
-        Assert.Equal("PaymentRequest.DueDateRequired", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.PostDatedCheque), User)));
-        Assert.Equal("PaymentRequest.DueBeforeRequest", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.PostDatedCheque) with { DueDate = D("1405/08/01") }, User)));
-        Assert.NotNull(PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.PostDatedCheque) with { DueDate = D("1405/11/30") }, User).DueDate);
+        Assert.Equal("PaymentRequest.DueDateRequired", SetCode(new PaymentInstruction(PaymentMethod.PostDatedCheque)));
+        Assert.Equal("PaymentRequest.DueBeforeRequest", SetCode(new PaymentInstruction(PaymentMethod.PostDatedCheque, DueDate: D("1405/08/01"))));
+        Assert.NotNull(Pending(payment: new PaymentInstruction(PaymentMethod.PostDatedCheque, DueDate: D("1405/11/30"))).DueDate);
     }
 
     [Fact]
     public void Approved_requests_are_no_longer_edited_and_the_approval_can_be_taken_back()
     {
-        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(), User);
+        var r = Pending();
         r.Edit(Form() with { Priority = 3 }, User);
         Assert.Equal(3, r.Priority);
         r.Approve("manager", DateTimeOffset.UnixEpoch);
         Assert.Equal((PaymentRequestState.Approved, "manager"), (r.State, r.ApprovedBy));
         Assert.Equal("PaymentRequest.NotEditable", Code(() => r.Edit(Form(), User)));
-        Assert.Equal("PaymentRequest.NotRegistered", Code(() => r.Approve("manager", DateTimeOffset.UnixEpoch)));
+        Assert.Equal("PaymentRequest.NotPendingApproval", Code(() => r.Approve("manager", DateTimeOffset.UnixEpoch)));
         r.WithdrawApproval("manager");
-        Assert.Equal((PaymentRequestState.Registered, (string?)null), (r.State, r.ApprovedBy));
+        Assert.Equal((PaymentRequestState.PendingApproval, (string?)null, (PaymentMethod?)PaymentMethod.CurrentCheque), (r.State, r.ApprovedBy, r.Method));
     }
 
     [Fact]
@@ -128,7 +184,7 @@ public sealed class PaymentRequestTests
     [Fact]
     public void A_request_is_cancelled_with_a_reason_and_only_once()
     {
-        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(), User);
+        var r = Pending();
         r.Approve("manager", DateTimeOffset.UnixEpoch);
         Assert.Equal("PaymentRequest.CancelReasonRequired", Code(() => r.Cancel(" ", User)));
         r.Cancel("خرید منتفی شد", User);
@@ -157,7 +213,7 @@ public sealed class PaymentRequestTests
     [Fact]
     public void An_approved_request_keeps_its_scans()
     {
-        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(), User);
+        var r = Pending();
         var f = r.AttachFile(Guid.NewGuid(), "a.pdf", Pdf, User, DateTimeOffset.UnixEpoch);
         r.Approve("manager", DateTimeOffset.UnixEpoch);
         Assert.Equal("PaymentRequest.NotEditable", Code(() => r.AttachFile(Guid.NewGuid(), "b.pdf", Pdf, User, DateTimeOffset.UnixEpoch)));
@@ -181,7 +237,7 @@ public sealed class PaymentRequestTests
     [Fact]
     public void Endorsed_cheques_pay_an_approved_request_in_part_or_in_full_Q36()
     {
-        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(amount: 25_000_000), User);
+        var r = Pending(Form(amount: 25_000_000));
         Assert.Equal("PaymentRequest.NotApproved", Code(() => r.RecordPayment(Pay("a", 10_000_000), "IRR")));
         r.Approve("manager", DateTimeOffset.UnixEpoch);
         Assert.Equal("PaymentRequest.PaymentCurrency", Code(() => r.RecordPayment(Pay("a", 10_000_000), "USD")));
@@ -199,7 +255,7 @@ public sealed class PaymentRequestTests
     [Fact]
     public void A_returned_endorsed_cheque_takes_its_payment_back_and_the_request_is_to_be_paid_again()
     {
-        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(amount: 25_000_000), User);
+        var r = Pending(Form(amount: 25_000_000));
         r.Approve("manager", DateTimeOffset.UnixEpoch);
         r.RecordPayment(Pay("a", 25_000_000), "IRR");
         Assert.Equal(PaymentRequestState.Paid, r.State);

@@ -22,12 +22,23 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
 
     private static string Key() => Guid.NewGuid().ToString();
 
-    private static PaymentRequestInput Input(PaymentMethod method = PaymentMethod.CurrentCheque, int priority = 1, decimal amount = 25_000_000) =>
-        new("1405/08/24", FakeReference.Requester, FakeReference.Supplier, FakeReference.Purchases, "خرید ورق", amount, method, Priority: priority, Reference1: "INV-12");
+    private static PaymentRequestInput Input(int priority = 1, decimal amount = 25_000_000) =>
+        new("1405/08/24", FakeReference.Requester, FakeReference.Supplier, FakeReference.Purchases, "خرید ورق", amount, Priority: priority, Reference1: "INV-12");
 
+    private static PaymentMethodInput Cheque { get; } = new(PaymentMethod.CurrentCheque);
+
+    /// <summary>Registered by the requester only (waiting for the treasurer).</summary>
     private async Task<Guid> Register(PaymentRequestInput input)
     {
         var r = await _requests.RegisterAsync(new(Key(), input), CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        return r.Value;
+    }
+
+    /// <summary>Registered with its payment method in one go (the treasurer fills in both parts), so pending approval.</summary>
+    private async Task<Guid> Register(PaymentRequestInput input, PaymentMethodInput payment)
+    {
+        var r = await _requests.RegisterAsync(new(Key(), input, payment), CancellationToken.None);
         Assert.True(r.IsSuccess, r.ErrorCode);
         return r.Value;
     }
@@ -54,7 +65,7 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
         Assert.Equal("PaymentRequest.BeneficiaryRequired", (await _requests.RegisterAsync(new(Key(), Input() with { BeneficiaryId = Guid.NewGuid() }), CancellationToken.None)).ErrorCode);
         Assert.Equal("PaymentRequest.PurposeGroupNotForPayments", (await _requests.RegisterAsync(new(Key(), Input() with { PurposeGroupId = FakeReference.Sales }), CancellationToken.None)).ErrorCode);
         Assert.Equal("PaymentRequest.RequesterRequired", (await _requests.RegisterAsync(new(Key(), Input() with { RequesterId = Guid.NewGuid() }), CancellationToken.None)).ErrorCode);
-        Assert.Equal("PaymentRequest.PayFromNotFound", (await _requests.RegisterAsync(new(Key(), Input() with { PayFromId = Guid.NewGuid() }), CancellationToken.None)).ErrorCode);
+        Assert.Equal("PaymentRequest.PayFromNotFound", (await _requests.RegisterAsync(new(Key(), Input(), Cheque with { PayFromId = Guid.NewGuid() }), CancellationToken.None)).ErrorCode);
         Assert.Equal("PaymentRequest.DateRequired", (await _requests.RegisterAsync(new(Key(), Input() with { Date = " " }), CancellationToken.None)).ErrorCode);
         _reference.Down = true;
         Assert.Equal("Reference.Unavailable", (await _requests.RegisterAsync(new(Key(), Input()), CancellationToken.None)).ErrorCode);
@@ -64,15 +75,53 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
     [Fact]
     public async Task Cash_is_paid_from_a_cash_desk()
     {
-        var id = await Register(Input(PaymentMethod.Cash) with { PayFromId = FakeAccounts.Desk });
+        var id = await Register(Input(), new(PaymentMethod.Cash, PayFromId: FakeAccounts.Desk));
         Assert.Equal(("CashDesk", (Guid?)FakeAccounts.Desk), ((await View(id)).PayFromKind, (await View(id)).PayFromId));
-        Assert.Equal("PaymentRequest.PayFromNotFound", (await _requests.RegisterAsync(new(Key(), Input(PaymentMethod.Cash) with { PayFromId = FakeAccounts.Bank }), CancellationToken.None)).ErrorCode);
+        Assert.Equal("PaymentRequest.PayFromNotFound", (await _requests.RegisterAsync(new(Key(), Input(), new(PaymentMethod.Cash, PayFromId: FakeAccounts.Bank)), CancellationToken.None)).ErrorCode);
+    }
+
+    [Fact]
+    public async Task The_requester_registers_the_treasurer_sets_the_payment_method_then_it_is_approved_owner_29_Nov_2026()
+    {
+        var id = await Register(Input());
+        var v = await View(id);
+        Assert.Equal(("Registered", (string?)null), (v.State, v.Method));
+        Assert.Single(await _requests.ListAsync(1405, PaymentRequestState.Registered, CancellationToken.None));
+        Assert.Equal("PaymentRequest.PaymentMethodNotSet", (await _requests.ChangeAsync(new(Key(), id, "approve", 1), CancellationToken.None)).ErrorCode);
+
+        _user.UserId = "treasurer";
+        Assert.Equal("PaymentRequest.TransferAccountRequired",
+            (await _requests.SetPaymentMethodAsync(new(Key(), id, new(PaymentMethod.Transfer), 1), CancellationToken.None)).ErrorCode);
+        Assert.Equal("PaymentRequest.PayFromNotFound",
+            (await _requests.SetPaymentMethodAsync(new(Key(), id, new(PaymentMethod.Cash, PayFromId: FakeAccounts.Bank), 1), CancellationToken.None)).ErrorCode);
+        Assert.True((await _requests.SetPaymentMethodAsync(new(Key(), id, new(PaymentMethod.PostDatedCheque, PayFromId: FakeAccounts.Bank, DueDate: "1405/09/30"), 1), CancellationToken.None)).IsSuccess);
+        v = await View(id);
+        Assert.Equal(("PendingApproval", "PostDatedCheque", "BankAccount", "1405/09/30", "treasurer", 2L), (v.State, v.Method, v.PayFromKind, v.DueDate, v.PaymentSetBy, v.Version));
+        Assert.Empty(await _requests.ListAsync(1405, PaymentRequestState.Registered, CancellationToken.None));
+        Assert.Single(await _requests.ListAsync(1405, PaymentRequestState.PendingApproval, CancellationToken.None));
+        Assert.Equal("Concurrency.Conflict", (await _requests.SetPaymentMethodAsync(new(Key(), id, Cheque, 1), CancellationToken.None)).ErrorCode);
+
+        _user.UserId = "manager";
+        Assert.True((await _requests.ChangeAsync(new(Key(), id, "approve", 2), CancellationToken.None)).IsSuccess);
+        Assert.Equal("PaymentRequest.NotEditable", (await _requests.SetPaymentMethodAsync(new(Key(), id, Cheque, 3), CancellationToken.None)).ErrorCode);
+    }
+
+    [Fact]
+    public async Task In_a_small_company_the_treasurer_registers_both_parts_at_once_owner_29_Nov_2026()
+    {
+        _user.UserId = "treasurer";
+        var id = await Register(Input(), new(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456789"));
+        var v = await View(id);
+        Assert.Equal(("PendingApproval", "Transfer", "IR460120000000003123456789", 1L, "treasurer", "treasurer"), (v.State, v.Method, v.TransferAccount, v.Version, v.RecordedBy, v.PaymentSetBy));
+        // A refused payment method registers nothing.
+        Assert.Equal("PaymentRequest.CardNumberRequired", (await _requests.RegisterAsync(new(Key(), Input(), new(PaymentMethod.CardToCard)), CancellationToken.None)).ErrorCode);
+        Assert.Single(await _requests.ListAsync(1405, null, CancellationToken.None));
     }
 
     [Fact]
     public async Task A_request_is_corrected_until_approved_then_approved_listed_and_cancelled()
     {
-        var id = await Register(Input());
+        var id = await Register(Input(), Cheque);
         Assert.True((await _requests.EditAsync(new(Key(), id, Input(priority: 2, amount: 30_000_000), 1), CancellationToken.None)).IsSuccess);
         Assert.Equal((2, 30_000_000m, 2L), ((await View(id)).Priority, (await View(id)).Amount, (await View(id)).Version));
         Assert.Equal("Concurrency.Conflict", (await _requests.ChangeAsync(new(Key(), id, "approve", 1), CancellationToken.None)).ErrorCode);
@@ -96,11 +145,12 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
     [Fact]
     public async Task The_approved_list_is_sorted_by_payment_method_then_priority()
     {
-        var cash3 = await Register(Input(PaymentMethod.Cash, 3));
-        var cheque2 = await Register(Input(PaymentMethod.CurrentCheque, 2));
-        var cash1 = await Register(Input(PaymentMethod.Cash, 1));
-        var cheque1 = await Register(Input(PaymentMethod.CurrentCheque, 1));
-        await Register(Input(PaymentMethod.CurrentCheque, 1)); // not approved
+        var cash = new PaymentMethodInput(PaymentMethod.Cash);
+        var cash3 = await Register(Input(3), cash);
+        var cheque2 = await Register(Input(2), Cheque);
+        var cash1 = await Register(Input(1), cash);
+        var cheque1 = await Register(Input(1), Cheque);
+        await Register(Input(1), Cheque); // not approved
         foreach (var id in new[] { cash3, cheque2, cash1, cheque1 })
         {
             Assert.True((await _requests.ChangeAsync(new(Key(), id, "approve", 1), CancellationToken.None)).IsSuccess);
@@ -114,16 +164,17 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
     [Fact]
     public async Task Withdrawing_the_approval_allows_corrections_again()
     {
-        var id = await Register(Input());
+        var id = await Register(Input(), Cheque);
         await _requests.ChangeAsync(new(Key(), id, "approve", 1), CancellationToken.None);
         Assert.True((await _requests.ChangeAsync(new(Key(), id, "withdraw-approval", 2), CancellationToken.None)).IsSuccess);
+        Assert.Equal("PendingApproval", (await View(id)).State);
         Assert.True((await _requests.EditAsync(new(Key(), id, Input(priority: 3), 3), CancellationToken.None)).IsSuccess);
     }
 
     [Fact]
     public async Task Scans_are_attached_read_back_and_removed_until_approval()
     {
-        var id = await Register(Input());
+        var id = await Register(Input(), Cheque);
         byte[] pdf = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
         var file = await _requests.AttachFileAsync(Key(), id, "invoice.pdf", pdf, 1, CancellationToken.None);
         Assert.True(file.IsSuccess, file.ErrorCode);

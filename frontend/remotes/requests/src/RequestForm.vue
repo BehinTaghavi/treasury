@@ -1,39 +1,48 @@
 <script setup lang="ts">
 /**
- * The payment request form (new-version manual «ب-صدور درخواست وجه»). Fields marked * in the manual are required (red frame).
- * The requester's department and cost centre come from Basic Information; the amount is also written in words; the receiving
- * account (transfer) or card number (card to card) appears only for its payment method. Opened with `editId`, it corrects a
- * request that is not yet approved. Ctrl+Enter saves.
+ * The payment request form (new-version manual «ب-صدور درخواست وجه»), in two parts (owner, 29 Nov 2026):
+ * 1. The requester fills in everything except «نحوه پرداخت» — requester, beneficiary and amount, purpose, remarks («توضیحات») and
+ *    the scans — and presses «ثبت درخواست وجه». The request then waits in the treasurer's list «تعیین نحوه پرداخت».
+ * 2. Below it, under «این قسمت توسط خزانه‌دار تکمیل می‌شود», the treasurer completes «نحوه پرداخت» and presses «ثبت نحوه پرداخت»; the
+ *    request goes to the list of requests pending approval. In a small company the treasurer fills in both parts of a new form and
+ *    presses «ثبت نحوه پرداخت» once.
+ * Fields marked * in the manual are required (red frame). The requester's department and cost centre come from Basic Information; the
+ * amount is also written in words; the receiving account (transfer) or card number (card to card) appears only for its payment method.
+ * Opened with `editId`, it corrects a request that is not yet approved. Ctrl+Enter presses the button of the part being typed in.
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { amountInWords, createApi, formatAmount, normaliseJalali, parseAmount, toLatinDigits, todayJalali, translate, type Locale } from '@treasury/ui-kit'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { amountInWords, createApi, normaliseJalali, parseAmount, toLatinDigits, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
-import { methods, useLookups, type Purpose } from './lookups'
+import { methods, stateNames, useLookups, type Purpose } from './lookups'
 import { ACCEPT, openFile, sizeText, uploadFile, type RequestFile } from './files'
 
 interface View {
   id: string; number: number; date: string; requesterId: string; beneficiaryId: string; purposeGroupId: string; purpose: string
-  reference1: string | null; reference2: string | null; amount: number; currency: string; method: string; priority: number
+  reference1: string | null; reference2: string | null; amount: number; currency: string; method: string | null; priority: number
   transferAccount: string | null; cardNumber: string | null; payFromId: string | null; dueDate: string | null; departmentId: string | null
-  hasMainBeneficiaries: boolean; attachments: number; note: string | null; version: number; files: RequestFile[] | null
+  hasMainBeneficiaries: boolean; attachments: number; note: string | null; state: string; version: number; files: RequestFile[] | null
 }
 
-const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; editId?: string | null }>(),
-  { apiBase: '', locale: 'fa', token: undefined, editId: null })
+const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; editId?: string | null; focusPayment?: boolean }>(),
+  { apiBase: '', locale: 'fa', token: undefined, editId: null, focusPayment: false })
 const emit = defineEmits<{ saved: [id: string]; closed: [] }>()
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
 const fa = computed(() => props.locale === 'fa')
+const num = (n: number) => (fa.value ? n.toLocaleString('fa-IR', { useGrouping: false }) : String(n))
 const L = useLookups(api)
 
 const empty = () => ({
   date: todayJalali(), requesterId: '', beneficiaryId: '', hasMainBeneficiaries: false, priority: '1', amount: '', currency: 'IRR',
-  purposeGroupId: '', purpose: '', ref1: '', ref2: '', method: 'CurrentCheque', transferAccount: '', cardNumber: '', payFromId: '',
+  purposeGroupId: '', purpose: '', ref1: '', ref2: '', method: '', transferAccount: '', cardNumber: '', payFromId: '',
   dueDate: '', departmentId: '', attachments: '0', note: '',
 })
 const form = reactive(empty())
-const editing = ref<{ number: number; version: number } | null>(null)
+const editing = ref<{ number: number; version: number; state: string } | null>(null)
+/** The requester's part as loaded, to know whether «ثبت نحوه پرداخت» must save a correction first. */
+let loadedRequest = ''
+const paymentSection = ref<HTMLElement | null>(null)
 /** Scans (report no. 4, item 12): already stored ones when correcting, chosen ones waiting to be sent with a new request. */
 const storedFiles = ref<RequestFile[]>([])
 const queued = ref<File[]>([])
@@ -111,8 +120,10 @@ watch(() => [form.method, form.beneficiaryId], () => {
 watch(() => [form.method, form.currency], () => { if (form.payFromId && !payFromChoices.value.some(c => c.value === form.payFromId)) form.payFromId = '' })
 
 const saving = ref(false)
-const message = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
-const show = (kind: 'error' | 'ok', text: string) => { message.value = { kind, text } }
+/** Shown under the button that was pressed: the requester's part or «نحوه پرداخت». */
+const message = ref<{ kind: 'error' | 'ok'; text: string; at: 'request' | 'payment' } | null>(null)
+const show = (kind: 'error' | 'ok', text: string, at: 'request' | 'payment' = 'request') => { message.value = { kind, text, at } }
+const stateName = (s: string) => (stateNames[s] ? (fa.value ? stateNames[s][0] : stateNames[s][1]) : s)
 
 async function load(id: string) {
   const r = await api.get<View>(`/api/requests/payment-requests/${id}`)
@@ -121,11 +132,12 @@ async function load(id: string) {
   Object.assign(form, {
     date: v.date, requesterId: v.requesterId, beneficiaryId: v.beneficiaryId, hasMainBeneficiaries: v.hasMainBeneficiaries, priority: String(v.priority),
     amount: String(v.amount), currency: v.currency, purposeGroupId: v.purposeGroupId, purpose: v.purpose, ref1: v.reference1 ?? '', ref2: v.reference2 ?? '',
-    method: v.method, transferAccount: v.transferAccount ?? '', cardNumber: v.cardNumber ?? '', payFromId: v.payFromId ?? '', dueDate: v.dueDate ?? '',
+    method: v.method ?? '', transferAccount: v.transferAccount ?? '', cardNumber: v.cardNumber ?? '', payFromId: v.payFromId ?? '', dueDate: v.dueDate ?? '',
     departmentId: v.departmentId ?? '', attachments: String(v.attachments), note: v.note ?? '',
   })
-  editing.value = { number: v.number, version: v.version }
+  editing.value = { number: v.number, version: v.version, state: v.state }
   storedFiles.value = v.files ?? []
+  loadedRequest = JSON.stringify(requestInput(true))
 }
 
 /** A purpose typed here that the group does not list yet is added to it (decision of 13 Nov 2026). */
@@ -138,62 +150,121 @@ async function addPurposeIfNew(): Promise<boolean> {
   return true
 }
 
-async function save() {
-  message.value = null
+/** The requester's part as the API takes it; null (with the reason shown) when something required is missing. */
+function requestInput(quiet = false, at: 'request' | 'payment' = 'request') {
+  const fail = (code: string) => { if (!quiet) show('error', translate(code, props.locale), at); return null }
   const date = normaliseJalali(form.date)
-  if (!date || (form.dueDate && !normaliseJalali(form.dueDate))) return show('error', translate('FiscalDate.Invalid', props.locale))
-  if (!form.requesterId) return show('error', translate('PaymentRequest.RequesterRequired', props.locale))
-  if (!form.beneficiaryId) return show('error', translate('PaymentRequest.BeneficiaryRequired', props.locale))
-  if (!amount.value) return show('error', translate('PaymentRequest.AmountRequired', props.locale))
-  if (!form.purposeGroupId) return show('error', translate('PaymentRequest.PurposeGroupRequired', props.locale))
-  if (!form.purpose.trim()) return show('error', translate('PaymentRequest.PurposeRequired', props.locale))
-  const input = {
+  if (!date) return fail('FiscalDate.Invalid')
+  if (!form.requesterId) return fail('PaymentRequest.RequesterRequired')
+  if (!form.beneficiaryId) return fail('PaymentRequest.BeneficiaryRequired')
+  if (!amount.value) return fail('PaymentRequest.AmountRequired')
+  if (!form.purposeGroupId) return fail('PaymentRequest.PurposeGroupRequired')
+  if (!form.purpose.trim()) return fail('PaymentRequest.PurposeRequired')
+  return {
     date, requesterId: form.requesterId, beneficiaryId: form.beneficiaryId, purposeGroupId: form.purposeGroupId, purpose: form.purpose.trim(),
-    amount: amount.value, method: form.method, currency: form.currency, priority: Number(form.priority), reference1: form.ref1 || null,
-    reference2: form.ref2 || null, transferAccount: toLatinDigits(form.transferAccount.trim()) || null, cardNumber: toLatinDigits(form.cardNumber.trim()) || null,
-    payFromId: form.payFromId || null, dueDate: form.dueDate ? normaliseJalali(form.dueDate) : null, departmentId: form.departmentId || null,
-    hasMainBeneficiaries: form.hasMainBeneficiaries, attachments: Number(toLatinDigits(form.attachments) || 0), note: form.note || null,
+    amount: amount.value, currency: form.currency, priority: Number(form.priority), reference1: form.ref1 || null, reference2: form.ref2 || null,
+    departmentId: form.departmentId || null, hasMainBeneficiaries: form.hasMainBeneficiaries, attachments: Number(toLatinDigits(form.attachments) || 0),
+    note: form.note.trim() || null,
   }
+}
+
+/** «نحوه پرداخت» as the API takes it; null (with the reason shown) when it is not complete. */
+function paymentInput() {
+  if (!form.method) { show('error', translate('PaymentRequest.MethodRequired', props.locale), 'payment'); return null }
+  if (form.dueDate && !normaliseJalali(form.dueDate)) { show('error', translate('FiscalDate.Invalid', props.locale), 'payment'); return null }
+  return {
+    method: form.method, transferAccount: toLatinDigits(form.transferAccount.trim()) || null, cardNumber: toLatinDigits(form.cardNumber.trim()) || null,
+    payFromId: form.payFromId || null, dueDate: form.dueDate ? normaliseJalali(form.dueDate) : null,
+  }
+}
+
+/** A new request is saved, its scans sent, the result shown and the form emptied for the next one (requester and date stay). */
+async function registerNew(input: object, payment: object | null) {
+  const at = payment ? 'payment' : 'request'
+  const r = await api.post<string>('/api/requests/payment-requests', { input, payment })
+  if (!r.ok) return show('error', translate(r.code, props.locale), at)
+  currentVersion = 1
+  const sent = queued.value.length ? await sendFilesForNew(r.value) : []
+  const v = await api.get<View>(`/api/requests/payment-requests/${r.value}`)
+  const no = v.ok ? num(v.value.number) : ''
+  const saved = payment
+    ? t(`درخواست وجه شمارهٔ ${no} با نحوهٔ پرداخت ثبت شد و به فهرست «در حال تایید» رفت.`, `Payment request no. ${no} saved with its payment method; it is now pending approval.`)
+    : t(`درخواست وجه شمارهٔ ${no} ثبت شد و در فهرست «تعیین نحوه پرداخت» در اختیار خزانه‌دار قرار گرفت.`, `Payment request no. ${no} saved; it waits for the treasurer to set the payment method.`)
+  if (sent.length) show('error', `${saved} ${t('الصاق نشد', 'Not attached')}: ${sent.join('؛ ')}`, at)
+  else show('ok', saved + (v.ok && v.value.files?.length ? t(` ${num(v.value.files.length)} تصویر ضمیمه الصاق شد.`, ` ${v.value.files.length} scan(s) attached.`) : ''), at)
+  queued.value = []
+  Object.assign(form, { ...empty(), requesterId: form.requesterId, date: form.date })
+  emit('saved', r.value)
+}
+
+/** «ثبت درخواست وجه» (or «ذخیرهٔ اصلاح»): the requester's part only. */
+async function saveRequest() {
+  message.value = null
+  const input = requestInput()
+  if (!input) return
   saving.value = true
   try {
     if (!(await addPurposeIfNew())) return
-    const r = editing.value && props.editId
-      ? await api.put<string>(`/api/requests/payment-requests/${props.editId}`, { input, version: editing.value.version })
-      : await api.post<string>('/api/requests/payment-requests', input)
+    if (!editing.value || !props.editId) return await registerNew(input, null)
+    const r = await api.put<string>(`/api/requests/payment-requests/${props.editId}`, { input, version: editing.value.version })
     if (!r.ok) return show('error', translate(r.code, props.locale))
-    if (editing.value) {
-      show('ok', t(`درخواست شمارهٔ ${editing.value.number.toLocaleString('fa-IR')} اصلاح شد.`, `Request no. ${editing.value.number} corrected.`))
-      await load(r.value)
-    } else {
-      currentVersion = 1
-      const sent = queued.value.length ? await sendFilesForNew(r.value) : []
-      const v = await api.get<View>(`/api/requests/payment-requests/${r.value}`)
-      const no = v.ok ? (fa.value ? v.value.number.toLocaleString('fa-IR') : String(v.value.number)) : ''
-      const saved = t(`درخواست وجه شمارهٔ ${no} ثبت شد و منتظر تایید است.`, `Payment request no. ${no} saved; it waits for approval.`)
-      if (sent.length) show('error', `${saved} ${t('الصاق نشد', 'Not attached')}: ${sent.join('؛ ')}`)
-      else show('ok', saved + (v.ok && v.value.files?.length ? t(` ${v.value.files.length.toLocaleString('fa-IR')} تصویر ضمیمه الصاق شد.`, ` ${v.value.files.length} scan(s) attached.`) : ''))
-      queued.value = []
-      Object.assign(form, { ...empty(), requesterId: form.requesterId, date: form.date })
-    }
+    show('ok', t(`درخواست شمارهٔ ${num(editing.value.number)} اصلاح شد.`, `Request no. ${editing.value.number} corrected.`))
+    await load(r.value)
     emit('saved', r.value)
   } finally {
     saving.value = false
   }
 }
 
+/**
+ * «ثبت نحوه پرداخت»: on a new form both parts are registered together (a small company, owner 29 Nov 2026); on a registered request a
+ * correction of the requester's part is saved first, then the payment method. The request then waits for approval.
+ */
+async function savePayment() {
+  message.value = null
+  const input = requestInput(false, 'payment')
+  const payment = input && paymentInput()
+  if (!input || !payment) return
+  saving.value = true
+  try {
+    if (!(await addPurposeIfNew())) return
+    if (!editing.value || !props.editId) return await registerNew(input, payment)
+    if (JSON.stringify(input) !== loadedRequest) {
+      const c = await api.put<string>(`/api/requests/payment-requests/${props.editId}`, { input, version: editing.value.version })
+      if (!c.ok) return show('error', translate(c.code, props.locale), 'payment')
+      await load(props.editId)
+    }
+    const r = await api.post<string>(`/api/requests/payment-requests/${props.editId}/payment-method`, { payment, version: editing.value.version })
+    if (!r.ok) return show('error', translate(r.code, props.locale), 'payment')
+    show('ok', t(`نحوهٔ پرداخت درخواست شمارهٔ ${num(editing.value.number)} ثبت شد و درخواست به فهرست «در حال تایید» رفت.`,
+      `The payment method of request no. ${editing.value.number} is saved; the request is now pending approval.`), 'payment')
+    await load(props.editId)
+    emit('saved', props.editId)
+  } finally {
+    saving.value = false
+  }
+}
+
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void save() }
+  if (e.key !== 'Enter' || !e.ctrlKey) return
+  e.preventDefault()
+  if (paymentSection.value?.contains(e.target as Node)) void savePayment()
+  else void saveRequest()
 }
 
 onMounted(async () => {
   await L.load()
   if (props.editId) await load(props.editId)
+  if (props.focusPayment) {
+    await nextTick()
+    paymentSection.value?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
 })
 </script>
 
 <template>
-  <form class="tr-form" @keydown="onKey" @submit.prevent="save">
-    <p v-if="editing" class="tr-msg ok">{{ t(`اصلاح درخواست شمارهٔ ${editing.number.toLocaleString('fa-IR')}`, `Correcting request no. ${editing.number}`) }}</p>
+  <form class="tr-form" @keydown="onKey" @submit.prevent="saveRequest">
+    <p v-if="editing" class="tr-msg ok">{{ t(`اصلاح درخواست شمارهٔ ${num(editing.number)}`, `Correcting request no. ${editing.number}`) }} – {{ stateName(editing.state) }}</p>
     <fieldset>
       <legend>{{ t('درخواست کننده', 'Requester') }}</legend>
       <label class="wide">{{ t('نام درخواست کننده', 'Requester') }}
@@ -240,24 +311,11 @@ onMounted(async () => {
       </label>
     </fieldset>
 
+    <!-- Owner, 29 Nov 2026: the requester writes his remarks («ملاحظات و توضیحات») here. -->
     <fieldset>
-      <legend>{{ t('نحوهٔ پرداخت', 'How to pay') }}</legend>
-      <label>{{ t('نوع پرداخت', 'Payment method') }}
-        <SearchSelect v-model="form.method" :options="methodChoices" required :aria-label="t('نوع پرداخت', 'Payment method')" />
-      </label>
-      <label v-if="form.method === 'Transfer'" class="wide req">{{ t('انتقال به حساب بانکی (شبا)', 'Transfer to account (Sheba)') }}
-        <input v-model="form.transferAccount" dir="ltr" placeholder="IR..." />
-      </label>
-      <label v-if="form.method === 'CardToCard'" class="req">{{ t('انتقال به شماره کارت', 'To card number') }}
-        <input v-model="form.cardNumber" dir="ltr" maxlength="19" inputmode="numeric" />
-      </label>
-      <label class="wide">{{ form.method === 'Cash' ? t('پرداخت از صندوق', 'Pay from cash desk') : t('پرداخت از حساب بانکی', 'Pay from bank account') }}
-        <SearchSelect v-model="form.payFromId" :options="payFromChoices" :empty-label="t('— خزانه تعیین می‌کند —', '— treasury decides —')"
-                      :aria-label="t('پرداخت از', 'Pay from')" />
-      </label>
-      <label :class="{ req: form.method === 'PostDatedCheque' }">{{ t('سررسید', 'Due date') }} <input v-model="form.dueDate" placeholder="1405/09/30" dir="ltr" /></label>
+      <legend>{{ t('ملاحظات و توضیحات', 'Remarks') }}</legend>
+      <label class="full">{{ t('توضیحات', 'Note') }} <textarea v-model="form.note" maxlength="500" rows="2" /></label>
       <label>{{ t('تعداد ضمائم', 'Attachments') }} <input v-model="form.attachments" inputmode="numeric" dir="ltr" /></label>
-      <label class="full">{{ t('توضیحات', 'Note') }} <input v-model="form.note" maxlength="500" /></label>
     </fieldset>
 
     <fieldset>
@@ -278,11 +336,37 @@ onMounted(async () => {
       </ul>
     </fieldset>
 
+    <!-- «دگمه ثبت درخواست وجه در بالای نوار نحوه پرداخت» (owner, 29 Nov 2026). -->
     <div class="tr-buttons">
-      <button type="submit" :disabled="saving">{{ editing ? t('ذخیرهٔ اصلاح (Ctrl+Enter)', 'Save correction (Ctrl+Enter)') : t('ثبت درخواست (Ctrl+Enter)', 'Save request (Ctrl+Enter)') }}</button>
+      <button type="submit" :disabled="saving">{{ editing ? t('ذخیرهٔ اصلاح (Ctrl+Enter)', 'Save correction (Ctrl+Enter)') : t('ثبت درخواست وجه (Ctrl+Enter)', 'Save payment request (Ctrl+Enter)') }}</button>
       <button v-if="editing" type="button" class="tr-secondary" @click="emit('closed')">{{ t('بازگشت به فهرست', 'Back to the list') }}</button>
     </div>
-    <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
+    <p v-if="message?.at === 'request'" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
+
+    <section ref="paymentSection" class="tr-payment" :aria-label="t('نحوهٔ پرداخت', 'How to pay')">
+      <p class="tr-treasurer">{{ t('این قسمت توسط خزانه‌دار تکمیل می‌شود.', 'This part is completed by the treasurer.') }}</p>
+      <h3 class="tr-bar">{{ t('نحوهٔ پرداخت', 'How to pay') }}</h3>
+      <fieldset>
+        <label>{{ t('نوع پرداخت', 'Payment method') }}
+          <SearchSelect v-model="form.method" :options="methodChoices" :empty-label="t('— انتخاب کنید —', '— choose —')" :aria-label="t('نوع پرداخت', 'Payment method')" />
+        </label>
+        <label v-if="form.method === 'Transfer'" class="wide req">{{ t('انتقال به حساب بانکی (شبا)', 'Transfer to account (Sheba)') }}
+          <input v-model="form.transferAccount" dir="ltr" placeholder="IR..." />
+        </label>
+        <label v-if="form.method === 'CardToCard'" class="req">{{ t('انتقال به شماره کارت', 'To card number') }}
+          <input v-model="form.cardNumber" dir="ltr" maxlength="19" inputmode="numeric" />
+        </label>
+        <label class="wide">{{ form.method === 'Cash' ? t('پرداخت از صندوق', 'Pay from cash desk') : t('پرداخت از حساب بانکی', 'Pay from bank account') }}
+          <SearchSelect v-model="form.payFromId" :options="payFromChoices" :empty-label="t('— هنگام پرداخت تعیین می‌شود —', '— decided at payment —')"
+                        :aria-label="t('پرداخت از', 'Pay from')" />
+        </label>
+        <label :class="{ req: form.method === 'PostDatedCheque' }">{{ t('سررسید', 'Due date') }} <input v-model="form.dueDate" placeholder="1405/09/30" dir="ltr" /></label>
+      </fieldset>
+      <div class="tr-buttons">
+        <button type="button" :disabled="saving" @click="savePayment">{{ t('ثبت نحوه پرداخت', 'Save payment method') }}</button>
+      </div>
+      <p v-if="message?.at === 'payment'" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
+    </section>
   </form>
 </template>
 
@@ -290,5 +374,9 @@ onMounted(async () => {
 <style scoped>
 .full { grid-column: 1 / -1; }
 .tr-files { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
-.tr-files li { display: flex; gap: .5rem; align-items: center; }
+.tr-files li { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.tr-payment { display: grid; gap: .5rem; margin-top: .75rem; padding-top: .75rem; border-top: 2px dashed #cbd2d9; }
+.tr-treasurer { margin: 0; color: #7a5200; font-weight: 600; font-size: .9rem; }
+.tr-bar { margin: 0; padding: .45rem .75rem; border-radius: 6px; background: #1d4ed8; color: #fff; font-size: 1rem; }
+textarea { resize: vertical; }
 </style>
