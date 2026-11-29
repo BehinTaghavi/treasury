@@ -14,7 +14,8 @@ import VoucherTable, { type Voucher } from '../VoucherTable.vue'
 import RequestPicker from './RequestPicker.vue'
 import PaymentPrint from './PaymentPrint.vue'
 import BalanceBar from './BalanceBar.vue'
-import { remainingOf, useApproved, type PaymentSheet } from './payments'
+import PaymentExtras, { type AdjustmentRow, type CollectiveRow } from './PaymentExtras.vue'
+import { remainingOf, useApproved, type PaymentSheet, extrasBody } from './payments'
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; requestId?: string }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, requestId: '' })
@@ -43,6 +44,8 @@ const deskChoices = computed<Choice[]>(() => L.desks.value.filter(d => d.isActiv
 const desk = computed(() => L.desks.value.find(d => d.id === deskId.value))
 const foreign = computed(() => !!request.value && request.value.currency !== 'IRR')
 watch(request, r => {
+  collective.value = []
+  adjustments.value = []
   amount.value = r ? String(remainingOf(r)) : ''
   // The cash desk named on the request («پرداخت از حساب بانکی / صندوق»), when there is one.
   if (r?.payFromKind === 'CashDesk' && r.payFromId) deskId.value = r.payFromId
@@ -51,12 +54,14 @@ watch(request, r => {
 
 function body(): { body: Record<string, unknown> } | { error: string } {
   if (!request.value) return { error: 'Payment.RequestRequired' }
+  if (request.value.hasMainBeneficiaries && !collective.value.length) return { error: 'Payment.CollectiveRequired' }
   if (!normaliseJalali(date.value)) return { error: 'FiscalDate.Invalid' }
   if (!deskId.value) return { error: 'Payment.CashDeskRequired' }
   if (parseAmount(amount.value) === null) return { error: 'Money.NotPositive' }
   if (foreign.value && !(parseAmount(rate.value) ?? 0)) return { error: 'Money.RateRequired' }
   return {
     body: {
+      ...extrasBody(collective.value, adjustments.value, parseAmount),
       paymentRequestId: request.value.id, date: normaliseJalali(date.value), cashDeskId: deskId.value, amount: parseAmount(amount.value),
       rateToRial: foreign.value ? parseAmount(rate.value) : null, note: note.value.trim() || null,
     },
@@ -67,7 +72,7 @@ const preview = ref<Voucher | null>(null)
 const previewHint = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined
 let run = 0
-watch([requestId, date, deskId, amount, rate], () => { clearTimeout(timer); timer = setTimeout(refreshPreview, 400) })
+watch([requestId, date, deskId, amount, rate, collective, adjustments], () => { clearTimeout(timer); timer = setTimeout(refreshPreview, 400) }, { deep: true })
 async function refreshPreview() {
   const mine = ++run
   const req = body()
@@ -78,6 +83,8 @@ async function refreshPreview() {
   previewHint.value = r.ok ? '' : translate(r.code, props.locale)
 }
 
+const collective = ref<CollectiveRow[]>([])
+const adjustments = ref<AdjustmentRow[]>([])
 const saving = ref(false)
 const savedCount = ref(0)
 const message = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
@@ -136,6 +143,8 @@ onMounted(async () => {
       <label class="wide3">{{ t('مبلغ به حروف', 'In words') }} <span class="tr-box">{{ amountInWords(parseAmount(amount) ?? 0) }} {{ foreign ? request?.currency : t('ریال', 'Rial') }}</span></label>
       <label class="wide3">{{ t('توضیحات', 'Remarks') }} <textarea v-model="note" rows="2" maxlength="500" /></label>
     </fieldset>
+    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" :has-main-beneficiaries="request.hasMainBeneficiaries"
+                   :total="parseAmount(amount) ?? 0" :groups="L.groups.value" :ledger="L.ledger.value" :search-details="(text, keep) => L.searchDetails(text, keep)" />
     <BalanceBar :api="api" kind="CashDesk" :account-id="deskId" :title="desk?.name" :amount="parseAmount(amount) ?? 0" :currency="desk?.currencyCode"
                 :locale="locale" :refresh-key="savedCount" />
 

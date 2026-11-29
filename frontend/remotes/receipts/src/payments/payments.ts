@@ -36,6 +36,9 @@ export interface PaymentSheet {
     receiverNationalCode: string | null; receiverPhone: string | null; attachments: NoteAttachments
   } | null
   instruments: IssuedLine[] | null
+  collective?: { detailCode: string; name: string; purposeGroupName: string; purpose: string; amount: number; reference1: string | null; reference2: string | null }[] | null
+  adjustments?: { isDebit: boolean; accountCode: string; detailCode: string | null; amount: number; description: string }[] | null
+  bankAccountId?: string | null; transferMethod?: string | null; trackingNumber?: string | null; destinationAccount?: string | null; sourceCardNumber?: string | null
 }
 
 export type SheetKind = PaymentSheet['kind']
@@ -95,3 +98,17 @@ export function useApproved(api: TreasuryApi) {
 }
 
 export const remainingOf = (r: PaidRequest) => r.amount - r.paidAmount
+
+/** The collective rows and adjustments of PaymentExtras.vue as the API takes them (Rial amounts). */
+export function extrasBody(
+  collective: { detailCode: string; groupId: string; purpose: string; amount: string; ref1: string; ref2: string }[],
+  adjustments: { isDebit: boolean; accountCode: string; detailCode: string; amount: string; description: string }[],
+  parse: (s: string) => number | null,
+) {
+  return {
+    collective: collective.map(c => ({ detailCode: c.detailCode, purposeGroupId: c.groupId || null, purpose: c.purpose.trim(), amount: parse(c.amount) ?? 0,
+      reference1: c.ref1.trim() || null, reference2: c.ref2.trim() || null })),
+    adjustments: adjustments.map(a => ({ isDebit: a.isDebit, accountCode: a.accountCode, detailCode: a.detailCode.trim() || null, amount: parse(a.amount) ?? 0,
+      description: a.description.trim() })),
+  }
+}

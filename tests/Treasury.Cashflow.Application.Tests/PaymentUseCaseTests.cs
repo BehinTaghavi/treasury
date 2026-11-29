@@ -349,4 +349,28 @@ public sealed class PaymentUseCaseTests : IDisposable
         Assert.Equal("Payment.InsufficientBalance",
             (await _payments.PayChequesAsync(new(Key(), request, null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 150_000_001)]), CancellationToken.None)).ErrorCode);
     }
+
+    [Fact]
+    public async Task Collective_payments_and_adjustments_are_typed_on_the_form_and_checked_with_reference_data()
+    {
+        var request = Request("Cash", 50_000_000);
+        _requests.Requests[request] = _requests.Requests[request] with { HasMainBeneficiaries = true };
+        CollectiveInput Row(string code, decimal amount) => new(code, FakeReceiptReference.PaymentGroup, "سهم " + code, amount);
+        AdjustmentInput Kept(string account = "9101") => new(false, account, "300001", 1_000_000, "کسر ۲٪ حسن انجام کار");
+        async Task<Treasury.BuildingBlocks.Application.Result<Guid>> Pay(CollectiveInput[] rows, AdjustmentInput[] adj) =>
+            await _payments.PayCashAsync(new(Key(), request, null, FakeReceiptAccounts.Desk, 48_000_000, Collective: rows, Adjustments: adj), CancellationToken.None);
+
+        // 48 million paid in cash and 1 million kept back: 49 million is shared out among the main beneficiaries.
+        Assert.Equal("Payment.CollectiveTotal", (await Pay([Row("200015", 30_000_000), Row("200016", 18_000_000)], [Kept()])).ErrorCode);
+        Assert.Equal("Payment.CollectiveBeneficiaryRequired", (await Pay([Row("999999", 49_000_000)], [Kept()])).ErrorCode);
+        Assert.Equal("Payment.AdjustmentAccountInvalid", (await Pay([Row("200015", 49_000_000)], [Kept("1299")])).ErrorCode);
+        var ok = await Pay([Row("200015", 30_000_000), Row("200016", 19_000_000)], [Kept()]);
+        Assert.True(ok.IsSuccess, ok.ErrorCode);
+
+        var view = (await _payments.GetAsync(ok.Value, CancellationToken.None))!;
+        Assert.Equal(["شرکت نمونه بازرگانی", "مشتری دیگر"], view.Collective!.Select(c => c.Name));
+        var voucher = (await _payments.VoucherAsync(ok.Value, CancellationToken.None))!;
+        Assert.Equal([(true, "200015", 30_000_000m), (true, "200016", 19_000_000m), (false, "300001", 1_000_000m), (false, "500001", 48_000_000m)],
+            voucher.Lines.Select(l => (l.IsDebit, l.DetailCode!, l.AmountRial)));
+    }
 }

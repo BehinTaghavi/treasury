@@ -30,6 +30,11 @@ public static class PaymentVouchers
         var beneficiary = payment.Beneficiary.DetailCode;
         var title = $"{payment.Purpose} – {payment.Beneficiary.DisplayName} – درخواست وجه {payment.RequestNumber}";
         var lines = new List<VoucherLine>();
+        if (!payment.Extras.IsEmpty)
+        {
+            return WithExtras(payment, instruments, cashDesk, banks, purposeGroupAccount, template, title);
+        }
+
         if (payment.Kind == PaymentKind.Cash)
         {
             var amount = payment.TotalRial;
@@ -62,6 +67,54 @@ public static class PaymentVouchers
             {
                 var bank = i.BankAccountId is { } id && banks is not null && banks.TryGetValue(id, out var b) ? b : null;
                 lines.Add(new VoucherLine(false, bank?.AccountCode, bank?.DetailCode, rial, text, null, fx, cur));
+            }
+        }
+
+        return new Voucher(Operation(payment), payment.Date, lines);
+    }
+
+    /// <summary>
+    /// A sheet with collective payments or adjustments (answers to QP7 and QP8): the credits are the payment's own (cash desk, bank or
+    /// «اسناد پرداختنی» for each cheque or note); the debits are the collective rows — each to its purpose group with its main beneficiary —
+    /// or one debit of the request's purpose group with its beneficiary, and the adjustments on their own side.
+    /// </summary>
+    private static Voucher WithExtras(Payment payment, IReadOnlyList<Instrument> instruments, LedgerSide? cashDesk, IReadOnlyDictionary<Guid, LedgerSide>? banks,
+        string? purposeGroupAccount, VoucherTemplate template, string title)
+    {
+        var beneficiary = payment.Beneficiary.DetailCode;
+        var lines = new List<VoucherLine>();
+        if (payment.Extras.CollectiveList.Count > 0)
+        {
+            lines.AddRange(payment.Extras.CollectiveList.Select(c => new VoucherLine(true, c.LedgerAccountCode, c.DetailCode, c.Amount,
+                $"{c.Purpose} – {c.Name} (پرداخت جمعی از طریق {payment.Beneficiary.DisplayName}) – درخواست وجه {payment.RequestNumber}")));
+        }
+        else
+        {
+            lines.Add(new VoucherLine(true, purposeGroupAccount, beneficiary, payment.MainDebitRial, title));
+        }
+
+        lines.AddRange(payment.Extras.AdjustmentList.Select(a => new VoucherLine(a.IsDebit, a.AccountCode, a.DetailCode, a.Amount, $"{a.Description} – {title}")));
+        if (payment.Kind == PaymentKind.Cash)
+        {
+            lines.Add(new VoucherLine(false, cashDesk?.AccountCode, cashDesk?.DetailCode, payment.TotalRial, title));
+        }
+        else if (payment.BankAccountId is { } paidFrom && instruments.Count == 0)
+        {
+            var bank = banks is not null && banks.TryGetValue(paidFrom, out var b) ? b : null;
+            lines.Add(new VoucherLine(false, bank?.AccountCode, bank?.DetailCode, payment.TotalRial, title));
+        }
+
+        foreach (var i in instruments)
+        {
+            var text = $"{Name(i)} – {title}";
+            if (IsPayable(i))
+            {
+                lines.Add(Fixed(false, template, FixedAccount.NotesPayable, beneficiary, i.Amount.ToRial(), text, null, null));
+            }
+            else
+            {
+                var bank = i.BankAccountId is { } id && banks is not null && banks.TryGetValue(id, out var b) ? b : null;
+                lines.Add(new VoucherLine(false, bank?.AccountCode, bank?.DetailCode, i.Amount.ToRial(), text));
             }
         }
 

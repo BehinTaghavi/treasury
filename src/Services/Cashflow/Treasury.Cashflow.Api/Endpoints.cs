@@ -67,14 +67,17 @@ public sealed record ReplenishRequest(Guid RequesterId, Guid BeneficiaryId, Guid
 
 /// <summary>The cheque payment form («پرداخت از طریق چک»).</summary>
 public sealed record ChequePaymentRequest(Guid PaymentRequestId, string? Date, IReadOnlyList<Treasury.Cashflow.Application.Payments.ChequeLineInput> Cheques,
-    IReadOnlyList<Guid>? SignerIds = null, string? Note = null);
+    IReadOnlyList<Guid>? SignerIds = null, string? Note = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null);
 
 /// <summary>The cash payment form («پرداخت نقدی از صندوق»).</summary>
-public sealed record CashPaymentRequest(Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null);
+public sealed record CashPaymentRequest(Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null);
 
 /// <summary>The note payment form («پرداخت سفته»), the reverse of the note receipt.</summary>
 public sealed record NotePaymentRequest(Guid PaymentRequestId, string? Date, Treasury.Cashflow.Application.Payments.NotePaymentTermsInput Terms,
-    IReadOnlyList<Treasury.Cashflow.Application.Payments.NotePaymentLineInput> Notes, IReadOnlyList<Guid>? SignerIds = null, string? Note = null);
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.NotePaymentLineInput> Notes, IReadOnlyList<Guid>? SignerIds = null, string? Note = null,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null);
 
 public static class Endpoints
 {
@@ -225,24 +228,24 @@ public static class Endpoints
             await u.GetAsync(id, ct).ConfigureAwait(false) is { } view ? Results.Ok(view) : Results.NotFound());
 
         api.MapPost("/payments/cheques", async (ChequePaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
-            ToHttp(await u.PayChequesAsync(new(Key(http), r.PaymentRequestId, r.Date, r.Cheques, r.SignerIds, r.Note), ct).ConfigureAwait(false), id => $"/api/cashflow/payments/{id}"));
+            ToHttp(await u.PayChequesAsync(new(Key(http), r.PaymentRequestId, r.Date, r.Cheques, r.SignerIds, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false), id => $"/api/cashflow/payments/{id}"));
 
         api.MapPost("/payments/cheques/voucher-preview", async (ChequePaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
-            Preview(await u.PreviewChequesAsync(new("preview", r.PaymentRequestId, r.Date, r.Cheques, r.SignerIds, r.Note), ct).ConfigureAwait(false)));
+            Preview(await u.PreviewChequesAsync(new("preview", r.PaymentRequestId, r.Date, r.Cheques, r.SignerIds, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false)));
 
         api.MapPost("/payments/cash", async (CashPaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
-            ToHttp(await u.PayCashAsync(new(Key(http), r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note), ct).ConfigureAwait(false),
+            ToHttp(await u.PayCashAsync(new(Key(http), r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false),
                 id => $"/api/cashflow/payments/{id}"));
 
         api.MapPost("/payments/cash/voucher-preview", async (CashPaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
-            Preview(await u.PreviewCashAsync(new("preview", r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note), ct).ConfigureAwait(false)));
+            Preview(await u.PreviewCashAsync(new("preview", r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false)));
 
         api.MapPost("/payments/notes", async (NotePaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
-            ToHttp(await u.PayNotesAsync(new(Key(http), r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note), ct).ConfigureAwait(false),
+            ToHttp(await u.PayNotesAsync(new(Key(http), r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false),
                 id => $"/api/cashflow/payments/{id}"));
 
         api.MapPost("/payments/notes/voucher-preview", async (NotePaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
-            Preview(await u.PreviewNotesAsync(new("preview", r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note), ct).ConfigureAwait(false)));
+            Preview(await u.PreviewNotesAsync(new("preview", r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false)));
 
         // The balance bar of the payment forms (owner's answers to QP2 and QP3): a bank account (with its backup) or a cash desk.
         api.MapGet("/balances/{kind}/{id:guid}", async (Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid id, Treasury.Cashflow.Application.Balances.BalanceUseCases u, CancellationToken ct) =>

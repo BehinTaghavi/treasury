@@ -131,6 +131,24 @@ const checked = (key: string) => lines.value.length > 0 && lines.value.every(n =
       <p class="confirm">{{ t(noteHandOverText[0], noteHandOverText[1]) }}<template v-if="sheet.requestMethod === 'GuaranteeNote'"> {{ t(guaranteeReturnText[0], guaranteeReturnText[1]) }}</template></p>
     </template>
 
+    <template v-if="sheet.collective?.length">
+      <h4>{{ t('پرداخت‌های جمعی به ذینفعان اصلی', 'Collective payments to the main beneficiaries') }}</h4>
+      <table>
+        <thead><tr><th>{{ t('ذینفع اصلی', 'Main beneficiary') }}</th><th>{{ t('تفصیل', 'Detail') }}</th><th>{{ t('گروه بابت', 'Group') }}</th><th>{{ t('بابت', 'Purpose') }}</th>
+          <th>{{ t('مبلغ', 'Amount') }}</th></tr></thead>
+        <tbody><tr v-for="(c, i) in sheet.collective" :key="i"><td>{{ c.name }}</td><td>{{ digits(c.detailCode) }}</td><td>{{ c.purposeGroupName }}</td><td>{{ c.purpose }}</td>
+          <td class="amount">{{ money(c.amount) }}</td></tr></tbody>
+      </table>
+    </template>
+    <template v-if="sheet.adjustments?.length">
+      <h4>{{ t('کسورات و اضافات', 'Deductions and additions') }}</h4>
+      <table>
+        <thead><tr><th>{{ t('شرح', 'Description') }}</th><th>{{ t('حساب', 'Account') }}</th><th>{{ t('تفصیل', 'Detail') }}</th><th>{{ t('بدهکار', 'Debit') }}</th><th>{{ t('بستانکار', 'Credit') }}</th></tr></thead>
+        <tbody><tr v-for="(a, i) in sheet.adjustments" :key="i"><td>{{ a.description }}</td><td>{{ digits(a.accountCode) }}</td><td>{{ digits(a.detailCode) }}</td>
+          <td class="amount">{{ a.isDebit ? money(a.amount) : '' }}</td><td class="amount">{{ a.isDebit ? '' : money(a.amount) }}</td></tr></tbody>
+      </table>
+    </template>
+
     <table class="signatures">
       <thead>
         <tr>

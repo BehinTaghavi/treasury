@@ -229,7 +229,7 @@ public interface ICurrentUser
 public sealed record PaymentRequestFact(
     Guid Id, int Number, string State, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId, string Purpose, decimal Amount,
     string Currency, decimal PaidAmount, string? Date = null, string? Method = null, string? Reference1 = null, string? Reference2 = null,
-    Guid? DepartmentId = null, string? RequesterName = null);
+    Guid? DepartmentId = null, string? RequesterName = null, bool HasMainBeneficiaries = false);
 
 /// <summary>A payment made on a request (an endorsed cheque or a payment sheet); <see cref="Key"/> makes a repeated call harmless.</summary>
 /// <param name="Kind">What paid it: "EndorsedCheque", or the kind of payment sheet ("Cheques", "Cash", "Notes").</param>

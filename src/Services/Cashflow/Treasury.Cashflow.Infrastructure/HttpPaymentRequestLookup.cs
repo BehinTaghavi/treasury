@@ -15,14 +15,14 @@ public sealed class HttpPaymentRequestLookup(HttpClient http) : IPaymentRequestL
 
     private sealed record Request(Guid Id, int Number, string State, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId, string Purpose,
         decimal Amount, string Currency, decimal PaidAmount, string? Date = null, string? Method = null, string? Reference1 = null, string? Reference2 = null,
-        Guid? DepartmentId = null, string? RequesterName = null, Guid? RequesterDepartmentId = null);
+        Guid? DepartmentId = null, string? RequesterName = null, Guid? RequesterDepartmentId = null, bool HasMainBeneficiaries = false);
 
     private sealed record Problem(string? Code, string? Title);
 
     public async Task<PaymentRequestFact?> GetAsync(Guid id, CancellationToken cancellationToken) =>
         await ServiceHttp.GetAsync<Request>(http, $"api/requests/payment-requests/{id}", Unavailable, cancellationToken).ConfigureAwait(false) is { } r
             ? new PaymentRequestFact(r.Id, r.Number, r.State, r.BeneficiaryDetailCode, r.BeneficiaryName, r.PurposeGroupId, r.Purpose, r.Amount, r.Currency, r.PaidAmount,
-                r.Date, r.Method, r.Reference1, r.Reference2, r.DepartmentId ?? r.RequesterDepartmentId, r.RequesterName)
+                r.Date, r.Method, r.Reference1, r.Reference2, r.DepartmentId ?? r.RequesterDepartmentId, r.RequesterName, r.HasMainBeneficiaries)
             : null;
 
     public Task RecordPaymentAsync(Guid requestId, RequestPaymentInput payment, CancellationToken cancellationToken)

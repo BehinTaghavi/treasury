@@ -18,7 +18,8 @@ import SignerPicker from './SignerPicker.vue'
 import IssuedInstruments from './IssuedInstruments.vue'
 import PaymentPrint from './PaymentPrint.vue'
 import BalanceBar from './BalanceBar.vue'
-import { chequeKindNames, remainingOf, useApproved, type PaymentSheet } from './payments'
+import PaymentExtras, { type AdjustmentRow, type CollectiveRow } from './PaymentExtras.vue'
+import { chequeKindNames, remainingOf, useApproved, type PaymentSheet, extrasBody } from './payments'
 
 interface Book { id: string; bankAccountId: string; serial: string; nextSheet: number | null; remainingSheets: number; isActive: boolean; serialDigits: number }
 interface Line { key: number; accountId: string; bookId: string; kind: string; dueDate: string; amount: string; sheet: string; rate: string }
@@ -86,11 +87,12 @@ function onAccount(l: Line, id: string) {
   l.accountId = id
   l.bookId = books.value.find(b => b.bankAccountId === id && b.isActive)?.id ?? ''
 }
-watch(request, r => { lines.value = r ? [blank(remainingOf(r))] : []; preview.value = null })
+watch(request, r => { lines.value = r ? [blank(remainingOf(r))] : []; collective.value = []; adjustments.value = []; preview.value = null })
 
 // ---- request, preview, save ----
 function body(): { body: Record<string, unknown> } | { error: string } {
   if (!request.value) return { error: 'Payment.RequestRequired' }
+  if (request.value.hasMainBeneficiaries && !collective.value.length) return { error: 'Payment.CollectiveRequired' }
   if (!normaliseJalali(date.value)) return { error: 'FiscalDate.Invalid' }
   if (!lines.value.length) return { error: 'Payment.NoCheques' }
   for (const l of lines.value) {
@@ -103,6 +105,7 @@ function body(): { body: Record<string, unknown> } | { error: string } {
   if (signersShort.value) return { error: 'Receipt.SignersTooFew' }
   return {
     body: {
+      ...extrasBody(collective.value, adjustments.value, parseAmount),
       paymentRequestId: request.value.id, date: normaliseJalali(date.value), note: note.value.trim() || null, signerIds: signerIds.value,
       cheques: lines.value.map(l => ({
         bankAccountId: l.accountId, chequeBookId: l.bookId, kind: l.kind, amount: parseAmount(l.amount), dueDate: l.kind === 'PostDated' ? normaliseJalali(l.dueDate) : null,
@@ -116,7 +119,7 @@ const preview = ref<Voucher | null>(null)
 const previewHint = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined
 let run = 0
-watch([lines, date, signerIds], () => { clearTimeout(timer); timer = setTimeout(refreshPreview, 400) }, { deep: true })
+watch([lines, date, signerIds, collective, adjustments], () => { clearTimeout(timer); timer = setTimeout(refreshPreview, 400) }, { deep: true })
 async function refreshPreview() {
   const mine = ++run
   const req = body()
@@ -127,6 +130,8 @@ async function refreshPreview() {
   previewHint.value = r.ok ? '' : translate(r.code, props.locale)
 }
 
+const collective = ref<CollectiveRow[]>([])
+const adjustments = ref<AdjustmentRow[]>([])
 const saving = ref(false)
 const message = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
 const saved = ref<PaymentSheet | null>(null)
@@ -226,6 +231,8 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
       </div>
     </fieldset>
 
+    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" :has-main-beneficiaries="request.hasMainBeneficiaries"
+                   :total="total" :groups="L.groups.value" :ledger="L.ledger.value" :search-details="(text, keep) => L.searchDetails(text, keep)" />
     <fieldset class="tr-block">
       <legend>{{ t('امضا و توضیحات', 'Signatures and remarks') }}</legend>
       <SignerPicker v-model="signerIds" v-model:short="signersShort" :api="api" document="ChequePaymentSheet" :title="['برگ پرداخت چک', 'cheque payment sheet']" :locale="locale" />

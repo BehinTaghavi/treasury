@@ -188,4 +188,39 @@ public sealed class PaymentTests
     }
 
     private static string Code(Func<object> act) => Assert.Throws<DomainException>(() => act()).Code;
+
+    [Fact]
+    public void Deductions_and_additions_are_booked_on_their_own_and_the_purpose_group_takes_the_rest_owner_answer_QP8()
+    {
+        // Invoice 1,000 + 9 % VAT = 1,090, less 3 % withholding tax (30): the cash paid is 1,060.
+        var extras = new PaymentExtras(Adjustments: [new(true, "1401", null, 90, "۹٪ ارزش افزوده"), new(false, "2301", "300001", 30, "۳٪ مالیات تکلیفی")]);
+        var p = Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk, Money.Rials(1_060), User, TickedAt, extras);
+        Assert.Equal(1_000m, p.MainDebitRial);
+        var v = PaymentVouchers.ForPayment(p, [], new LedgerSide("1101", "500001"), null, "2101", Template());
+        Assert.True(v.IsComplete);
+        Assert.Equal([(true, "2101", 1_000m), (true, "1401", 90m), (false, "2301", 30m), (false, "1101", 1_060m)], v.Lines.Select(l => (l.IsDebit, l.AccountCode!, l.AmountRial)));
+
+        Assert.Equal("Payment.AdjustmentsTooLarge", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk, Money.Rials(100), User, TickedAt,
+            new PaymentExtras(Adjustments: [new(true, "1401", null, 100, "x")]))));
+        var gid = Guid.NewGuid();
+        Assert.Equal("Payment.ExtrasNotForGuarantee", Code(() => Payment.RecordNotes(gid, 1, Header(Request("GuaranteeNote")),
+            new NotePaymentTerms(NoteForm.Paper, NoteMaturity.OnDemand), [Note(gid, InstrumentKind.GuaranteeNote, due: null, onDemand: true)], User, TickedAt, extras: extras)));
+    }
+
+    [Fact]
+    public void Collective_payments_are_entered_for_a_request_with_main_beneficiaries_and_add_up_to_the_payment_owner_answer_QP7()
+    {
+        var request = Request("Cash", 100_000_000) with { HasMainBeneficiaries = true };
+        CollectivePayment Row(string code, decimal amount) => new(code, "ذینفع " + code, Purchases.Id, Purchases.Name, "2101", "سهم از پرداخت", amount);
+        Assert.Equal("Payment.CollectiveRequired", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(request), Desk, Money.Rials(100_000_000), User, TickedAt)));
+        Assert.Equal("Payment.CollectiveTotal", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(request), Desk, Money.Rials(100_000_000), User, TickedAt,
+            new PaymentExtras([Row("300010", 60_000_000), Row("300011", 30_000_000)]))));
+        Assert.Equal("Payment.CollectiveNotExpected", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk, Money.Rials(1), User, TickedAt,
+            new PaymentExtras([Row("300010", 1)]))));
+
+        var p = Payment.RecordCash(Guid.NewGuid(), 1, Header(request), Desk, Money.Rials(100_000_000), User, TickedAt,
+            new PaymentExtras([Row("300010", 60_000_000), Row("300011", 40_000_000)]));
+        var v = PaymentVouchers.ForPayment(p, [], new LedgerSide("1101", "500001"), null, "2101", Template());
+        Assert.Equal([(true, "300010", 60_000_000m), (true, "300011", 40_000_000m), (false, "500001", 100_000_000m)], v.Lines.Select(l => (l.IsDebit, l.DetailCode!, l.AmountRial)));
+    }
 }

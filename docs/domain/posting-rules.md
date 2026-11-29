@@ -75,6 +75,12 @@ Petty cash statements (`PettyCashVouchers`): «پرداخت تنخواه گرد�
 another is typed) with its تفصیل ۱ / Cr the petty cash's معین with the holder, for the approved total; payments not approved («واخواهی»)
 are not booked. The top-up («دریافت تنخواه گردان (ترمیم)») is the voucher of the payment that pays its request: Dr the purpose group's
 معین — the petty cash account — with the holder / Cr bank or cash desk.
+**Collective payments and adjustments** (owner's answers to QP7 and QP8, 29 Nov 2026): when the request says «ذینفعان اصلی دارد», the
+sheet lists what its beneficiary passed on to each main beneficiary («ثبت پرداختهای جمعی»), and each row debits its purpose group with
+its main beneficiary instead of one debit of the request's beneficiary. Deductions and additions («کسورات و اضافات», e.g. 9 % VAT
+debited, 3 % withholding tax credited) are lines of their own; the purpose group's debit (or the collective rows' total) is the payment
+less the debit adjustments plus the credit ones, so the voucher balances. Neither applies to a guarantee; both are in Rial.
+
 **Balances** (owner's answers to QP2–QP4, 29 Nov 2026; `Treasury.Cashflow.Domain.Balances.AccountBalance`): the balance of a bank account
 or cash desk is its opening balance in Basic Information («موجودی اول دوره»: this year's, or the latest earlier one carried) plus what
 was recorded since its date — new-version manual «نحوه محاسبه مانده لحظه ای بانک ها»: bank deposits received and cheques or notes

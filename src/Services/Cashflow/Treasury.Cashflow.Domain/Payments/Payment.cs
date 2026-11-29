@@ -29,9 +29,35 @@ public enum PaymentState
 public sealed record PaidRequestFact(
     Guid Id, int Number, FiscalDate Date, string State, string Method, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId,
     string Purpose, decimal Amount, string Currency, decimal PaidAmount, string? Reference1 = null, string? Reference2 = null, Guid? DepartmentId = null,
-    string? RequesterName = null)
+    string? RequesterName = null, bool HasMainBeneficiaries = false)
 {
     public decimal Remaining => Amount - PaidAmount;
+}
+
+/// <summary>
+/// «ثبت پرداختهای جمعی» (new-version manual): the request's beneficiary passes the money on to main beneficiaries («ذینفعان اصلی»); each row
+/// debits its purpose group's معین with the main beneficiary instead of the request's beneficiary. Owner's answer to QP7 (29 Nov 2026).
+/// </summary>
+public sealed record CollectivePayment(
+    string DetailCode, string Name, Guid PurposeGroupId, string PurposeGroupName, string? LedgerAccountCode, string Purpose, decimal Amount, string? Reference1 = null,
+    string? Reference2 = null);
+
+/// <summary>
+/// «کسورات و اضافات» typed under the payment's voucher (manual: "مثلاً اضافه نمودن ۹ درصد ارزش افزوده و کسر ۳٪ مالیات تکلیفی"), owner's answer to
+/// QP8: a debit or credit line of its own; the debit of the purpose group takes the rest, so the voucher always balances.
+/// </summary>
+public sealed record VoucherAdjustment(bool IsDebit, string AccountCode, string? DetailCode, decimal Amount, string Description);
+
+/// <summary>The collective payments and the voucher adjustments of a sheet, both optional; amounts in Rial.</summary>
+public sealed record PaymentExtras(IReadOnlyList<CollectivePayment>? Collective = null, IReadOnlyList<VoucherAdjustment>? Adjustments = null)
+{
+    public static PaymentExtras None { get; } = new();
+
+    public IReadOnlyList<CollectivePayment> CollectiveList => Collective ?? [];
+
+    public IReadOnlyList<VoucherAdjustment> AdjustmentList => Adjustments ?? [];
+
+    public bool IsEmpty => CollectiveList.Count == 0 && AdjustmentList.Count == 0;
 }
 
 public static class PaymentMethods
@@ -209,6 +235,15 @@ public sealed class Payment : AggregateRoot<Guid>
     /// <summary>The authorised signatories of the sheet (signature rules «برگ پرداخت چک» and «برگ پرداخت سفته», owner's answer to QN10).</summary>
     public IReadOnlyList<ReceiptSigner> Signers { get; private init; } = [];
 
+    /// <summary>Collective payments and voucher adjustments (answers to QP7 and QP8).</summary>
+    public PaymentExtras Extras { get; private set; } = PaymentExtras.None;
+
+    /// <summary>
+    /// The debit of the request's purpose group, or the total of the collective rows: the payment less the debit adjustments plus the credit
+    /// ones (answer to QP8). Equal to the Rial total when there is no adjustment.
+    /// </summary>
+    public decimal MainDebitRial => TotalRial - Extras.AdjustmentList.Where(a => a.IsDebit).Sum(a => a.Amount) + Extras.AdjustmentList.Where(a => !a.IsDebit).Sum(a => a.Amount);
+
     /// <summary>Total in the request's currency (recorded on the request as paid).</summary>
     public decimal Total { get; private set; }
 
@@ -220,7 +255,8 @@ public sealed class Payment : AggregateRoot<Guid>
     /// Cash from a cash desk (manual «پرداخت نقدی»: "پرداخت کننده تنها لازم است صندوق مربوط را … انتخاب نماید"). The amount defaults to what
     /// remains of the request; the cash desk must be switched on and in the request's currency.
     /// </summary>
-    public static Payment RecordCash(Guid id, int number, PaymentHeader header, ReceiptAccountFact cashDesk, Money amount, string userId, DateTimeOffset at)
+    public static Payment RecordCash(Guid id, int number, PaymentHeader header, ReceiptAccountFact cashDesk, Money amount, string userId, DateTimeOffset at,
+        PaymentExtras? extras = null)
     {
         ArgumentNullException.ThrowIfNull(cashDesk);
         ArgumentNullException.ThrowIfNull(amount);
@@ -230,7 +266,7 @@ public sealed class Payment : AggregateRoot<Guid>
         Require(string.Equals(cashDesk.CurrencyCode.Trim(), amount.Currency, StringComparison.OrdinalIgnoreCase), "Payment.CurrencyMismatch",
             "The cash desk, the amount and the request must be in one currency.");
         var payment = new Payment(id, PaymentKind.Cash, number, header, userId, at) { CashDeskId = cashDesk.Id, Amount = amount };
-        payment.Settle(header.Request, [amount]);
+        payment.Settle(header.Request, [amount], extras);
         return payment;
     }
 
@@ -240,7 +276,7 @@ public sealed class Payment : AggregateRoot<Guid>
     /// created for this sheet and got their sheet numbers from their cheque books in the same command.
     /// </summary>
     public static Payment RecordCheques(Guid id, int number, PaymentHeader header, IReadOnlyList<Instrument> cheques, string userId, DateTimeOffset at,
-        SignatureRuleFact? rule = null, IReadOnlyList<Guid>? signerIds = null)
+        SignatureRuleFact? rule = null, IReadOnlyList<Guid>? signerIds = null, PaymentExtras? extras = null)
     {
         ArgumentNullException.ThrowIfNull(cheques);
         Validate(header, PaymentKind.Cheques, number, userId);
@@ -253,7 +289,7 @@ public sealed class Payment : AggregateRoot<Guid>
         }
 
         var payment = new Payment(id, PaymentKind.Cheques, number, header, userId, at) { Signers = (rule ?? SignatureRuleFact.None).Choose(signerIds) };
-        payment.AddInstruments(cheques, header);
+        payment.AddInstruments(cheques, header, extras);
         return payment;
     }
 
@@ -264,7 +300,7 @@ public sealed class Payment : AggregateRoot<Guid>
     /// are in Rial.
     /// </summary>
     public static Payment RecordNotes(Guid id, int number, PaymentHeader header, NotePaymentTerms terms, IReadOnlyList<Instrument> notes, string userId, DateTimeOffset at,
-        SignatureRuleFact? rule = null, IReadOnlyList<Guid>? signerIds = null)
+        SignatureRuleFact? rule = null, IReadOnlyList<Guid>? signerIds = null, PaymentExtras? extras = null)
     {
         ArgumentNullException.ThrowIfNull(terms);
         ArgumentNullException.ThrowIfNull(notes);
@@ -288,20 +324,21 @@ public sealed class Payment : AggregateRoot<Guid>
             NoteTerms = checkedTerms,
             Signers = (rule ?? SignatureRuleFact.None).Choose(signerIds),
         };
-        payment.AddInstruments(notes, header);
+        payment.AddInstruments(notes, header, extras);
         return payment;
     }
 
     public static Payment Restore(
         Guid id, PaymentKind kind, int number, PaymentHeader header, string recordedBy, DateTimeOffset recordedAt, Guid? cashDeskId, Money? amount,
         IEnumerable<Guid> instrumentIds, NotePaymentTerms? noteTerms, IReadOnlyList<ReceiptSigner>? signers, decimal total, decimal totalRial, PaymentState state,
-        long version, Guid? bankAccountId = null)
+        long version, Guid? bankAccountId = null, PaymentExtras? extras = null)
     {
         ArgumentNullException.ThrowIfNull(header);
         var p = new Payment(id, kind, number, header, recordedBy, recordedAt)
         {
             CashDeskId = cashDeskId,
             BankAccountId = bankAccountId,
+            Extras = extras ?? PaymentExtras.None,
             Amount = amount,
             NoteTerms = noteTerms,
             Signers = signers ?? [],
@@ -314,7 +351,7 @@ public sealed class Payment : AggregateRoot<Guid>
         return p;
     }
 
-    private void AddInstruments(IReadOnlyList<Instrument> items, PaymentHeader header)
+    private void AddInstruments(IReadOnlyList<Instrument> items, PaymentHeader header, PaymentExtras? extras)
     {
         foreach (var i in items)
         {
@@ -328,19 +365,64 @@ public sealed class Payment : AggregateRoot<Guid>
         Require(items.Select(i => (i.ChequeBookId, i.Number)).Distinct().Count() == items.Count, "Payment.SameInstrumentTwice",
             "The same cheque or note is entered twice on this sheet.");
         _instrumentIds.AddRange(items.Select(i => i.Id));
-        Settle(header.Request, items.Select(i => i.Amount).ToList());
+        Settle(header.Request, items.Select(i => i.Amount).ToList(), extras);
     }
 
     /// <summary>The sheet pays the request in its currency, never more than what remains of it.</summary>
-    private void Settle(PaidRequestFact request, IReadOnlyList<Money> amounts)
+    private void Settle(PaidRequestFact request, IReadOnlyList<Money> amounts, PaymentExtras? extras)
     {
         Require(amounts.All(a => string.Equals(a.Currency, Currency, StringComparison.OrdinalIgnoreCase)), "Payment.CurrencyMismatch",
             "The cheques, notes or cash must be in the request's currency.");
         Total = amounts.Sum(a => a.Amount);
         TotalRial = amounts.Sum(a => a.ToRial());
         Require(Total <= request.Remaining, "Payment.MoreThanRemaining", "The sheet pays more than what remains to be paid on the request.");
+        Extras = CheckExtras(request, extras ?? PaymentExtras.None);
         State = PaymentState.Recorded;
         Raise(new PaymentRecorded(Id, Kind, FiscalYear, Number, Date, RequestId, Beneficiary.DetailCode, Total, Currency, TotalRial, [.. _instrumentIds], CashDeskId, RecordedBy));
+    }
+
+    /// <summary>
+    /// Collective payments are entered when the request says «ذینفعان اصلی دارد» and only then, and add up to the purpose group's debit
+    /// (manual: "جمع کل پرداختهای جمعی میباید همواره برابر مبلغ پرداختی به ذینفع باشد. در غیر اینصورت سیستم پیغام مغایرت میدهد"). A guarantee is
+    /// booked off the balance sheet: neither applies to it. Both are in Rial.
+    /// </summary>
+    private PaymentExtras CheckExtras(PaidRequestFact request, PaymentExtras extras)
+    {
+        var collective = extras.CollectiveList;
+        var adjustments = extras.AdjustmentList;
+        Require(!request.HasMainBeneficiaries || collective.Count > 0, "Payment.CollectiveRequired",
+            "The request has main beneficiaries: enter the collective payments («ثبت پرداختهای جمعی»).");
+        Require(request.HasMainBeneficiaries || collective.Count == 0, "Payment.CollectiveNotExpected", "The request has no main beneficiaries.");
+        if (extras.IsEmpty)
+        {
+            return PaymentExtras.None;
+        }
+
+        Require(!PaymentMethods.IsGuarantee(request.Method), "Payment.ExtrasNotForGuarantee", "A guarantee has no collective payments nor adjustments.");
+        Require(Currency == "IRR", "Payment.ExtrasInRial", "Collective payments and adjustments are for Rial payments.");
+        foreach (var a in adjustments)
+        {
+            Require(a is not null && !string.IsNullOrWhiteSpace(a.AccountCode), "Payment.AdjustmentAccountRequired", "Choose the account of every adjustment.");
+            Require(a!.Amount > 0 && a.Amount == decimal.Truncate(a.Amount), "Payment.AdjustmentAmountInvalid", "An adjustment is a whole number of Rials above zero.");
+            Require(!string.IsNullOrWhiteSpace(a.Description) && a.Description.Trim().Length <= MaxNoteLength, "Payment.AdjustmentDescriptionRequired",
+                "Describe every adjustment (e.g. «۳٪ مالیات تکلیفی»).");
+        }
+
+        var main = TotalRial - adjustments.Where(a => a.IsDebit).Sum(a => a.Amount) + adjustments.Where(a => !a.IsDebit).Sum(a => a.Amount);
+        Require(main > 0, "Payment.AdjustmentsTooLarge", "The adjustments leave nothing to debit to the purpose group.");
+        foreach (var c in collective)
+        {
+            Require(c is not null && !string.IsNullOrWhiteSpace(c.DetailCode), "Payment.CollectiveBeneficiaryRequired", "Choose the main beneficiary of every collective payment.");
+            Require(c!.Amount > 0 && c.Amount == decimal.Truncate(c.Amount), "Payment.CollectiveAmountInvalid", "A collective payment is a whole number of Rials above zero.");
+            Require(!string.IsNullOrWhiteSpace(c.Purpose), "Payment.CollectivePurposeRequired", "Enter the purpose of every collective payment.");
+            Require(c.LedgerAccountCode is not null, "Payment.PurposeGroupNotForPayments", "A collective payment's purpose group has no ledger account.");
+        }
+
+        Require(collective.Count == 0 || collective.Sum(c => c.Amount) == main, "Payment.CollectiveTotal",
+            $"The collective payments must add up to {main} Rial, what the sheet debits.");
+        return new PaymentExtras(
+            collective.Select(c => c with { DetailCode = c.DetailCode.Trim(), Purpose = c.Purpose.Trim() }).ToList(),
+            adjustments.Select(a => a with { AccountCode = a.AccountCode.Trim(), DetailCode = string.IsNullOrWhiteSpace(a.DetailCode) ? null : a.DetailCode.Trim(), Description = a.Description.Trim() }).ToList());
     }
 
     private static void Validate(PaymentHeader header, PaymentKind kind, int number, string userId)

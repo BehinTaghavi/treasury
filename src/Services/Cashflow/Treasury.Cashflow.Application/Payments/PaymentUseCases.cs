@@ -35,11 +35,19 @@ public sealed record ChequeLineInput(
 
 /// <param name="Date">«تاریخ پرداخت» (Jalali text); empty: today.</param>
 public sealed record PayChequesCommand(
-    string IdempotencyKey, Guid PaymentRequestId, string? Date, IReadOnlyList<ChequeLineInput> Cheques, IReadOnlyList<Guid>? SignerIds = null, string? Note = null);
+    string IdempotencyKey, Guid PaymentRequestId, string? Date, IReadOnlyList<ChequeLineInput> Cheques, IReadOnlyList<Guid>? SignerIds = null, string? Note = null,
+    IReadOnlyList<CollectiveInput>? Collective = null, IReadOnlyList<AdjustmentInput>? Adjustments = null);
+
+/// <summary>A row of «ثبت پرداختهای جمعی»: a main beneficiary (تفصیل), its purpose group and purpose, the amount (Rial).</summary>
+public sealed record CollectiveInput(string DetailCode, Guid PurposeGroupId, string Purpose, decimal Amount, string? Reference1 = null, string? Reference2 = null);
+
+/// <summary>A deduction or addition on the voucher («کسورات و اضافات»): debit or credit, account, تفصیل, amount (Rial), description.</summary>
+public sealed record AdjustmentInput(bool IsDebit, string AccountCode, string? DetailCode, decimal Amount, string Description);
 
 /// <param name="Amount">Empty: what remains of the request.</param>
 public sealed record PayCashCommand(
-    string IdempotencyKey, Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null);
+    string IdempotencyKey, Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null,
+    IReadOnlyList<CollectiveInput>? Collective = null, IReadOnlyList<AdjustmentInput>? Adjustments = null);
 
 /// <summary>One note on the note payment form; the number is the one printed on the blank note («شماره خزانه»). Amounts in Rial.</summary>
 public sealed record NotePaymentLineInput(string Number, string? DueDate, decimal Amount, NoteChecks? Checks = null);
@@ -50,7 +58,7 @@ public sealed record NotePaymentTermsInput(
 
 public sealed record PayNotesCommand(
     string IdempotencyKey, Guid PaymentRequestId, string? Date, NotePaymentTermsInput Terms, IReadOnlyList<NotePaymentLineInput> Notes, IReadOnlyList<Guid>? SignerIds = null,
-    string? Note = null);
+    string? Note = null, IReadOnlyList<CollectiveInput>? Collective = null, IReadOnlyList<AdjustmentInput>? Adjustments = null);
 
 /// <param name="Date">Empty: today.</param>
 public sealed record DeliverChequeCommand(string IdempotencyKey, Guid InstrumentId, string? Date, string? ReceivedBy);
@@ -68,14 +76,16 @@ public sealed record PaymentView(
     string RequestDate, string RequestMethod, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId, string PurposeGroupName, string Purpose,
     string? Reference1, string? Reference2, Guid? DepartmentId, string? RequesterName, string Currency, decimal Total, decimal TotalRial, Guid? CashDeskId,
     decimal? RateToRial, int InstrumentCount, string State, string? Note, IReadOnlyList<ReceiptSigner> Signers, NotePaymentTermsView? NoteTerms,
-    bool VoucherConfirmed, IReadOnlyList<InstrumentView>? Instruments = null)
+    bool VoucherConfirmed, IReadOnlyList<InstrumentView>? Instruments = null, IReadOnlyList<CollectivePayment>? Collective = null,
+    IReadOnlyList<VoucherAdjustment>? Adjustments = null, Guid? BankAccountId = null, string? TransferMethod = null, string? TrackingNumber = null,
+    string? DestinationAccount = null, string? SourceCardNumber = null)
 {
     public static PaymentView From(Payment p, bool voucherConfirmed, IReadOnlyList<Instrument>? instruments = null) => new(
         p.Id, p.Kind.ToString(), p.FiscalYear, p.Number, p.Date.ToJalaliString(), p.RecordedAt, p.RecordedBy, p.RequestId, p.RequestNumber,
         p.RequestDate.ToJalaliString(), p.RequestMethod, p.Beneficiary.DetailCode ?? string.Empty, p.Beneficiary.DisplayName, p.PurposeGroupId, p.PurposeGroupName,
         p.Purpose, p.Reference1, p.Reference2, p.DepartmentId, p.RequesterName, p.Currency, p.Total, p.TotalRial, p.CashDeskId, p.Amount?.RateToRial,
         p.InstrumentIds.Count, p.State.ToString(), p.Note, p.Signers, NotePaymentTermsView.From(p.NoteTerms), voucherConfirmed,
-        instruments?.Select(i => InstrumentView.From(i)).ToList());
+        instruments?.Select(i => InstrumentView.From(i)).ToList(), p.Extras.CollectiveList, p.Extras.AdjustmentList, p.BankAccountId);
 }
 
 /// <summary>
@@ -371,7 +381,8 @@ public sealed class PaymentUseCases(
 
         var rule = await reference.SignatureRuleAsync(ChequePaymentSheetDocument, ct).ConfigureAwait(false);
         var number = preview ? 1 : await payments.NextNumberAsync(date.JalaliYear, PaymentKind.Cheques, ct).ConfigureAwait(false);
-        var payment = Payment.RecordCheques(id, number, header, created, user, _clock.GetUtcNow(), rule, command.SignerIds);
+        var extras = await ExtrasAsync(command.Collective, command.Adjustments, ct).ConfigureAwait(false);
+        var payment = Payment.RecordCheques(id, number, header, created, user, _clock.GetUtcNow(), rule, command.SignerIds, extras);
 
         // Owner's answer to QP3 (29 Nov 2026), old rule R8: a current cheque never makes its account negative; an account with a backup
         // account is topped up from it at delivery (QP4), so the two together must cover it. A post-dated cheque is not checked when
@@ -393,7 +404,8 @@ public sealed class PaymentUseCases(
         var amount = new MoneyInput(command.Amount ?? request.Remaining, desk.CurrencyCode.Trim().ToUpperInvariant(), command.RateToRial).ToMoney();
 
         var number = preview ? 1 : await payments.NextNumberAsync(header.Date.JalaliYear, PaymentKind.Cash, ct).ConfigureAwait(false);
-        var payment = Payment.RecordCash(SheetIdOf(command.IdempotencyKey), number, header, desk, amount, currentUser.UserId, _clock.GetUtcNow());
+        var extras = await ExtrasAsync(command.Collective, command.Adjustments, ct).ConfigureAwait(false);
+        var payment = Payment.RecordCash(SheetIdOf(command.IdempotencyKey), number, header, desk, amount, currentUser.UserId, _clock.GetUtcNow(), extras);
 
         // Owner's answer to QP2 (29 Nov 2026): the cash desk never goes below zero.
         (await balances.OfAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind.CashDesk, desk.Id, ct).ConfigureAwait(false)).EnsureCovers(amount.Amount);
@@ -433,7 +445,8 @@ public sealed class PaymentUseCases(
 
         var rule = await reference.SignatureRuleAsync(NotePaymentSheetDocument, ct).ConfigureAwait(false);
         var number = preview ? 1 : await payments.NextNumberAsync(date.JalaliYear, PaymentKind.Notes, ct).ConfigureAwait(false);
-        return (Payment.RecordNotes(id, number, header, terms, created, user, _clock.GetUtcNow(), rule, command.SignerIds), created);
+        var extras = await ExtrasAsync(command.Collective, command.Adjustments, ct).ConfigureAwait(false);
+        return (Payment.RecordNotes(id, number, header, terms, created, user, _clock.GetUtcNow(), rule, command.SignerIds, extras), created);
     }
 
     /// <summary>The request (approved, of this method — checked by the sheet), its purpose group, the date and the last sheet of the kind.</summary>
@@ -449,7 +462,7 @@ public sealed class PaymentUseCases(
         var request = new PaidRequestFact(
             fact.Id, fact.Number, string.IsNullOrWhiteSpace(fact.Date) ? throw new DomainException("Payment.RequestRequired", "The request has no date.") : FiscalDate.ParseJalali(fact.Date),
             fact.State, fact.Method ?? string.Empty, fact.BeneficiaryDetailCode, fact.BeneficiaryName, fact.PurposeGroupId, fact.Purpose, fact.Amount, fact.Currency,
-            fact.PaidAmount, fact.Reference1, fact.Reference2, fact.DepartmentId, fact.RequesterName);
+            fact.PaidAmount, fact.Reference1, fact.Reference2, fact.DepartmentId, fact.RequesterName, fact.HasMainBeneficiaries);
         var today = IranClock.Today(_clock);
         var date = string.IsNullOrWhiteSpace(dateText) ? today : FiscalDate.ParseJalali(dateText);
         if (!await fiscalPeriods.IsOpenAsync(date, ct).ConfigureAwait(false))
@@ -503,6 +516,45 @@ public sealed class PaymentUseCases(
         var group = await reference.PurposeGroupAsync(payment.PurposeGroupId, ct).ConfigureAwait(false);
         var template = await templates.GetAsync(ct).ConfigureAwait(false);
         return PaymentVouchers.ForPayment(payment, lines, desk, banks, group?.LedgerAccountCode, template);
+    }
+
+    /// <summary>
+    /// The collective payments and adjustments as typed, with what reference-svc says of them: the main beneficiary's تفصیل and name, the
+    /// purpose group (a payment group) and its معین, and the adjustment's account (active, takes entries).
+    /// </summary>
+    private async Task<PaymentExtras> ExtrasAsync(IReadOnlyList<CollectiveInput>? collective, IReadOnlyList<AdjustmentInput>? adjustments, CancellationToken ct)
+    {
+        var rows = new List<CollectivePayment>();
+        foreach (var c in collective ?? [])
+        {
+            var detail = string.IsNullOrWhiteSpace(c.DetailCode) ? null : await reference.PayerAsync(c.DetailCode.Trim(), ct).ConfigureAwait(false);
+            if (detail is null)
+            {
+                throw new DomainException("Payment.CollectiveBeneficiaryRequired", "Choose the main beneficiary of every collective payment.");
+            }
+
+            var group = await reference.PurposeGroupAsync(c.PurposeGroupId, ct).ConfigureAwait(false);
+            if (group is null || group.IsForReceipts || !group.IsActive)
+            {
+                throw new DomainException("Payment.PurposeGroupNotForPayments", "A collective payment's purpose group is not an active payment group.");
+            }
+
+            rows.Add(new CollectivePayment(detail.DetailCode, detail.Name, group.Id, group.Name, group.LedgerAccountCode, c.Purpose ?? string.Empty, c.Amount, c.Reference1, c.Reference2));
+        }
+
+        var lines = new List<VoucherAdjustment>();
+        foreach (var a in adjustments ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(a.AccountCode)
+                && await reference.LedgerAccountAsync(a.AccountCode.Trim(), ct).ConfigureAwait(false) is not { IsActive: true, IsPostable: true })
+            {
+                throw new DomainException("Payment.AdjustmentAccountInvalid", $"Account {a.AccountCode} is not an active account that takes entries.");
+            }
+
+            lines.Add(new VoucherAdjustment(a.IsDebit, a.AccountCode ?? string.Empty, a.DetailCode, a.Amount, a.Description ?? string.Empty));
+        }
+
+        return new PaymentExtras(rows, lines);
     }
 
     private static FiscalDate? Optional(string? text) => string.IsNullOrWhiteSpace(text) ? null : FiscalDate.ParseJalali(text);

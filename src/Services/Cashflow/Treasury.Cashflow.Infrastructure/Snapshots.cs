@@ -164,13 +164,14 @@ public sealed record PaymentSnapshot(
     string? Reference2, Guid? DepartmentId, string? RequesterName, string Currency, string? Note, string RecordedBy, DateTimeOffset RecordedAt, Guid? CashDeskId,
     decimal? Amount, decimal? RateToRial, IReadOnlyList<Guid> InstrumentIds, Treasury.Cashflow.Domain.Payments.NotePaymentTerms? NoteTerms,
     IReadOnlyList<ReceiptSigner>? Signers, decimal Total, decimal TotalRial, Treasury.Cashflow.Domain.Payments.PaymentState State, long Version,
-    Guid? BankAccountId = null)
+    Guid? BankAccountId = null, IReadOnlyList<Treasury.Cashflow.Domain.Payments.CollectivePayment>? Collective = null,
+    IReadOnlyList<Treasury.Cashflow.Domain.Payments.VoucherAdjustment>? Adjustments = null)
 {
     public static PaymentSnapshot From(Treasury.Cashflow.Domain.Payments.Payment p, long version) => new(
         p.Id, p.Kind, p.FiscalYear, p.Number, p.Date.Value, p.RequestId, p.RequestNumber, p.RequestDate.Value, p.RequestMethod, p.Beneficiary.DetailCode ?? string.Empty,
         p.Beneficiary.DisplayName, p.PurposeGroupId, p.PurposeGroupName, p.Purpose, p.Reference1, p.Reference2, p.DepartmentId, p.RequesterName, p.Currency, p.Note,
         p.RecordedBy, p.RecordedAt, p.CashDeskId, p.Amount?.Amount, p.Amount?.RateToRial, [.. p.InstrumentIds], p.NoteTerms, p.Signers, p.Total, p.TotalRial, p.State,
-        version, p.BankAccountId);
+        version, p.BankAccountId, p.Extras.CollectiveList, p.Extras.AdjustmentList);
 
     public Treasury.Cashflow.Domain.Payments.Payment ToDomain()
     {
@@ -181,7 +182,8 @@ public sealed record PaymentSnapshot(
             new FiscalDate(Date), request, new PurposeGroupFact(PurposeGroupId, PurposeGroupName, false, true), new FiscalDate(Date), null, Note);
         var amount = Amount is { } a ? (Currency == Money.Rial ? Money.Rials(a) : Money.Foreign(a, Currency, RateToRial ?? 0)) : null;
         return Treasury.Cashflow.Domain.Payments.Payment.Restore(
-            Id, Kind, Number, header, RecordedBy, RecordedAt, CashDeskId, amount, InstrumentIds, NoteTerms, Signers, Total, TotalRial, State, Version, BankAccountId);
+            Id, Kind, Number, header, RecordedBy, RecordedAt, CashDeskId, amount, InstrumentIds, NoteTerms, Signers, Total, TotalRial, State, Version, BankAccountId,
+            new Treasury.Cashflow.Domain.Payments.PaymentExtras(Collective, Adjustments));
     }
 }
 
