@@ -25,7 +25,7 @@ public sealed class PaymentRequestTests
     public void A_request_is_registered_with_the_requesters_department_and_cost_centre()
     {
         var r = PaymentRequest.Register(Guid.NewGuid(), 7, Form(), User);
-        Assert.Equal((PaymentRequestState.Registered, 1405, 7, 1), (r.State, r.FiscalYear, r.Number, r.Priority));
+        Assert.Equal((PaymentRequestState.Registered, 1405, 7, 3), (r.State, r.FiscalYear, r.Number, r.Priority)); // «عادی» unless chosen
         Assert.Equal((Requester.DepartmentId, "810001", "300200"), (r.RequesterDepartmentId, r.CostCenterCode, r.BeneficiaryDetailCode));
         Assert.IsType<PaymentRequestRegistered>(Assert.Single(r.PendingEvents));
     }
@@ -53,6 +53,40 @@ public sealed class PaymentRequestTests
     [InlineData(4)]
     public void Priority_is_1_2_or_3(int priority) =>
         Assert.Equal("PaymentRequest.PriorityInvalid", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form() with { Priority = priority }, User)));
+
+    // Owner's report of 28 Nov 2026, item 9, and his answer the same day: 1 is the highest priority, a new request is «۳ – عادی».
+    [Fact]
+    public void Priority_1_is_the_highest_and_a_new_request_is_normal()
+    {
+        Assert.Equal((1, 3), (PaymentRequest.HighestPriority, PaymentRequest.NormalPriority));
+        Assert.Equal(PaymentRequest.NormalPriority, Form().Priority);
+    }
+
+    // Owner's report of 28 Nov 2026, item 8: a new request starts at the date of the request before it and may move up to today.
+    [Fact]
+    public void A_new_request_is_not_dated_before_the_previous_one_nor_after_today()
+    {
+        var limits = new RequestDateLimits(Today: D("1405/09/08"), NotBefore: D("1405/09/05"));
+        Assert.Equal("PaymentRequest.DateBeforePrevious", Code(() => PaymentRequest.Register(Guid.NewGuid(), 2, Form() with { Date = D("1405/09/04") }, User, limits)));
+        Assert.Equal("PaymentRequest.DateAfterToday", Code(() => PaymentRequest.Register(Guid.NewGuid(), 2, Form() with { Date = D("1405/09/09") }, User, limits)));
+        Assert.Equal(D("1405/09/05"), PaymentRequest.Register(Guid.NewGuid(), 2, Form() with { Date = D("1405/09/05") }, User, limits).Date);
+        Assert.Equal(D("1405/09/08"), PaymentRequest.Register(Guid.NewGuid(), 2, Form() with { Date = D("1405/09/08") }, User, limits).Date);
+        Assert.Equal(D("1405/09/01"), PaymentRequest.Register(Guid.NewGuid(), 1, Form() with { Date = D("1405/09/01") }, User, new RequestDateLimits(D("1405/09/08"))).Date);
+    }
+
+    [Fact]
+    public void A_corrected_date_stays_between_the_requests_numbered_before_and_after_it()
+    {
+        var r = PaymentRequest.Register(Guid.NewGuid(), 2, Form(), User); // 1405/08/24
+        var limits = new RequestDateLimits(D("1405/09/08"), NotBefore: D("1405/08/20"), NotAfter: D("1405/08/27"));
+        Assert.Equal("PaymentRequest.DateBeforePrevious", Code(() => r.Edit(Form() with { Date = D("1405/08/19") }, User, limits)));
+        Assert.Equal("PaymentRequest.DateAfterNext", Code(() => r.Edit(Form() with { Date = D("1405/08/28") }, User, limits)));
+        r.Edit(Form() with { Date = D("1405/08/27") }, User, limits);
+        Assert.Equal(D("1405/08/27"), r.Date);
+        // Other fields of a request whose date is not changed can still be corrected.
+        r.Edit(Form() with { Date = D("1405/08/27"), Purpose = "خرید ورق فولادی" }, User, new RequestDateLimits(D("1405/09/08"), D("1405/08/30")));
+        Assert.Equal("خرید ورق فولادی", r.Purpose);
+    }
 
     [Fact]
     public void Only_a_payment_purpose_group()

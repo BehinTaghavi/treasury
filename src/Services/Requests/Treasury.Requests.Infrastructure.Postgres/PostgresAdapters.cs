@@ -212,6 +212,19 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
             : x).ToList();
     }
 
+    public async Task<(FiscalDate? Before, FiscalDate? After)> NeighbourDatesAsync(int fiscalYear, int? number, CancellationToken cancellationToken)
+    {
+        await using var cmd = PostgresUnitOfWork.Current.Command(
+            "SELECT max(request_date) FILTER (WHERE @number::int IS NULL OR number < @number), min(request_date) FILTER (WHERE number > @number) " +
+            "FROM requests.payment_request WHERE fiscal_year = @year");
+        cmd.Parameters.AddWithValue("year", fiscalYear);
+        cmd.Parameters.Add(new NpgsqlParameter("number", NpgsqlDbType.Integer) { Value = (object?)number ?? DBNull.Value });
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        FiscalDate? At(int i) => reader.IsDBNull(i) ? null : new FiscalDate(reader.GetFieldValue<DateOnly>(i));
+        return (At(0), At(1));
+    }
+
     public async Task<IReadOnlyList<PaymentRequest>> ListAsync(int fiscalYear, PaymentRequestState? state, CancellationToken cancellationToken)
     {
         await using var cmd = PostgresUnitOfWork.Current.Command(

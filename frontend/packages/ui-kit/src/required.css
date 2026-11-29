@@ -18,6 +18,9 @@ label:has(> .ci.required):not(:has(.star))::before {
 .req[data-missing] > select:not([multiple]),
 .req[data-missing] > textarea:not([readonly]),
 .req[data-missing] > .tr-amount > input:not([type=checkbox]),
+.req[data-missing] > .di > input,
+.req[data-missing] > .tr-with-voice > .row > input,
+.req[data-missing] > .tr-with-voice > .row > textarea,
 .req[data-missing] > .tr-sheba > .tr-sheba-box,
 .ss.required[data-missing][data-empty] input:not([type=checkbox]),
 .ci.required[data-missing][data-empty] input:not([type=checkbox]) {

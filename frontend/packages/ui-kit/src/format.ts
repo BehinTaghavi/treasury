@@ -1,5 +1,7 @@
 /** Formatting shared by the shell and every micro-frontend. Dates travel as ISO (yyyy-MM-dd) or Jalali text "1405/08/18". */
 
+import { monthLength } from './jalali'
+
 const persianDigits = '۰۱۲۳۴۵۶۷۸۹'
 
 export type Locale = 'fa' | 'en'
@@ -19,13 +21,18 @@ export function parseAmount(text: string): number | null {
   return Number(western)
 }
 
-/** Normalises user input "۱۴۰۵/۸/۱۸" or "14050818" to "1405/08/18"; returns null when it is not a plausible Jalali date. */
+/**
+ * Normalises user input "۱۴۰۵/۸/۱۸" or "14050818" to "1405/08/18"; returns null when it is not a plausible Jalali date. Persian and
+ * Arabic digits, and the separators a Persian keyboard may give («/», «-», «.», «٫», «،», a space), are all accepted; invisible
+ * direction marks are dropped (owner's report of 28 Nov 2026, item 7: "فیلد تاریخ ارقام فارسی را نمیپذیرد").
+ */
 export function normaliseJalali(text: string): string | null {
-  const western = text.replace(/[۰-۹]/g, d => String(persianDigits.indexOf(d))).trim()
-  const m = /^(\d{4})[/-]?(\d{1,2})[/-]?(\d{1,2})$/.exec(western)
+  const western = toLatinDigits(text ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()
+    .replace(/\s*[/\\\-.٫،,÷\s]\s*/g, '/')
+  const m = /^(\d{4})\/?(\d{1,2})\/?(\d{1,2})$/.exec(western)
   if (!m) return null
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-  if (y < 1300 || y > 1500 || mo < 1 || mo > 12 || d < 1 || d > (mo <= 6 ? 31 : 30)) return null
+  if (y < 1300 || y > 1500 || mo < 1 || mo > 12 || d < 1 || d > monthLength(y, mo)) return null
   return `${y}/${String(mo).padStart(2, '0')}/${String(d).padStart(2, '0')}`
 }
 
