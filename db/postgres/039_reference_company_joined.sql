@@ -24,6 +24,26 @@ BEGIN
             SELECT gen_random_uuid(), left(p.name, 100), left(p.address, 300), left(p.legal_address, 300), p.city_id, p.postal_code
               FROM reference.company_profile p;
         END IF;
+        -- A database built from main before the stack was joined to it (pull request 20) kept the logo and the official details on
+        -- the profile too, the logo in a table of its own: they move into reference.company and reference.company_logo.
+        IF EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'reference' AND table_name = 'company_profile' AND column_name = 'national_id') THEN
+            EXECUTE 'UPDATE reference.company c
+                        SET logo_type           = COALESCE(c.logo_type, p.logo_type),
+                            national_id         = COALESCE(c.national_id, p.national_id),
+                            economic_code       = COALESCE(c.economic_code, p.economic_code),
+                            registration_number = COALESCE(c.registration_number, p.registration_number),
+                            phone               = COALESCE(c.phone, p.phone),
+                            website             = COALESCE(c.website, p.website),
+                            email               = COALESCE(c.email, p.email)
+                       FROM reference.company_profile p';
+        END IF;
+        IF to_regclass('reference.company_profile_logo') IS NOT NULL THEN
+            EXECUTE 'INSERT INTO reference.company_logo (company_id, data)
+                     SELECT c.id, l.data FROM reference.company c CROSS JOIN reference.company_profile_logo l
+                     ON CONFLICT (company_id) DO NOTHING';
+            DROP TABLE reference.company_profile_logo;
+        END IF;
         DROP TABLE reference.company_profile;
     END IF;
 END
