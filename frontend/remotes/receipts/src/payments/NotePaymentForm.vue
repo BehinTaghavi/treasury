@@ -7,6 +7,8 @@
  * («معین» / «عندالمطالبه»), «ثبت سفتهٔ بعدی» copies the last note with the next number, every item of article 308 is ticked for each note
  * before saving, «موضوع تعهد» and the terms of return are for a guarantee only, and the authorised signatories follow the signature rule
  * of «برگ پرداخت سفته». The notes are handed over with the sheet.
+ * Each note comes from a batch of «دفتر سفته‌های سفید» (owner's answer to QP10, 29 Nov 2026): the form offers the batch's next unused note and
+ * warns when the amount is above the ceiling printed on it; «بدون دفتر» is for a note bought before the register.
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { amountInWords, COMPANY_PATH, createApi, formatAmount, normaliseJalali, parseAmount, todayJalali, toLatinDigits, translate, type CompanyProfile, type Locale } from '@treasury/ui-kit'
@@ -19,7 +21,9 @@ import SignerPicker from './SignerPicker.vue'
 import PaymentPrint from './PaymentPrint.vue'
 import { guaranteeReturnText, isGuarantee, noteHandOverText, remainingOf, useApproved, type PaymentSheet } from './payments'
 
-interface Line { key: number; number: string; dueDate: string; amount: string; checks: NoteChecks }
+interface Line { key: number; bookId: string; number: string; dueDate: string; amount: string; checks: NoteChecks }
+interface BlankBatch { id: string; firstSerial: number; lastSerial: number; serialDigits: number; firstText: string; lastText: string; ceiling: number
+  isActive: boolean; remaining: number; sheets: { serial: number }[] }
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; requestId?: string }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, requestId: '' })
@@ -53,8 +57,28 @@ const department = (id: string | null) => L.departments.value.find(d => d.id ===
 // ---- the notes ----
 let nextKey = 1
 const noChecks = (): NoteChecks => ({ signature: false, date: false, amountInWords: false, payee: false, paymentDate: false })
-const blank = (amount = ''): Line => ({ key: nextKey++, number: '', dueDate: request.value?.dueDate ?? '', amount, checks: noChecks() })
-const lines = ref<Line[]>([blank()])
+const batches = ref<BlankBatch[]>([])
+const usable = computed(() => batches.value.filter(b => b.isActive && b.remaining > 0))
+const batchOf = (id: string) => batches.value.find(b => b.id === id)
+const batchLabel = (b: BlankBatch) => `${b.firstText}–${b.lastText} · ${t('سقف', 'ceiling')} ${money(b.ceiling)}`
+const pad = (b: BlankBatch, n: number) => String(n).padStart(b.serialDigits, '0')
+/** The lowest note of the batch neither used nor on another line of this form. */
+function suggest(bookId: string, except?: Line): string {
+  const b = batchOf(bookId)
+  if (!b) return ''
+  const taken = new Set([...b.sheets.map(s => s.serial), ...lines.value.filter(l => l !== except && l.bookId === bookId).map(l => Number(toLatinDigits(l.number)))])
+  for (let n = b.firstSerial; n <= b.lastSerial; n++) if (!taken.has(n)) return pad(b, n)
+  return ''
+}
+const aboveCeiling = (l: Line) => { const b = batchOf(l.bookId); return !!b && (parseAmount(l.amount) ?? 0) > b.ceiling }
+function chooseBatch(l: Line, id: string) { l.bookId = id; l.number = id ? suggest(id, l) : '' }
+const blank = (amount = ''): Line => {
+  const bookId = usable.value[0]?.id ?? ''
+  const l: Line = { key: nextKey++, bookId, number: '', dueDate: request.value?.dueDate ?? '', amount, checks: noChecks() }
+  l.number = bookId ? suggest(bookId, l) : ''
+  return l
+}
+const lines = ref<Line[]>([])
 const total = computed(() => lines.value.reduce((s, l) => s + (parseAmount(l.amount) ?? 0), 0))
 const left = computed(() => (request.value ? remainingOf(request.value) - total.value : 0))
 /** «ثبت سفتهٔ بعدی»: a copy of the last note with the next number and what is still left of the request. */
@@ -62,19 +86,22 @@ function nextLine() {
   const last = lines.value[lines.value.length - 1]
   if (!last) return void lines.value.push(blank())
   const d = toLatinDigits(last.number)
-  const next = /^\d+$/.test(d) ? String(BigInt(d) + 1n).padStart(d.length, '0') : ''
+  const next = last.bookId ? suggest(last.bookId) : /^\d+$/.test(d) ? String(BigInt(d) + 1n).padStart(d.length, '0') : ''
   lines.value.push({ ...last, key: nextKey++, number: next, amount: left.value > 0 ? String(left.value) : last.amount, checks: noChecks() })
 }
 function removeLine(i: number) { lines.value.splice(i, 1); if (!lines.value.length) lines.value.push(blank()) }
 function tickAll(l: Line) { for (const [k] of checkNames) l.checks[k] = true }
 const lineTitle = (l: Line, i: number) => t(`ردیف ${num(i + 1)}`, `Line ${i + 1}`) + (l.number.trim() ? ` – ${l.number.trim()}` : '')
-watch(request, r => { lines.value = [blank(r ? String(remainingOf(r)) : '')]; preview.value = null })
+/** A fresh sheet: one note, the next of the first usable batch (the old lines no longer hold any number). */
+function resetLines(amount: string) { lines.value = []; lines.value = [blank(amount)] }
+watch(request, r => { resetLines(r ? String(remainingOf(r)) : ''); preview.value = null })
 
 function body(): { body: Record<string, unknown> } | { error: string } {
   if (!request.value) return { error: 'Payment.RequestRequired' }
   if (!normaliseJalali(date.value)) return { error: 'FiscalDate.Invalid' }
   for (const l of lines.value) {
-    if (!l.number.trim()) return { error: 'Instrument.NumberRequired' }
+    if (!l.number.trim() && !l.bookId) return { error: 'Instrument.NumberRequired' }
+    if (aboveCeiling(l)) return { error: 'BlankNotes.AboveCeiling' }
     if (!onDemand.value && !normaliseJalali(l.dueDate)) return { error: l.dueDate.trim() ? 'FiscalDate.Invalid' : 'Instrument.DueDateRequired' }
     if (parseAmount(l.amount) === null) return { error: 'Money.NotPositive' }
   }
@@ -90,7 +117,7 @@ function body(): { body: Record<string, unknown> } | { error: string } {
         receiverNationalCode: text(toLatinDigits(terms.receiverNationalCode)), receiverPhone: text(terms.receiverPhone), attachments: terms.attachments,
       },
       notes: lines.value.map(l => ({
-        number: toLatinDigits(l.number.trim()), dueDate: onDemand.value ? null : normaliseJalali(l.dueDate), amount: parseAmount(l.amount),
+        number: toLatinDigits(l.number.trim()) || null, blankNoteBookId: l.bookId || null, dueDate: onDemand.value ? null : normaliseJalali(l.dueDate), amount: parseAmount(l.amount),
         checks: { ...l.checks, paymentDate: !onDemand.value && l.checks.paymentDate },
       })),
     },
@@ -130,6 +157,7 @@ async function save(thenPrint = false) {
     message.value = { kind: 'ok', text: t(`برگ پرداخت سفتهٔ شمارهٔ ${got.ok ? num(got.value.number) : ''} ثبت شد و سفته‌ها تحویل‌شده ثبت شدند.`,
       `Note payment sheet no. ${got.ok ? got.value.number : ''} saved; the notes are recorded as handed over.`) }
     emit('saved', r.value)
+    await loadBatches()
     requestId.value = ''
     note.value = ''
     Object.assign(terms, { commitmentSubject: '', returnTerms: '', receivedBy: '', receiverNationalCode: '', receiverPhone: '', attachments: noAttachments() })
@@ -139,12 +167,16 @@ async function save(thenPrint = false) {
     saving.value = false
   }
 }
+async function loadBatches() {
+  const r = await api.get<BlankBatch[]>('/api/cashflow/blank-notes')
+  if (r.ok) batches.value = r.value
+}
 async function print() { printing.value = true; await nextTick(); window.print() }
 function onKey(e: KeyboardEvent) { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void save() } }
 onMounted(async () => {
-  const [, , c] = await Promise.all([L.load(), A.load(year.value), api.get<CompanyProfile>(COMPANY_PATH)])
+  const [, , c] = await Promise.all([L.load(), A.load(year.value), api.get<CompanyProfile>(COMPANY_PATH), loadBatches()])
   if (c.ok) company.value = c.value
-  if (request.value) lines.value = [blank(String(remainingOf(request.value)))]
+  resetLines(request.value ? String(remainingOf(request.value)) : '')
 })
 </script>
 
@@ -207,18 +239,25 @@ onMounted(async () => {
       </div>
       <div class="tr-scroll">
         <table class="tr-table">
-          <thead><tr><th>{{ t('ردیف', 'No.') }}</th><th>{{ t('شماره / شناسه سفته (شمارهٔ خزانه)', 'Note number (treasury serial)') }}</th><th>{{ t('تاریخ صدور', 'Issue date') }}</th>
+          <thead><tr><th>{{ t('ردیف', 'No.') }}</th><th>{{ t('دفتر سفته سفید', 'Blank note batch') }}</th><th>{{ t('شماره / شناسه سفته (شمارهٔ خزانه)', 'Note number (treasury serial)') }}</th><th>{{ t('تاریخ صدور', 'Issue date') }}</th>
             <th>{{ t('تاریخ سررسید', 'Due date') }}</th><th>{{ t('مبلغ تعهد (ریال)', 'Amount (Rial)') }}</th><th /></tr></thead>
           <tbody>
             <tr v-for="(l, i) in lines" :key="l.key">
               <td class="num">{{ num(i + 1) }}</td>
+              <td>
+                <select :value="l.bookId" :aria-label="t(`دفتر سفته ردیف ${num(i + 1)}`, `Batch of note ${i + 1}`)" @change="chooseBatch(l, ($event.target as HTMLSelectElement).value)">
+                  <option value="">{{ t('بدون دفتر (سفتهٔ قدیمی)', 'No batch (older note)') }}</option>
+                  <option v-for="b in batches.filter(x => (x.isActive && x.remaining > 0) || x.id === l.bookId)" :key="b.id" :value="b.id">{{ batchLabel(b) }}</option>
+                </select>
+              </td>
               <td class="req"><input v-model="l.number" dir="ltr" :aria-label="t(`شماره سفته ردیف ${num(i + 1)}`, `Number of note ${i + 1}`)" /></td>
               <td><input class="ro" disabled :value="normaliseJalali(date) ?? date" /></td>
               <td :class="{ req: !onDemand }">
                 <input v-if="!onDemand" v-model="l.dueDate" dir="ltr" placeholder="1405/12/29" :aria-label="t(`تاریخ سررسید ردیف ${num(i + 1)}`, `Due date of note ${i + 1}`)" />
                 <input v-else class="ro" disabled :value="t('عندالمطالبه', 'On demand')" />
               </td>
-              <td class="req"><AmountInput v-model="l.amount" :decimals="0" :aria-label="t(`مبلغ تعهد ردیف ${num(i + 1)}`, `Amount of note ${i + 1}`)" /></td>
+              <td class="req"><AmountInput v-model="l.amount" :decimals="0" :aria-label="t(`مبلغ تعهد ردیف ${num(i + 1)}`, `Amount of note ${i + 1}`)" />
+                <small v-if="aboveCeiling(l)" class="tr-warn">{{ t(`بیش از سقف مبلغ این سفته (${money(batchOf(l.bookId)!.ceiling)})`, `Above the note's ceiling (${money(batchOf(l.bookId)!.ceiling)})`) }}</small></td>
               <td><button type="button" class="tr-link danger" @click="removeLine(i)">{{ t('حذف', 'Remove') }}</button></td>
             </tr>
           </tbody>
@@ -286,3 +325,7 @@ onMounted(async () => {
 </template>
 
 <style scoped src="../receipts.css"></style>
+<style scoped>
+.tr-warn { display: block; color: #b42318; font-weight: 600; font-size: .8rem; }
+.tr-table select { min-width: 11rem; max-width: 16rem; padding: .4rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; background: #fff; }
+</style>

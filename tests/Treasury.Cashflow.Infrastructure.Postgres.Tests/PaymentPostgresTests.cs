@@ -26,7 +26,7 @@ public sealed class PaymentPostgresTests : IDisposable
         db.Require();
         _dataSource = NpgsqlDataSource.Create(db.Service);
         _payments = new PaymentUseCases(
-            new PostgresUnitOfWork(_dataSource), new PostgresPaymentRepository(), new PostgresInstrumentRepository(), new PostgresChequeBookRepository(), new Banks(),
+            new PostgresUnitOfWork(_dataSource), new PostgresPaymentRepository(), new PostgresInstrumentRepository(), new PostgresChequeBookRepository(), new PostgresBlankNoteBookRepository(), new Banks(),
             new Desks(), new Reference(), _requests, new DevelopmentPolicies().OpenYear(1405), new PostgresIdempotencyStore(_dataSource), new User(),
             new PostgresVoucherTemplateRepository(), new PostgresConfirmedVoucherRepository(),
             new Treasury.Cashflow.Application.Balances.TreasuryBalances(new Openings(), new PostgresBalanceMovements(), new Banks(), new Azar1405()), new Azar1405());
@@ -41,6 +41,39 @@ public sealed class PaymentPostgresTests : IDisposable
         var id = Guid.NewGuid();
         _requests.Facts[id] = new(id, 30, "Approved", "300001", "پیمانکار الف", Group, "خرید مواد", amount, "IRR", 0, "1405/09/01", method);
         return id;
+    }
+
+    [Fact]
+    public async Task Blank_notes_are_registered_taken_once_by_a_note_sheet_voided_and_deleted_while_unused()
+    {
+        // db/postgres/045_cashflow_blank_notes.sql; owner's answer to QP10 (29 Nov 2026).
+        var register = new Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases(
+            new PostgresUnitOfWork(_dataSource), new PostgresBlankNoteBookRepository(), new PostgresIdempotencyStore(_dataSource));
+        var first = Random.Shared.NextInt64(10_000_000, 90_000_000_000) * 10;
+        var batch = await register.RegisterAsync(new(Key(), first, first + 9, 50_000_000, "1405/09/01", "بانک ملت", 12), CancellationToken.None);
+        Assert.True(batch.IsSuccess, batch.ErrorCode);
+        var spare = await register.RegisterAsync(new(Key(), first + 10, first + 19, 1_000, "1405/09/01"), CancellationToken.None);
+        Assert.Equal("BlankNotes.Overlaps", (await register.RegisterAsync(new(Key(), first + 5, first + 12, 1, "1405/09/01"), CancellationToken.None)).ErrorCode);
+
+        var terms = new NotePaymentTermsInput(NoteForm.Paper, NoteMaturity.Fixed, ReceivedBy: "رضا محمدی");
+        var all = new NoteChecks(true, true, true, true, true);
+        var r = await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote", 20_000_000), "1405/09/06", terms,
+            [new(null, "1405/12/01", 10_000_000, all, batch.Value), new(null, "1405/12/01", 10_000_000, all, batch.Value)]), CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        var text = first.ToString("D12", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Contains(text, (await _payments.GetAsync(r.Value, CancellationToken.None))!.Instruments!.Select(i => i.Number));
+        Assert.Equal("BlankNotes.SerialUsed", (await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote", 1), null, terms,
+            [new(text, "1405/12/01", 1, all)]), CancellationToken.None)).ErrorCode);
+
+        var views = await register.ListAsync(true, CancellationToken.None);
+        var v = views.Single(b => b.Id == batch.Value);
+        Assert.Equal((2L, first + 2), (v.Used, v.NextSerial!.Value));
+        Assert.True((await register.VoidAsync(new(Key(), batch.Value, first + 2, "مخدوش شد", v.Version), CancellationToken.None)).IsSuccess);
+        v = (await register.ListAsync(true, CancellationToken.None)).Single(b => b.Id == batch.Value);
+        Assert.Equal(("Voided", "مخدوش شد", first + 3), (v.Sheets.Single(s => s.Serial == first + 2).Use, v.Sheets.Single(s => s.Serial == first + 2).Reason, v.NextSerial!.Value));
+        Assert.Equal("BlankNotes.InUse", (await register.ChangeStateAsync(new(Key(), batch.Value, "delete", v.Version), CancellationToken.None)).ErrorCode);
+        Assert.True((await register.ChangeStateAsync(new(Key(), spare.Value, "delete", 1), CancellationToken.None)).IsSuccess);
+        Assert.DoesNotContain(await register.ListAsync(true, CancellationToken.None), b => b.Id == spare.Value);
     }
 
     [Fact]
@@ -98,7 +131,7 @@ public sealed class PaymentPostgresTests : IDisposable
         var banks = new Banks { Backups = { [main] = backup } };
         var balances = new Treasury.Cashflow.Application.Balances.TreasuryBalances(openings, new PostgresBalanceMovements(), banks, new Azar1405());
         var payments = new PaymentUseCases(
-            new PostgresUnitOfWork(_dataSource), new PostgresPaymentRepository(), new PostgresInstrumentRepository(), new PostgresChequeBookRepository(), banks,
+            new PostgresUnitOfWork(_dataSource), new PostgresPaymentRepository(), new PostgresInstrumentRepository(), new PostgresChequeBookRepository(), new PostgresBlankNoteBookRepository(), banks,
             new Desks(), new Reference(), _requests, new DevelopmentPolicies().OpenYear(1405), new PostgresIdempotencyStore(_dataSource), new User(),
             new PostgresVoucherTemplateRepository(), new PostgresConfirmedVoucherRepository(), balances, new Azar1405());
         var uow = new PostgresUnitOfWork(_dataSource);

@@ -50,7 +50,10 @@ public sealed record PayCashCommand(
     IReadOnlyList<CollectiveInput>? Collective = null, IReadOnlyList<AdjustmentInput>? Adjustments = null);
 
 /// <summary>One note on the note payment form; the number is the one printed on the blank note («شماره خزانه»). Amounts in Rial.</summary>
-public sealed record NotePaymentLineInput(string Number, string? DueDate, decimal Amount, NoteChecks? Checks = null);
+/// <param name="Number">The note's printed serial; empty with <paramref name="BlankNoteBookId"/>: the batch's next unused one.</param>
+/// <param name="BlankNoteBookId">The batch of «دفتر سفته‌های سفید» the note is taken from (owner's answer to QP10). Without it, a number inside a
+/// registered batch is taken from that batch; any other number is a note bought before the register.</param>
+public sealed record NotePaymentLineInput(string? Number, string? DueDate, decimal Amount, NoteChecks? Checks = null, Guid? BlankNoteBookId = null);
 
 public sealed record NotePaymentTermsInput(
     NoteForm Form, NoteMaturity Maturity, string? CommitmentSubject = null, string? ReturnTerms = null, string? ReceivedBy = null, string? ReceiverNationalCode = null,
@@ -101,6 +104,7 @@ public sealed class PaymentUseCases(
     IPaymentRepository payments,
     IInstrumentRepository instruments,
     IChequeBookRepository chequeBooks,
+    IBlankNoteBookRepository blankNotes,
     IBankAccountLookup bankAccounts,
     IReceiptAccountLookup accounts,
     IReceiptReferenceLookup reference,
@@ -151,7 +155,12 @@ public sealed class PaymentUseCases(
     public Task<Result<Guid>> PayNotesAsync(PayNotesCommand command, CancellationToken cancellationToken) =>
         Run(command.IdempotencyKey, async ct =>
         {
-            var (payment, created) = await BuildNotesAsync(command, preview: false, ct).ConfigureAwait(false);
+            var (payment, created, books) = await BuildNotesAsync(command, preview: false, ct).ConfigureAwait(false);
+            foreach (var book in books)
+            {
+                await blankNotes.SaveAsync(book, ct).ConfigureAwait(false);
+            }
+
             return await SaveAsync(payment, created, ct).ConfigureAwait(false);
         }, cancellationToken);
 
@@ -202,7 +211,7 @@ public sealed class PaymentUseCases(
     public Task<Result<VoucherView>> PreviewNotesAsync(PayNotesCommand command, CancellationToken cancellationToken) =>
         PreviewAsync(async ct =>
         {
-            var (payment, created) = await BuildNotesAsync(command, preview: true, ct).ConfigureAwait(false);
+            var (payment, created, _) = await BuildNotesAsync(command, preview: true, ct).ConfigureAwait(false);
             return (payment, (IReadOnlyList<Instrument>)created);
         }, cancellationToken);
 
@@ -412,7 +421,8 @@ public sealed class PaymentUseCases(
         return (payment, desk);
     }
 
-    private async Task<(Payment Payment, List<Instrument> Created)> BuildNotesAsync(PayNotesCommand command, bool preview, CancellationToken ct)
+    private async Task<(Payment Payment, List<Instrument> Created, IReadOnlyCollection<BlankNoteBook> Books)> BuildNotesAsync(
+        PayNotesCommand command, bool preview, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(command.Terms);
         ArgumentNullException.ThrowIfNull(command.Notes);
@@ -431,12 +441,38 @@ public sealed class PaymentUseCases(
         var payee = CounterpartyRef.ForDetail(request.BeneficiaryDetailCode, request.BeneficiaryName);
         var user = currentUser.UserId;
         var created = new List<Instrument>();
+        var books = new Dictionary<Guid, BlankNoteBook>();
+        IReadOnlyList<BlankNoteBook>? registered = null;
         foreach (var line in command.Notes)
         {
+            var noteNumber = line.Number?.Trim() ?? string.Empty;
+            BlankNoteBook? book = null;
+            if (line.BlankNoteBookId is { } bookId)
+            {
+                book = await BlankNotesAsync(books, bookId, ct).ConfigureAwait(false);
+            }
+            else if (long.TryParse(noteNumber, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var typed))
+            {
+                registered ??= await blankNotes.ListAsync(includeInactive: true, ct).ConfigureAwait(false);
+                if (registered.FirstOrDefault(b => b.Contains(typed)) is { } owner)
+                {
+                    book = await BlankNotesAsync(books, owner.Id, ct).ConfigureAwait(false);
+                }
+            }
+
+            if (book is not null)
+            {
+                // «دفتر سفته‌های سفید» (QP10): a serial once, never above the ceiling printed on the note.
+                long? serial = noteNumber.Length == 0 ? null
+                    : long.TryParse(noteNumber, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n
+                    : throw new DomainException("BlankNotes.SerialOutOfRange", $"Note {noteNumber} is not in this batch.");
+                noteNumber = book.SerialText(book.Take(serial, line.Amount));
+            }
+
             var note = Instrument.PrepareIssue(
                 Guid.NewGuid(), kind, new MoneyInput(line.Amount).ToMoney(), date, Optional(line.DueDate), payee, request.Purpose, null, id, user,
                 new ReceivedInstrumentDetails(WrittenOn: date.Value, OnDemand: onDemand, Checks: line.Checks ?? new NoteChecks()));
-            note.IssueNote(line.Number ?? string.Empty, date, user);
+            note.IssueNote(noteNumber, date, user);
 
             // The sheet records the handing over of the notes (the reverse of the note receipt); the receiver signs it.
             note.Deliver(date, user, string.IsNullOrWhiteSpace(t.ReceivedBy) ? null : t.ReceivedBy.Trim());
@@ -446,7 +482,19 @@ public sealed class PaymentUseCases(
         var rule = await reference.SignatureRuleAsync(NotePaymentSheetDocument, ct).ConfigureAwait(false);
         var number = preview ? 1 : await payments.NextNumberAsync(date.JalaliYear, PaymentKind.Notes, ct).ConfigureAwait(false);
         var extras = await ExtrasAsync(command.Collective, command.Adjustments, ct).ConfigureAwait(false);
-        return (Payment.RecordNotes(id, number, header, terms, created, user, _clock.GetUtcNow(), rule, command.SignerIds, extras), created);
+        return (Payment.RecordNotes(id, number, header, terms, created, user, _clock.GetUtcNow(), rule, command.SignerIds, extras), created, books.Values);
+    }
+
+    private async Task<BlankNoteBook> BlankNotesAsync(Dictionary<Guid, BlankNoteBook> loaded, Guid id, CancellationToken ct)
+    {
+        if (!loaded.TryGetValue(id, out var book))
+        {
+            book = await blankNotes.GetForUpdateAsync(id, ct).ConfigureAwait(false)
+                ?? throw new DomainException("BlankNotes.NotFound", "The batch of blank notes was not found.");
+            loaded[id] = book;
+        }
+
+        return book;
     }
 
     /// <summary>The request (approved, of this method — checked by the sheet), its purpose group, the date and the last sheet of the kind.</summary>

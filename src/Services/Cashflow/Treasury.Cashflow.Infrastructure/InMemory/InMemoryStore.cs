@@ -25,6 +25,7 @@ public sealed class InMemoryDatabase : IDisposable
     internal readonly Dictionary<int, int> PettyCashNumbers = [];
     internal readonly Dictionary<(int Year, Treasury.Cashflow.Domain.Payments.PaymentKind Kind), int> PaymentNumbers = [];
     internal readonly Dictionary<Guid, ChequeBookSnapshot> ChequeBooks = [];
+    internal readonly Dictionary<Guid, BlankNoteBookSnapshot> BlankNoteBooks = [];
     internal readonly Dictionary<Guid, ChequeFormatSnapshot> ChequeFormats = [];
     internal readonly Dictionary<Guid, (string Type, byte[] Data)> ChequeImages = [];
     internal readonly Dictionary<string, string> IdempotencyResults = [];
@@ -64,6 +65,8 @@ internal sealed class PendingChanges
     public Dictionary<Guid, ChequeBookSnapshot> ChequeBooks { get; } = [];
 
     public HashSet<Guid> DeletedChequeBooks { get; } = [];
+
+    public Dictionary<Guid, BlankNoteBookSnapshot?> BlankNoteBooks { get; } = []; // null: deleted
 
     public Dictionary<Guid, ChequeFormatSnapshot?> ChequeFormats { get; } = []; // null: deleted
 
@@ -134,6 +137,18 @@ public sealed class InMemoryUnitOfWork(InMemoryDatabase db) : IUnitOfWork
                 foreach (var id in pending.DeletedChequeBooks)
                 {
                     db.ChequeBooks.Remove(id);
+                }
+
+                foreach (var (id, s) in pending.BlankNoteBooks)
+                {
+                    if (s is null)
+                    {
+                        db.BlankNoteBooks.Remove(id);
+                    }
+                    else
+                    {
+                        db.BlankNoteBooks[id] = s;
+                    }
                 }
 
                 foreach (var (id, s) in pending.ChequeFormats)

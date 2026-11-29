@@ -161,6 +161,23 @@ public interface IChequeBookRepository
     Task<IReadOnlyList<ChequeBook>> ListAsync(Guid? bankAccountId, bool includeInactive, CancellationToken cancellationToken);
 }
 
+/// <summary>Batches of blank promissory notes («دفتر سفته‌های سفید»), with their used serials.</summary>
+public interface IBlankNoteBookRepository
+{
+    /// <summary>Loads the batch locked for update until the transaction ends (SELECT … FOR UPDATE).</summary>
+    Task<Treasury.Cashflow.Domain.Payments.BlankNoteBook?> GetForUpdateAsync(Guid id, CancellationToken cancellationToken);
+
+    Task AddAsync(Treasury.Cashflow.Domain.Payments.BlankNoteBook book, CancellationToken cancellationToken);
+
+    /// <summary>Saves the batch and its newly used serials. Version-checked.</summary>
+    Task SaveAsync(Treasury.Cashflow.Domain.Payments.BlankNoteBook book, CancellationToken cancellationToken);
+
+    /// <summary>Removes a batch none of whose notes was used. Version-checked.</summary>
+    Task DeleteAsync(Treasury.Cashflow.Domain.Payments.BlankNoteBook book, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<Treasury.Cashflow.Domain.Payments.BlankNoteBook>> ListAsync(bool includeInactive, CancellationToken cancellationToken);
+}
+
 /// <summary>Cheque types (print designs) of our bank accounts, with their scans.</summary>
 public interface IChequeFormatRepository
 {

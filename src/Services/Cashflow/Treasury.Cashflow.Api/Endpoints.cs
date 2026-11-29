@@ -41,6 +41,10 @@ public sealed record ChequeFormatChange(Treasury.Cashflow.Domain.ChequeBooks.Che
 
 public sealed record ChequeBookVersion(long Version);
 
+public sealed record BlankNoteBookRequest(long FirstSerial, long LastSerial, decimal Ceiling, string PurchasedOn, string? PurchasedFrom = null, int? SerialDigits = null, long Version = 0);
+
+public sealed record BlankNoteVoid(long Serial, string Reason, long Version);
+
 public sealed record IssueRequest(Guid PaymentId, Guid BankAccountId, Guid ChequeBookId, long? SheetNumber, InstrumentKind Kind, MoneyInput Amount, string IssueDate, string? DueDate, Guid PayeeId, string PayeeName, string Purpose);
 
 public sealed record CashReceiptRequest(ReceiptHeaderInput Header, Guid CashDeskId, decimal Amount, decimal? RateToRial);
@@ -287,6 +291,25 @@ public static class Endpoints
         api.MapPost("/petty-cash/{id:guid}/voucher/confirm", async (Guid id, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
             ToHttp(await u.ConfirmVoucherAsync(Key(http), id, ct).ConfigureAwait(false), _ => $"/api/cashflow/petty-cash/{id}/voucher"));
 
+        // «دفتر سفته‌های سفید» (Basic Information; owner's answer to QP10).
+        api.MapGet("/blank-notes", async (bool? includeInactive, Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            Results.Ok(await u.ListAsync(includeInactive ?? false, ct).ConfigureAwait(false)));
+
+        api.MapPost("/blank-notes", async (BlankNoteBookRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            ToHttp(await u.RegisterAsync(new(Key(http), r.FirstSerial, r.LastSerial, r.Ceiling, r.PurchasedOn, r.PurchasedFrom, r.SerialDigits), ct).ConfigureAwait(false),
+                id => $"/api/cashflow/blank-notes/{id}"));
+
+        api.MapPut("/blank-notes/{id:guid}", async (Guid id, BlankNoteBookRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            ToHttp(await u.CorrectAsync(new(Key(http), id, r.FirstSerial, r.LastSerial, r.Ceiling, r.PurchasedOn, r.Version, r.PurchasedFrom, r.SerialDigits), ct).ConfigureAwait(false),
+                _ => $"/api/cashflow/blank-notes/{id}"));
+
+        api.MapPost("/blank-notes/{id:guid}/void", async (Guid id, BlankNoteVoid r, HttpRequest http, Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            ToHttp(await u.VoidAsync(new(Key(http), id, r.Serial, r.Reason, r.Version), ct).ConfigureAwait(false), _ => $"/api/cashflow/blank-notes/{id}"));
+
+        api.MapPost("/blank-notes/{id:guid}/{change:regex(^(activate|deactivate|delete)$)}", async (Guid id, string change, ChequeBookVersion r, HttpRequest http,
+            Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            ToHttp(await u.ChangeStateAsync(new(Key(http), id, change, r.Version), ct).ConfigureAwait(false), _ => $"/api/cashflow/blank-notes/{id}"));
+
         // Cheque books screen (Basic Information, manual item 6).
         api.MapGet("/cheque-books", async (Guid? bankAccountId, bool? includeInactive, ChequeBookUseCases useCases, CancellationToken ct) =>
             Results.Ok(await useCases.ListAsync(bankAccountId, includeInactive ?? false, ct).ConfigureAwait(false)));
@@ -370,7 +393,7 @@ public static class Endpoints
         {
             "Request.IdempotencyKeyRequired" or "Request.UnknownChange" => StatusCodes.Status400BadRequest,
             "Instrument.NotFound" or "ChequeBook.NotFound" or "ChequeFormat.NotFound" or "Receipt.NotFound" or "Instrument.AttachmentNotFound" or "Payment.NotFound"
-                or "PettyCash.StatementNotFound" => StatusCodes.Status404NotFound,
+                or "PettyCash.StatementNotFound" or "BlankNotes.NotFound" => StatusCodes.Status404NotFound,
             "Concurrency.Conflict" => StatusCodes.Status409Conflict,
             "Accounts.Unavailable" or "Reference.Unavailable" or "Requests.Unavailable" => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status422UnprocessableEntity,

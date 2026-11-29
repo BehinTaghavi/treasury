@@ -22,6 +22,7 @@ public static class PostgresRegistration
         services.AddSingleton<IUnitOfWork>(sp => sp.GetRequiredService<PostgresUnitOfWork>());
         services.AddSingleton<IInstrumentRepository, PostgresInstrumentRepository>();
         services.AddSingleton<IChequeBookRepository, PostgresChequeBookRepository>();
+        services.AddSingleton<IBlankNoteBookRepository, PostgresBlankNoteBookRepository>();
         services.AddSingleton<IReceiptRepository, PostgresReceiptRepository>();
         services.AddSingleton<IPaymentRepository, PostgresPaymentRepository>();
         services.AddSingleton<IBalanceMovements, PostgresBalanceMovements>();
@@ -85,6 +86,11 @@ public sealed class PostgresUnitOfWork(NpgsqlDataSource dataSource) : IUnitOfWor
         {
             await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             throw new DomainException("Voucher.AlreadyConfirmed", "This voucher is already confirmed.");
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && ex.TableName == "blank_note_sheet")
+        {
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw new DomainException("BlankNotes.SerialUsed", "This note has just been used by another user.");
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && ex.TableName == "cheque_sheet")
         {

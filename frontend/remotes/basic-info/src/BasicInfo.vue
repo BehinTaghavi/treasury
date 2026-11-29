@@ -13,6 +13,7 @@ import BankAccounts from './accounts/BankAccounts.vue'
 import CashDesks from './accounts/CashDesks.vue'
 import ChequeBooks from './accounts/ChequeBooks.vue'
 import ChequeFormats from './accounts/ChequeFormats.vue'
+import BlankNotes from './accounts/BlankNotes.vue'
 import PettyCash from './accounts/PettyCash.vue'
 import VoucherTemplate from './accounts/VoucherTemplate.vue'
 import CompanyProfile from './company/CompanyProfile.vue'
@@ -56,6 +57,8 @@ const sections: { id: string; title: [string, string] }[] = [
   // Owner, 14 Nov 2026: cheque types first; cheque books choose from them.
   { id: 'cheque-formats', title: ['انواع چک و چاپ', 'Cheque types and printing'] },
   { id: 'cheque-books', title: ['دسته چک‌ها', 'Cheque books'] },
+  // Owner's answer to QP10 (29 Nov 2026): the blank promissory notes the company bought.
+  { id: 'blank-notes', title: ['دفتر سفته‌های سفید', 'Blank promissory notes'] },
   { id: 'references', title: ['عطف‌ها', 'References'] },
   { id: 'purposes', title: ['گروه بابت‌ها و بابت‌ها', 'Purpose groups and purposes'] },
   { id: 'cash-desks', title: ['صندوق‌ها', 'Cash desks'] },
@@ -94,6 +97,7 @@ const current = computed(() => lists.find(l => l.list === selected.value))
       <DetailAccounts v-else-if="selected === 'details'" :key="'details' + locale" :api-base="apiBase" :locale="locale" :token="token" />
       <BankAccounts v-else-if="selected === 'bank-accounts'" :key="'bank-accounts' + locale" :api-base="apiBase" :locale="locale" :token="token" />
       <ChequeBooks v-else-if="selected === 'cheque-books'" :key="'cheque-books' + locale" :api-base="apiBase" :locale="locale" :token="token" />
+      <BlankNotes v-else-if="selected === 'blank-notes'" :key="'blank-notes' + locale" :api-base="apiBase" :locale="locale" :token="token" />
       <PurposeGroups v-else-if="selected === 'purposes'" :key="'purposes' + locale" :api-base="apiBase" :locale="locale" :token="token" />
       <CashDesks v-else-if="selected === 'cash-desks'" :key="'cash-desks' + locale" :api-base="apiBase" :locale="locale" :token="token" />
       <ChequeFormats v-else-if="selected === 'cheque-formats'" :key="'cheque-formats' + locale" :api-base="apiBase" :locale="locale" :token="token" />

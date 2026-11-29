@@ -34,7 +34,7 @@ public sealed class PaymentUseCaseTests : IDisposable
     {
         var uow = new InMemoryUnitOfWork(_db);
         _payments = new PaymentUseCases(
-            uow, new InMemoryPaymentRepository(_db), new InMemoryInstrumentRepository(_db), new InMemoryChequeBookRepository(_db), _banks, new FakeReceiptAccounts(),
+            uow, new InMemoryPaymentRepository(_db), new InMemoryInstrumentRepository(_db), new InMemoryChequeBookRepository(_db), new InMemoryBlankNoteBookRepository(_db), _banks, new FakeReceiptAccounts(),
             _reference, _requests, new DevelopmentPolicies().OpenYear(1405), new InMemoryIdempotencyStore(_db), new User(),
             new InMemoryVoucherTemplateRepository(_vouchers), new InMemoryConfirmedVoucherRepository(_vouchers),
             new TreasuryBalances(_openings, new InMemoryBalanceMovements(_db), _banks, new Clock("1405/09/08")), new Clock("1405/09/08"));
@@ -188,13 +188,44 @@ public sealed class PaymentUseCaseTests : IDisposable
     }
 
     [Fact]
+    public async Task Notes_are_taken_from_the_blank_note_register_once_and_never_above_its_ceiling()
+    {
+        // Owner's answer to QP10 (29 Nov 2026): «دفتر سفته‌های سفید».
+        var register = new BlankNoteBookUseCases(new InMemoryUnitOfWork(_db), new InMemoryBlankNoteBookRepository(_db), new InMemoryIdempotencyStore(_db));
+        var batch = await register.RegisterAsync(new(Key(), 4_501, 4_510, 50_000_000, "1405/09/01", "بانک ملت", 7), CancellationToken.None);
+        Assert.True(batch.IsSuccess, batch.ErrorCode);
+        Assert.Equal("BlankNotes.Overlaps", (await register.RegisterAsync(new(Key(), 4_510, 4_520, 1, "1405/09/01"), CancellationToken.None)).ErrorCode);
+        var terms = new NotePaymentTermsInput(NoteForm.Paper, NoteMaturity.Fixed, ReceivedBy: "رضا محمدی");
+
+        // The batch's next note, and a typed serial of the batch: both taken from it.
+        var r = await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote", 80_000_000), "1405/09/05", terms,
+            [new(null, "1405/12/01", 40_000_000, All, batch.Value), new("4505", "1405/12/01", 40_000_000, All)]), CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        Assert.Equal(["0004501", "0004505"], (await _payments.GetAsync(r.Value, CancellationToken.None))!.Instruments!.Select(i => i.Number!).Order());
+        var view = Assert.Single(await register.ListAsync(false, CancellationToken.None));
+        Assert.Equal((2L, 4_502L, "0004502"), (view.Used, view.NextSerial!.Value, view.NextText));
+
+        Assert.Equal("BlankNotes.SerialUsed", (await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote", 1), null, terms,
+            [new("4505", "1405/12/01", 1, All)]), CancellationToken.None)).ErrorCode);
+        Assert.Equal("BlankNotes.AboveCeiling", (await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote", 60_000_000), null, terms,
+            [new(null, "1405/12/01", 60_000_000, All, batch.Value)]), CancellationToken.None)).ErrorCode);
+        Assert.Equal(2L, Assert.Single(await register.ListAsync(false, CancellationToken.None)).Used); // nothing taken by a refused sheet
+
+        // A spoiled note is voided; a batch in use is not deleted; a note bought before the register is typed freely.
+        Assert.True((await register.VoidAsync(new(Key(), batch.Value, 4_502, "مخدوش شد", view.Version), CancellationToken.None)).IsSuccess);
+        Assert.Equal("BlankNotes.InUse", (await register.ChangeStateAsync(new(Key(), batch.Value, "delete", view.Version + 1), CancellationToken.None)).ErrorCode);
+        Assert.True((await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote", 1), null, terms, [new("T-77", "1405/12/01", 1, All)]), CancellationToken.None)).IsSuccess);
+        Assert.Equal(4_503L, Assert.Single(await register.ListAsync(false, CancellationToken.None)).NextSerial);
+    }
+
+    [Fact]
     public async Task Guarantee_notes_on_demand_follow_the_signature_rule_of_the_note_payment_sheet()
     {
         var ceo = new SignerFact(Guid.NewGuid(), "علی رضایی", "مدیر عامل");
         _reference.NoteReceiptRule = null;
         var rules = new Rules(_reference) { NotePaymentSheet = new SignatureRuleFact(1, [ceo], []) };
         var payments = new PaymentUseCases(
-            new InMemoryUnitOfWork(_db), new InMemoryPaymentRepository(_db), new InMemoryInstrumentRepository(_db), new InMemoryChequeBookRepository(_db), _banks,
+            new InMemoryUnitOfWork(_db), new InMemoryPaymentRepository(_db), new InMemoryInstrumentRepository(_db), new InMemoryChequeBookRepository(_db), new InMemoryBlankNoteBookRepository(_db), _banks,
             new FakeReceiptAccounts(), rules, _requests, new DevelopmentPolicies().OpenYear(1405), new InMemoryIdempotencyStore(_db), new User(),
             new InMemoryVoucherTemplateRepository(_vouchers), new InMemoryConfirmedVoucherRepository(_vouchers),
             new TreasuryBalances(_openings, new InMemoryBalanceMovements(_db), _banks, new Clock("1405/09/08")), new Clock("1405/09/08"));

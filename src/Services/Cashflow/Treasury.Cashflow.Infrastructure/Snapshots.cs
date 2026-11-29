@@ -122,6 +122,18 @@ public sealed record ChequeBookSnapshot(
         SayadMiddle is { } m && SayadFirstSerial is { } s ? ChequeBookSayad.Restore(m, s) : null, PartlyUsed, SerialDigits);
 }
 
+public sealed record BlankNoteBookSnapshot(
+    Guid Id, long FirstSerial, long LastSerial, int SerialDigits, decimal Ceiling, DateOnly PurchasedOn, string? PurchasedFrom, bool IsActive,
+    IReadOnlyDictionary<long, Treasury.Cashflow.Domain.Payments.BlankNoteSheet> Used, long Version)
+{
+    public static BlankNoteBookSnapshot From(Treasury.Cashflow.Domain.Payments.BlankNoteBook b, long version) =>
+        new(b.Id, b.FirstSerial, b.LastSerial, b.SerialDigits, b.Ceiling, b.PurchasedOn.Value, b.PurchasedFrom, b.IsActive,
+            new Dictionary<long, Treasury.Cashflow.Domain.Payments.BlankNoteSheet>(b.UsedSerials), version);
+
+    public Treasury.Cashflow.Domain.Payments.BlankNoteBook ToDomain() => Treasury.Cashflow.Domain.Payments.BlankNoteBook.Restore(
+        Id, FirstSerial, LastSerial, SerialDigits, Ceiling, new FiscalDate(PurchasedOn), PurchasedFrom, IsActive, Used, Version);
+}
+
 public sealed record ChequeFormatSnapshot(Guid Id, int Number, Guid? BankAccountId, ChequePrintType PrintType, string? ImageType, bool IsActive, long Version)
 {
     public static ChequeFormatSnapshot From(ChequeFormat f, long version) => new(f.Id, f.Number, f.BankAccountId, f.PrintType, f.ImageType, f.IsActive, version);

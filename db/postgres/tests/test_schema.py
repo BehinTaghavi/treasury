@@ -1006,3 +1006,34 @@ def test_a_petty_cash_statement_is_numbered_once_a_year_changed_but_not_deleted_
                 with c.transaction():
                     c.execute(statement, args)
         c.rollback()
+
+
+def test_a_blank_note_is_used_once_a_batch_keeps_its_range_and_used_notes_stay(db):
+    # 045_cashflow_blank_notes.sql: «دفتر سفته‌های سفید» (owner's answer to QP10).
+    book = """INSERT INTO cashflow.blank_note_book (id, first_serial, last_serial, serial_digits, ceiling, purchased_on)
+              VALUES (%s, %s, %s, %s, %s, '2026-11-22')"""
+    sheet = "INSERT INTO cashflow.blank_note_sheet (blank_note_book_id, serial, sheet_use, reason) VALUES (%s, %s, %s, %s)"
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE cashflow_svc")
+        a, b = uuid.uuid4(), uuid.uuid4()
+        c.execute(book, (a, 4501, 4510, 7, 500_000_000))
+        c.execute(book, (b, 7001, 7010, 4, 1_000))
+        c.execute(sheet, (a, 4501, "Issued", None))
+        c.execute(sheet, (a, 4502, "Voided", "مخدوش شد"))
+        c.execute("DELETE FROM cashflow.blank_note_book WHERE id = %s", (b,))   # an unused batch may go
+        for statement, args, error in (
+            (sheet, (a, 4501, "Issued", None), psycopg.errors.UniqueViolation),            # a note once
+            (sheet, (a, 4503, "Voided", None), psycopg.errors.CheckViolation),             # a voided note has its reason
+            (sheet, (a, 4504, "Issued", "x"), psycopg.errors.CheckViolation),
+            (sheet, (a, 4505, "Lost", None), psycopg.errors.CheckViolation),
+            (book, (uuid.uuid4(), 10, 9, 2, 1), psycopg.errors.CheckViolation),
+            (book, (uuid.uuid4(), 1, 501, 3, 1), psycopg.errors.CheckViolation),            # at most 500 notes
+            (book, (uuid.uuid4(), 1, 5, 2, 0), psycopg.errors.CheckViolation),              # a ceiling above zero
+            ("DELETE FROM cashflow.blank_note_book WHERE id = %s", (a,), psycopg.errors.ForeignKeyViolation),
+            ("DELETE FROM cashflow.blank_note_sheet", (), psycopg.errors.InsufficientPrivilege),
+            ("UPDATE cashflow.blank_note_sheet SET reason = 'x'", (), psycopg.errors.InsufficientPrivilege),
+        ):
+            with pytest.raises(error):
+                with c.transaction():
+                    c.execute(statement, args)
+        c.rollback()
