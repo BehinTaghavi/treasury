@@ -194,6 +194,9 @@ public sealed class Payment : AggregateRoot<Guid>
     /// <summary>Cash: the cash desk paid from («پرداخت نقدی از محّل»).</summary>
     public Guid? CashDeskId { get; private init; }
 
+    /// <summary>Bank transfer and card to card: the bank account paid from.</summary>
+    public Guid? BankAccountId { get; private init; }
+
     /// <summary>Cash: the amount, in the request's currency.</summary>
     public Money? Amount { get; private init; }
 
@@ -292,12 +295,13 @@ public sealed class Payment : AggregateRoot<Guid>
     public static Payment Restore(
         Guid id, PaymentKind kind, int number, PaymentHeader header, string recordedBy, DateTimeOffset recordedAt, Guid? cashDeskId, Money? amount,
         IEnumerable<Guid> instrumentIds, NotePaymentTerms? noteTerms, IReadOnlyList<ReceiptSigner>? signers, decimal total, decimal totalRial, PaymentState state,
-        long version)
+        long version, Guid? bankAccountId = null)
     {
         ArgumentNullException.ThrowIfNull(header);
         var p = new Payment(id, kind, number, header, recordedBy, recordedAt)
         {
             CashDeskId = cashDeskId,
+            BankAccountId = bankAccountId,
             Amount = amount,
             NoteTerms = noteTerms,
             Signers = signers ?? [],

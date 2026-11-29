@@ -89,3 +89,25 @@ public sealed class HttpReplenishmentRequests(HttpClient http) : IReplenishmentR
         }
     }
 }
+
+/// <summary>Opening balances («موجودی اول دوره») from accounts-svc (Services:Accounts): the year's entry, or the latest earlier one carried.</summary>
+public sealed class HttpOpeningBalanceLookup(HttpClient http) : IOpeningBalanceLookup
+{
+    private sealed record Entry(string Date, decimal Amount);
+
+    private sealed record Carried(int FromYear, decimal Amount, string? Date);
+
+    private sealed record Row(string Kind, Guid AccountId, Entry? Entry, Carried? Carried);
+
+    public async Task<OpeningBalanceFact?> FindAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid accountId, int fiscalYear, CancellationToken cancellationToken)
+    {
+        var rows = await ServiceHttp.GetAsync<Row[]>(http, $"api/accounts/opening-balances?year={fiscalYear}", "Accounts.Unavailable", cancellationToken).ConfigureAwait(false) ?? [];
+        var row = rows.FirstOrDefault(r => r.AccountId == accountId && r.Kind == kind.ToString());
+        if (row?.Entry is { } e)
+        {
+            return new OpeningBalanceFact(e.Amount, FiscalDate.ParseJalali(e.Date));
+        }
+
+        return row?.Carried is { Date: { } d } c ? new OpeningBalanceFact(c.Amount, FiscalDate.ParseJalali(d)) : null;
+    }
+}

@@ -17,6 +17,7 @@ import RequestPicker from './RequestPicker.vue'
 import SignerPicker from './SignerPicker.vue'
 import IssuedInstruments from './IssuedInstruments.vue'
 import PaymentPrint from './PaymentPrint.vue'
+import BalanceBar from './BalanceBar.vue'
 import { chequeKindNames, remainingOf, useApproved, type PaymentSheet } from './payments'
 
 interface Book { id: string; bankAccountId: string; serial: string; nextSheet: number | null; remainingSheets: number; isActive: boolean; serialDigits: number }
@@ -62,6 +63,11 @@ let nextKey = 1
 const defaultKind = () => (request.value?.method === 'GuaranteeCheque' ? 'Guarantee' : request.value?.method === 'PostDatedCheque' ? 'PostDated' : 'Current')
 const lines = ref<Line[]>([])
 const total = computed(() => lines.value.reduce((s, l) => s + (parseAmount(l.amount) ?? 0), 0))
+/** Every account on the form with what its current cheques take from it now (a post-dated cheque leaves on its due date). */
+const byAccount = computed(() => [...new Set(lines.value.map(l => l.accountId).filter(Boolean))].map(id => ({
+  id, amount: lines.value.filter(l => l.accountId === id && l.kind === 'Current').reduce((s, l) => s + (parseAmount(l.amount) ?? 0), 0),
+})))
+const savedCount = ref(0)
 const left = computed(() => (request.value ? remainingOf(request.value) - total.value : 0))
 function blank(amount: number): Line {
   const from = request.value?.payFromKind === 'BankAccount' ? request.value.payFromId ?? '' : ''
@@ -144,6 +150,7 @@ async function save(thenPrint = false) {
     message.value = { kind: 'ok', text: t(`برگ پرداخت چک شمارهٔ ${got.ok ? num(got.value.number) : ''} ثبت شد. پس از ثبت هر چک در سامانهٔ صیاد، «ثبت صیادی شد» را تیک بزنید و سپس چک را تحویل دهید.`,
       `Cheque payment sheet no. ${got.ok ? got.value.number : ''} saved. Tick «recorded in Sayad» for each cheque once it is recorded there, then hand it over.`) }
     emit('saved', r.value)
+    savedCount.value++
     requestId.value = ''
     note.value = ''
     await Promise.all([A.load(year.value), loadBooks()])
@@ -207,6 +214,10 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
         <button type="button" class="tr-secondary" @click="nextLine">{{ t('+ ثبت چک بعدی', '+ Next cheque') }}</button>
         <span class="muted small">{{ t('یک درخواست وجه ممکن است با چند چک و از چند حساب بانکی پرداخت شود.', 'One request may be paid with several cheques from several accounts.') }}</span>
       </div>
+      <div v-if="request" class="bars">
+        <BalanceBar v-for="a in byAccount" :key="a.id" :api="api" kind="BankAccount" :account-id="a.id" :title="accountTitle(a.id)" :amount="a.amount"
+                    :currency="request.currency" :locale="locale" :refresh-key="savedCount" />
+      </div>
       <div v-if="request" class="tr-totals">
         <span><span class="muted">{{ t('جمع چک‌ها:', 'Total:') }}</span> <strong class="num">{{ money(total) }} {{ request.currency }}</strong></span>
         <span><span class="muted">{{ t('باقیماندهٔ درخواست پس از این برگ:', 'Left on the request after this sheet:') }}</span>
@@ -244,4 +255,5 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
 <style scoped src="../receipts.css"></style>
 <style scoped>
 .tr-missing { color: #b42318; }
+.bars { display: grid; gap: .4rem; margin-top: .6rem; }
 </style>

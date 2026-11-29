@@ -61,6 +61,8 @@ public sealed record CancelReceiptRequest(string Date, string Reason, long Versi
 public sealed record PettyCashRequest(Guid? Id, Guid FundId, string? Date, IReadOnlyList<Treasury.Cashflow.Application.PettyCash.PettyCashLineInput> Lines, string? Note = null,
     long? Version = null);
 
+public sealed record DeliverIssuedChequeRequest(string? Date, string? ReceivedBy);
+
 public sealed record ReplenishRequest(Guid RequesterId, Guid BeneficiaryId, Guid PurposeGroupId, int Priority = 1);
 
 /// <summary>The cheque payment form («پرداخت از طریق چک»).</summary>
@@ -241,6 +243,14 @@ public static class Endpoints
 
         api.MapPost("/payments/notes/voucher-preview", async (NotePaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
             Preview(await u.PreviewNotesAsync(new("preview", r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note), ct).ConfigureAwait(false)));
+
+        // The balance bar of the payment forms (owner's answers to QP2 and QP3): a bank account (with its backup) or a cash desk.
+        api.MapGet("/balances/{kind}/{id:guid}", async (Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid id, Treasury.Cashflow.Application.Balances.BalanceUseCases u, CancellationToken ct) =>
+            Results.Ok(await u.GetAsync(kind, id, ct).ConfigureAwait(false)));
+
+        // «تحویل چک به ذینفع» of a cheque issued on a payment sheet, drawing a current cheque from the backup account (answer to QP4).
+        api.MapPost("/payments/cheques/{id:guid}/deliver", async (Guid id, DeliverIssuedChequeRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.DeliverChequeAsync(new(Key(http), id, r.Date, r.ReceivedBy), ct).ConfigureAwait(false), _ => $"/api/cashflow/instruments/{id}"));
 
         api.MapGet("/payments/{id:guid}/voucher", async (Guid id, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
             await u.VoucherAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());

@@ -507,6 +507,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'PettyCash.TextTooLong': 'یکی از متن‌ها بیش از حد طولانی است.',
     'PettyCash.TooManyLines': 'در یک صورت حداکثر ۵۰۰ پرداخت ثبت می‌شود.',
     'PettyCash.UserRequired': 'کاربر نامشخص است.',
+    'Payment.CashDeskBalanceInsufficient': 'موجودی صندوق کافی نیست و منفی می‌شود؛ پرداخت ثبت نمی‌شود.',
     'Unknown': 'خطای پیش‌بینی نشده رخ داد.',
   },
   en: {
@@ -1014,6 +1015,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'PettyCash.TextTooLong': 'One of the texts is too long.',
     'PettyCash.TooManyLines': 'At most 500 payments on one statement.',
     'PettyCash.UserRequired': 'User is required.',
+    'Payment.CashDeskBalanceInsufficient': 'The cash desk\'s balance is not enough and would become negative; the payment is not saved.',
     'Unknown': 'An unexpected error occurred.',
   },
 }

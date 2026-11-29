@@ -28,7 +28,8 @@ public sealed class PaymentPostgresTests : IDisposable
         _payments = new PaymentUseCases(
             new PostgresUnitOfWork(_dataSource), new PostgresPaymentRepository(), new PostgresInstrumentRepository(), new PostgresChequeBookRepository(), new Banks(),
             new Desks(), new Reference(), _requests, new DevelopmentPolicies().OpenYear(1405), new PostgresIdempotencyStore(_dataSource), new User(),
-            new PostgresVoucherTemplateRepository(), new PostgresConfirmedVoucherRepository(), new Azar1405());
+            new PostgresVoucherTemplateRepository(), new PostgresConfirmedVoucherRepository(),
+            new Treasury.Cashflow.Application.Balances.TreasuryBalances(new Openings(), new PostgresBalanceMovements(), new Banks(), new Azar1405()), new Azar1405());
     }
 
     public void Dispose() => _dataSource.Dispose();
@@ -87,10 +88,61 @@ public sealed class PaymentPostgresTests : IDisposable
         Assert.True((await _payments.GetAsync(cash1.Value, CancellationToken.None))!.VoucherConfirmed);
     }
 
+    [Fact]
+    public async Task Balances_are_summed_in_sql_and_never_go_negative_owner_answers_QP2_QP4()
+    {
+        var desk = Guid.NewGuid();
+        var main = Guid.NewGuid();
+        var backup = Guid.NewGuid();
+        var openings = new Small(new() { [desk] = 5_000, [main] = 1_000_000, [backup] = 9_000_000 });
+        var banks = new Banks { Backups = { [main] = backup } };
+        var balances = new Treasury.Cashflow.Application.Balances.TreasuryBalances(openings, new PostgresBalanceMovements(), banks, new Azar1405());
+        var payments = new PaymentUseCases(
+            new PostgresUnitOfWork(_dataSource), new PostgresPaymentRepository(), new PostgresInstrumentRepository(), new PostgresChequeBookRepository(), banks,
+            new Desks(), new Reference(), _requests, new DevelopmentPolicies().OpenYear(1405), new PostgresIdempotencyStore(_dataSource), new User(),
+            new PostgresVoucherTemplateRepository(), new PostgresConfirmedVoucherRepository(), balances, new Azar1405());
+        var uow = new PostgresUnitOfWork(_dataSource);
+
+        Assert.True((await payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/07", desk, 3_000), CancellationToken.None)).IsSuccess);
+        Assert.Equal("Payment.CashDeskBalanceInsufficient", (await payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/07", desk, 2_001), CancellationToken.None)).ErrorCode);
+        Assert.Equal(2_000m, (await uow.ExecuteAsync(ct => balances.OfAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind.CashDesk, desk, ct), CancellationToken.None)).Amount);
+
+        var book = Guid.NewGuid();
+        var first = 800_000 + (Random.Shared.Next(0, 9_000) * 25);
+        await uow.ExecuteAsync(async ct => { await new PostgresChequeBookRepository().AddAsync(ChequeBook.Register(book, main, "8888", first, first + 24), ct); return 0; }, CancellationToken.None);
+        var sheet = await payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 10_000_000), "1405/09/07", [new(main, book, IssuedChequeKind.Current, 4_000_000)]), CancellationToken.None);
+        Assert.True(sheet.IsSuccess, sheet.ErrorCode);
+        var chequeId = (await payments.GetAsync(sheet.Value, CancellationToken.None))!.Instruments![0].Id;
+        await uow.ExecuteAsync(async ct =>
+        {
+            var repo = new PostgresInstrumentRepository();
+            var c = (await repo.GetAsync(chequeId, ct))!;
+            c.ConfirmSayadRegistration(DateTimeOffset.UtcNow, "treasurer-1");
+            await repo.SaveAsync(c, ct);
+            return 0;
+        }, CancellationToken.None);
+        Assert.True((await payments.DeliverChequeAsync(new(Key(), chequeId, "1405/09/08", "رضا"), CancellationToken.None)).IsSuccess);
+        var (m, b) = await uow.ExecuteAsync(ct => balances.WithBackupAsync(main, ct), CancellationToken.None);
+        Assert.Equal((1_000_000m, 5_000_000m), (m.Amount, b!.Amount));
+    }
+
+    private sealed class Small(Dictionary<Guid, decimal> amounts) : IOpeningBalanceLookup
+    {
+        public Task<OpeningBalanceFact?> FindAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid accountId, int fiscalYear, CancellationToken cancellationToken) =>
+            Task.FromResult(amounts.TryGetValue(accountId, out var a) ? new OpeningBalanceFact(a, Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali("1405/09/01")) : null);
+    }
+
     /// <summary>A day in Azar 1405 (29 Nov 2026), after the sheets' dates.</summary>
     private sealed class Azar1405 : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(2026, 11, 29, 8, 0, 0, TimeSpan.Zero);
+    }
+
+    /// <summary>A large opening balance on every account, so the sheets of this test are covered (balances are tested on their own).</summary>
+    private sealed class Openings : IOpeningBalanceLookup
+    {
+        public Task<OpeningBalanceFact?> FindAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid accountId, int fiscalYear, CancellationToken cancellationToken) =>
+            Task.FromResult<OpeningBalanceFact?>(new(10_000_000_000, Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali("1405/01/01")));
     }
 
     private sealed class Requests : IPaymentRequestLookup
@@ -106,6 +158,10 @@ public sealed class PaymentPostgresTests : IDisposable
 
     private sealed class Banks : IBankAccountLookup
     {
+        public Dictionary<Guid, Guid> Backups { get; } = [];
+
+        public Task<Guid?> BackupOfAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<Guid?>(Backups.TryGetValue(id, out var b) ? b : null);
+
         public Task<BankAccountFact?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<BankAccountFact?>(new(id, "0101", true, true, "IRR", "1102", "600001"));
 
         public Task MarkInUseAsync(Guid id, CancellationToken cancellationToken) => Task.CompletedTask;

@@ -196,6 +196,9 @@ public interface IBankAccountLookup
 
     /// <summary>Tells accounts-svc a cheque book or cheque type is about to name the account, so it is never deleted.</summary>
     Task MarkInUseAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>The backup account («حساب پشتیبان») of a main account, if it has one. Stand-ins that do not know backups answer none.</summary>
+    Task<Guid?> BackupOfAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<Guid?>(null);
 }
 
 /// <summary>Answered by the Fiscal Periods context: may operations be recorded on this date? (rule R2)</summary>
@@ -284,4 +287,23 @@ public sealed record ReplenishmentRequestInput(
 public interface IReplenishmentRequests
 {
     Task<(Guid Id, int Number)> RegisterAsync(ReplenishmentRequestInput input, string idempotencyKey, CancellationToken cancellationToken);
+}
+
+/// <summary>The opening balance («موجودی اول دوره») accounts-svc keeps for an account: for the year, or carried from the latest earlier one.</summary>
+public sealed record OpeningBalanceFact(decimal Amount, FiscalDate Date);
+
+/// <summary>Answered by accounts-svc. Null: no opening balance was ever entered for the account.</summary>
+public interface IOpeningBalanceLookup
+{
+    Task<OpeningBalanceFact?> FindAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid accountId, int fiscalYear, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// What cashflow-svc recorded on a bank account or cash desk from <paramref name="from"/> on, in the account's currency (see
+/// <see cref="Treasury.Cashflow.Domain.Balances.AccountBalance"/>): receipts, collected cheques, payments, current cheques, post-dated cheques
+/// due by <paramref name="today"/>, and backup-account top-ups. Cancelled receipts and cheques do not count.
+/// </summary>
+public interface IBalanceMovements
+{
+    Task<decimal> SinceAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid accountId, FiscalDate from, FiscalDate today, CancellationToken cancellationToken);
 }

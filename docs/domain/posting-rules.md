@@ -75,4 +75,13 @@ Petty cash statements (`PettyCashVouchers`): «پرداخت تنخواه گرد�
 another is typed) with its تفصیل ۱ / Cr the petty cash's معین with the holder, for the approved total; payments not approved («واخواهی»)
 are not booked. The top-up («دریافت تنخواه گردان (ترمیم)») is the voucher of the payment that pays its request: Dr the purpose group's
 معین — the petty cash account — with the holder / Cr bank or cash desk.
+**Balances** (owner's answers to QP2–QP4, 29 Nov 2026; `Treasury.Cashflow.Domain.Balances.AccountBalance`): the balance of a bank account
+or cash desk is its opening balance in Basic Information («موجودی اول دوره»: this year's, or the latest earlier one carried) plus what
+was recorded since its date — new-version manual «نحوه محاسبه مانده لحظه ای بانک ها»: bank deposits received and cheques or notes
+collected into the account add; current cheques leave the account when written, post-dated cheques on their due date, cash and bank
+payment sheets when saved; a cancelled cheque or receipt does not count. A current cheque on an account with a backup account is
+drawn from the backup when it is delivered (voucher of the delivery: Dr the cheque's account / Cr the backup, each with its تفصیل), so
+the two together must cover it when it is written and the backup when it is delivered. A payment that would make the balance negative
+is refused (`Payment.InsufficientBalance`, `Payment.CashDeskBalanceInsufficient`); a post-dated cheque is not checked when written.
+Without an opening balance the balance starts at zero, so for tests the opening balances are entered first.
 Next with their screens: transfers, card to card, the steps of issued cheques and the other operations of the table. Confirmed vouchers are sent to the accounting system in Phase F.

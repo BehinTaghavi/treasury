@@ -1,3 +1,4 @@
+using Treasury.BuildingBlocks.Domain;
 using Treasury.Cashflow.Domain.Instruments;
 using Treasury.Cashflow.Domain.Payments;
 
@@ -73,6 +74,52 @@ public static class PaymentVouchers
     /// </summary>
     public static bool IsPayable(Instrument i) =>
         !i.Kind.IsGuarantee() && (i.Kind.IsNote() || (i.DueDate is { } due && due > i.IssueDate));
+
+    /// <summary>
+    /// The backup account tops the current account up when a current cheque is delivered (owner's answer to QP4; owner's table «پرداخت چک
+    /// نقدی - حساب پشتیبان»: (1) Dr the receiving bank / Cr the backup bank, each with its own تفصیل).
+    /// </summary>
+    public static Voucher ForBackupDraw(Instrument cheque, FiscalDate date, LedgerSide account, LedgerSide backup)
+    {
+        ArgumentNullException.ThrowIfNull(cheque);
+        var text = $"انتقال از حساب پشتیبان بابت چک {cheque.Number} – {cheque.Counterparty.DisplayName}";
+        return new Voucher($"انتقال از حساب پشتیبان – چک {cheque.Number}", date,
+        [
+            new VoucherLine(true, account.AccountCode, account.DetailCode, cheque.Amount.ToRial(), text),
+            new VoucherLine(false, backup.AccountCode, backup.DetailCode, cheque.Amount.ToRial(), text),
+        ]);
+    }
+
+    /// <summary>
+    /// «ابطال چک صادره» (owner's answer to QP12; manual «ابطال و تعویض»: "آیا سند حسابداری مربوط به چک ابطال شده صادر شود؟"; owner's table
+    /// «عودت چک پرداختنی صادره نزد ذینفع و ابطال آن»: Dr اسناد پرداختنی / Cr بستانکاران): the reverse of the cheque's pair on its payment
+    /// sheet — Dr the bank (current cheque), «اسناد پرداختنی» (post-dated) or «چک انتظامی به عهده شرکت» (guarantee) / Cr the purpose group (or
+    /// «طرف حساب انتظامی»), with the beneficiary.
+    /// </summary>
+    public static Voucher ForCancelledIssue(Instrument cheque, FiscalDate date, LedgerSide bank, string? purposeGroupAccount, VoucherTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(cheque);
+        ArgumentNullException.ThrowIfNull(template);
+        var beneficiary = cheque.Counterparty.DetailCode;
+        var rial = cheque.Amount.ToRial();
+        decimal? fx = cheque.Amount.IsRial ? null : cheque.Amount.Amount;
+        var cur = fx is null ? null : cheque.Amount.Currency;
+        var text = $"ابطال {Name(cheque)} – {cheque.Counterparty.DisplayName}";
+        var lines = new List<VoucherLine>();
+        if (cheque.Kind.IsGuarantee())
+        {
+            lines.Add(Fixed(true, template, cheque.Kind.IsNote() ? FixedAccount.GuaranteeNotesByCompany : FixedAccount.GuaranteeChequesByCompany, beneficiary, rial, text, fx, cur));
+            lines.Add(Fixed(false, template, FixedAccount.GuaranteeCounterpart, beneficiary, rial, text, fx, cur));
+        }
+        else
+        {
+            lines.Add(IsPayable(cheque) ? Fixed(true, template, FixedAccount.NotesPayable, beneficiary, rial, text, fx, cur)
+                : new VoucherLine(true, bank.AccountCode, bank.DetailCode, rial, text, null, fx, cur));
+            lines.Add(new VoucherLine(false, purposeGroupAccount, beneficiary, rial, text, null, fx, cur));
+        }
+
+        return new Voucher($"ابطال {Name(cheque)}", date, lines);
+    }
 
     /// <summary>The operation's name without the sheet number (the form's preview, before a number is taken).</summary>
     public static string OperationName(PaymentKind kind) => kind switch

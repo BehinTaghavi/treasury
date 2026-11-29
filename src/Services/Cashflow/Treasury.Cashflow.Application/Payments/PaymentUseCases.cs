@@ -52,6 +52,9 @@ public sealed record PayNotesCommand(
     string IdempotencyKey, Guid PaymentRequestId, string? Date, NotePaymentTermsInput Terms, IReadOnlyList<NotePaymentLineInput> Notes, IReadOnlyList<Guid>? SignerIds = null,
     string? Note = null);
 
+/// <param name="Date">Empty: today.</param>
+public sealed record DeliverChequeCommand(string IdempotencyKey, Guid InstrumentId, string? Date, string? ReceivedBy);
+
 public sealed record NotePaymentTermsView(
     string Form, string Maturity, string? CommitmentSubject, string? ReturnTerms, string? ReceivedBy, string? ReceiverNationalCode, string? ReceiverPhone,
     NoteAttachments Attachments)
@@ -97,6 +100,7 @@ public sealed class PaymentUseCases(
     ICurrentUser currentUser,
     IVoucherTemplateRepository templates,
     IConfirmedVoucherRepository vouchers,
+    Treasury.Cashflow.Application.Balances.TreasuryBalances balances,
     TimeProvider? clock = null)
 {
     /// <summary>The names reference-svc gives the payment sheets among the documents with a signature rule (owner's answer to QN10).</summary>
@@ -139,6 +143,39 @@ public sealed class PaymentUseCases(
         {
             var (payment, created) = await BuildNotesAsync(command, preview: false, ct).ConfigureAwait(false);
             return await SaveAsync(payment, created, ct).ConfigureAwait(false);
+        }, cancellationToken);
+
+    /// <summary>
+    /// «تحویل چک به ذینفع» of a cheque issued on a payment sheet, after «ثبت صیادی شد» (owner, 15 Nov 2026). A current cheque on an account
+    /// with a backup account is drawn from the backup at this moment (owner's answer to QP4, 29 Nov 2026: «انتقال از حساب پشتیبان در زمان
+    /// تحویل چک»); the backup must cover it (QP2, QP3). The step keeps the backup for its voucher: Dr the cheque's account / Cr the backup.
+    /// </summary>
+    public Task<Result<Guid>> DeliverChequeAsync(DeliverChequeCommand command, CancellationToken cancellationToken) =>
+        Run(command.IdempotencyKey, async ct =>
+        {
+            var cheque = await instruments.GetAsync(command.InstrumentId, ct).ConfigureAwait(false);
+            if (cheque is null || cheque.Direction != InstrumentDirection.Issued)
+            {
+                throw new DomainException("Instrument.NotFound", "The cheque was not found.");
+            }
+
+            var date = string.IsNullOrWhiteSpace(command.Date) ? IranClock.Today(_clock) : FiscalDate.ParseJalali(command.Date);
+            if (!await fiscalPeriods.IsOpenAsync(date, ct).ConfigureAwait(false))
+            {
+                throw new DomainException("FiscalPeriod.Closed", $"The fiscal period of {date} is closed for new operations.");
+            }
+
+            Guid? backupId = null;
+            if (cheque.IsCurrentIssued && cheque.BankAccountId is { } accountId
+                && await bankAccounts.BackupOfAsync(accountId, ct).ConfigureAwait(false) is { } b)
+            {
+                (await balances.OfAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind.BankAccount, b, ct).ConfigureAwait(false)).EnsureCovers(cheque.Amount.Amount);
+                backupId = b;
+            }
+
+            cheque.Deliver(date, currentUser.UserId, string.IsNullOrWhiteSpace(command.ReceivedBy) ? null : command.ReceivedBy.Trim(), backupId);
+            await instruments.SaveAsync(cheque, ct).ConfigureAwait(false);
+            return Result<Guid>.Ok(cheque.Id);
         }, cancellationToken);
 
     /// <summary>The voucher the sheet will produce, shown under the form before saving. Nothing is saved, no number or cheque sheet is taken.</summary>
@@ -335,6 +372,16 @@ public sealed class PaymentUseCases(
         var rule = await reference.SignatureRuleAsync(ChequePaymentSheetDocument, ct).ConfigureAwait(false);
         var number = preview ? 1 : await payments.NextNumberAsync(date.JalaliYear, PaymentKind.Cheques, ct).ConfigureAwait(false);
         var payment = Payment.RecordCheques(id, number, header, created, user, _clock.GetUtcNow(), rule, command.SignerIds);
+
+        // Owner's answer to QP3 (29 Nov 2026), old rule R8: a current cheque never makes its account negative; an account with a backup
+        // account is topped up from it at delivery (QP4), so the two together must cover it. A post-dated cheque is not checked when
+        // it is written (it leaves the account on its due date).
+        foreach (var byAccount in created.Where(c => c.IsCurrentIssued).GroupBy(c => c.BankAccountId!.Value))
+        {
+            var (account, backup) = await balances.WithBackupAsync(byAccount.Key, ct).ConfigureAwait(false);
+            Treasury.Cashflow.Domain.Balances.AccountBalance.Covers(account, backup, byAccount.Sum(c => c.Amount.Amount));
+        }
+
         return new ChequeSheet(payment, created, [.. books.Values]);
     }
 
@@ -344,8 +391,13 @@ public sealed class PaymentUseCases(
         var desk = await accounts.CashDeskAsync(command.CashDeskId, ct).ConfigureAwait(false)
             ?? throw new DomainException("Payment.CashDeskRequired", "Choose the cash desk the cash is paid from.");
         var amount = new MoneyInput(command.Amount ?? request.Remaining, desk.CurrencyCode.Trim().ToUpperInvariant(), command.RateToRial).ToMoney();
+
         var number = preview ? 1 : await payments.NextNumberAsync(header.Date.JalaliYear, PaymentKind.Cash, ct).ConfigureAwait(false);
-        return (Payment.RecordCash(SheetIdOf(command.IdempotencyKey), number, header, desk, amount, currentUser.UserId, _clock.GetUtcNow()), desk);
+        var payment = Payment.RecordCash(SheetIdOf(command.IdempotencyKey), number, header, desk, amount, currentUser.UserId, _clock.GetUtcNow());
+
+        // Owner's answer to QP2 (29 Nov 2026): the cash desk never goes below zero.
+        (await balances.OfAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind.CashDesk, desk.Id, ct).ConfigureAwait(false)).EnsureCovers(amount.Amount);
+        return (payment, desk);
     }
 
     private async Task<(Payment Payment, List<Instrument> Created)> BuildNotesAsync(PayNotesCommand command, bool preview, CancellationToken ct)

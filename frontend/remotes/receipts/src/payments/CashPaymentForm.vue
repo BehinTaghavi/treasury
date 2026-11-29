@@ -13,6 +13,7 @@ import { useLookups } from '../lookups'
 import VoucherTable, { type Voucher } from '../VoucherTable.vue'
 import RequestPicker from './RequestPicker.vue'
 import PaymentPrint from './PaymentPrint.vue'
+import BalanceBar from './BalanceBar.vue'
 import { remainingOf, useApproved, type PaymentSheet } from './payments'
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; requestId?: string }>(),
@@ -78,6 +79,7 @@ async function refreshPreview() {
 }
 
 const saving = ref(false)
+const savedCount = ref(0)
 const message = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
 const saved = ref<PaymentSheet | null>(null)
 const printing = ref(false)
@@ -94,6 +96,7 @@ async function save(thenPrint = false) {
     printing.value = false
     message.value = { kind: 'ok', text: t(`برگ پرداخت نقدی شمارهٔ ${got.ok ? num(got.value.number) : ''} ثبت شد.`, `Cash payment sheet no. ${got.ok ? got.value.number : ''} saved.`) }
     emit('saved', r.value)
+    savedCount.value++
     requestId.value = ''
     note.value = ''
     await A.load(year.value)
@@ -133,8 +136,8 @@ onMounted(async () => {
       <label class="wide3">{{ t('مبلغ به حروف', 'In words') }} <span class="tr-box">{{ amountInWords(parseAmount(amount) ?? 0) }} {{ foreign ? request?.currency : t('ریال', 'Rial') }}</span></label>
       <label class="wide3">{{ t('توضیحات', 'Remarks') }} <textarea v-model="note" rows="2" maxlength="500" /></label>
     </fieldset>
-    <p class="muted small">{{ t('گردش و ماندهٔ صندوق با گزارش‌های صندوق (فاز گزارش‌ها) نمایش داده می‌شود؛ پرداخت‌های تنخواه‌گردان فرم جداگانه دارند.',
-      "The cash desk's turnover and balance come with the cash reports; petty-cash payments have a form of their own.") }}</p>
+    <BalanceBar :api="api" kind="CashDesk" :account-id="deskId" :title="desk?.name" :amount="parseAmount(amount) ?? 0" :currency="desk?.currencyCode"
+                :locale="locale" :refresh-key="savedCount" />
 
     <div class="tr-buttons">
       <strong v-if="request">{{ t('مبلغ:', 'Amount:') }} <span class="num">{{ money(parseAmount(amount) ?? 0) }}</span></strong>

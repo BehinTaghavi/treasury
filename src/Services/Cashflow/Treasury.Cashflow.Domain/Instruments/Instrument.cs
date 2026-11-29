@@ -546,8 +546,14 @@ public sealed class Instrument : AggregateRoot<Guid>
     /// The cheque is handed to its beneficiary (old Check_deliv_m: 21 -> 22). A cheque is not handed over before «ثبت صیادی شد» is
     /// ticked (owner, 15 Nov 2026); a note or instalment is not in Sayad.
     /// </summary>
-    public void Deliver(FiscalDate date, string userId, string? receivedBy = null) =>
-        Apply(InstrumentAction.Deliver, date, userId, null, receivedBy, validate: RequireSayadTickBeforeDelivery);
+    /// <param name="backupAccountId">A current cheque on an account with a backup account: the backup it is drawn from at this delivery
+    /// (owner's answer to QP4, 29 Nov 2026); kept on the step for its voucher (Dr the cheque's account / Cr the backup) and the balances.</param>
+    public void Deliver(FiscalDate date, string userId, string? receivedBy = null, Guid? backupAccountId = null) =>
+        Apply(InstrumentAction.Deliver, date, userId, null, receivedBy, validate: RequireSayadTickBeforeDelivery,
+            details: backupAccountId is { } b ? new StepDetails(AccountId: b) : null);
+
+    /// <summary>An issued cheque due on the day it was written («چک روز / نقدی»): the bank pays it at once.</summary>
+    public bool IsCurrentIssued => Direction == InstrumentDirection.Issued && Kind == InstrumentKind.OrdinaryCheque;
 
     public void Cancel(FiscalDate date, string userId, string reason)
     {

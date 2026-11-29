@@ -36,6 +36,7 @@ if (!usePostgres)
     builder.Services.AddSingleton<IReceiptRepository, InMemoryReceiptRepository>();
     builder.Services.AddSingleton<IPaymentRepository, InMemoryPaymentRepository>();
     builder.Services.AddSingleton<IPettyCashStatementRepository, InMemoryPettyCashStatementRepository>();
+    builder.Services.AddSingleton<IBalanceMovements, InMemoryBalanceMovements>();
     builder.Services.AddSingleton<InMemoryVoucherStore>();
     builder.Services.AddSingleton<IVoucherTemplateRepository, InMemoryVoucherTemplateRepository>();
     builder.Services.AddSingleton<IConfirmedVoucherRepository, InMemoryConfirmedVoucherRepository>();
@@ -83,6 +84,8 @@ builder.Services.AddScoped<Treasury.Cashflow.Application.ChequeBooks.ChequeForma
 builder.Services.AddScoped<Treasury.Cashflow.Application.Receipts.ReceiptUseCases>();
 builder.Services.AddScoped<Treasury.Cashflow.Application.Payments.PaymentUseCases>();
 builder.Services.AddScoped<Treasury.Cashflow.Application.PettyCash.PettyCashUseCases>();
+builder.Services.AddScoped<Treasury.Cashflow.Application.Balances.TreasuryBalances>();
+builder.Services.AddScoped<Treasury.Cashflow.Application.Balances.BalanceUseCases>();
 builder.Services.AddScoped<Treasury.Cashflow.Application.Vouchers.VoucherUseCases>();
 builder.Services.AddScoped<Treasury.Cashflow.Application.Instruments.LegalActionUseCases>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -119,6 +122,11 @@ builder.Services.AddHttpClient<IPaymentRequestLookup, Treasury.Cashflow.Infrastr
 // Petty cash statements: the petty cash from accounts-svc, the holder's beneficiary record from reference-svc, the top-up request in requests-svc.
 builder.Services.AddHttpClient("accounts", c => { c.BaseAddress = new Uri(accountsUrl.EndsWith('/') ? accountsUrl : accountsUrl + "/"); c.Timeout = TimeSpan.FromSeconds(10); });
 builder.Services.AddHttpClient("reference", c => { c.BaseAddress = new Uri(referenceUrl.EndsWith('/') ? referenceUrl : referenceUrl + "/"); c.Timeout = TimeSpan.FromSeconds(10); });
+builder.Services.AddHttpClient<IOpeningBalanceLookup, Treasury.Cashflow.Infrastructure.HttpOpeningBalanceLookup>(c =>
+{
+    c.BaseAddress = new Uri(accountsUrl.EndsWith('/') ? accountsUrl : accountsUrl + "/");
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
 builder.Services.AddScoped<IPettyCashLookup>(sp =>
 {
     var clients = sp.GetRequiredService<IHttpClientFactory>();

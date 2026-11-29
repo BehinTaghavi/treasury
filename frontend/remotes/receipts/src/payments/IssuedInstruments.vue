@@ -32,7 +32,8 @@ async function tick(l: IssuedLine, registered: boolean) {
 async function handOver(l: IssuedLine) {
   const f = form(l)
   busy.value = true
-  const r = await api.post<string>(`/api/cashflow/instruments/${l.id}/actions/Deliver`, { date: f.date, destination: null, note: f.receivedBy.trim() || null, reference: null })
+  // A current cheque on an account with a backup account is drawn from the backup now (owner's answer to QP4).
+  const r = await api.post<string>(`/api/cashflow/payments/cheques/${l.id}/deliver`, { date: f.date, receivedBy: f.receivedBy.trim() || null })
   busy.value = false
   message.value = r.ok ? { kind: 'ok', text: t(`چک ${l.number} به ذینفع تحویل شد.`, `Cheque ${l.number} handed over.`) } : { kind: 'error', text: translate(r.code, props.locale) }
   if (r.ok) emit('changed')

@@ -1,6 +1,8 @@
 using Treasury.BuildingBlocks.Domain;
 using Treasury.Cashflow.Application.Abstractions;
+using Treasury.Cashflow.Application.Balances;
 using Treasury.Cashflow.Application.Payments;
+using Treasury.Cashflow.Domain.Balances;
 using Treasury.Cashflow.Domain.ChequeBooks;
 using Treasury.Cashflow.Domain.Instruments;
 using Treasury.Cashflow.Domain.Payments;
@@ -23,6 +25,7 @@ public sealed class PaymentUseCaseTests : IDisposable
     private readonly FakeReceiptReference _reference = new();
     private readonly FakePaymentRequests _requests = new();
     private readonly Banks _banks = new();
+    private readonly Openings _openings = new();
     private readonly PaymentUseCases _payments;
     private readonly Guid _book = Guid.NewGuid();
     private readonly Guid _book2 = Guid.NewGuid();
@@ -33,7 +36,8 @@ public sealed class PaymentUseCaseTests : IDisposable
         _payments = new PaymentUseCases(
             uow, new InMemoryPaymentRepository(_db), new InMemoryInstrumentRepository(_db), new InMemoryChequeBookRepository(_db), _banks, new FakeReceiptAccounts(),
             _reference, _requests, new DevelopmentPolicies().OpenYear(1405), new InMemoryIdempotencyStore(_db), new User(),
-            new InMemoryVoucherTemplateRepository(_vouchers), new InMemoryConfirmedVoucherRepository(_vouchers), new Clock("1405/09/08"));
+            new InMemoryVoucherTemplateRepository(_vouchers), new InMemoryConfirmedVoucherRepository(_vouchers),
+            new TreasuryBalances(_openings, new InMemoryBalanceMovements(_db), _banks, new Clock("1405/09/08")), new Clock("1405/09/08"));
         var books = new InMemoryChequeBookRepository(_db);
         uow.ExecuteAsync(async ct =>
         {
@@ -192,7 +196,8 @@ public sealed class PaymentUseCaseTests : IDisposable
         var payments = new PaymentUseCases(
             new InMemoryUnitOfWork(_db), new InMemoryPaymentRepository(_db), new InMemoryInstrumentRepository(_db), new InMemoryChequeBookRepository(_db), _banks,
             new FakeReceiptAccounts(), rules, _requests, new DevelopmentPolicies().OpenYear(1405), new InMemoryIdempotencyStore(_db), new User(),
-            new InMemoryVoucherTemplateRepository(_vouchers), new InMemoryConfirmedVoucherRepository(_vouchers), new Clock("1405/09/08"));
+            new InMemoryVoucherTemplateRepository(_vouchers), new InMemoryConfirmedVoucherRepository(_vouchers),
+            new TreasuryBalances(_openings, new InMemoryBalanceMovements(_db), _banks, new Clock("1405/09/08")), new Clock("1405/09/08"));
         var terms = new NotePaymentTermsInput(NoteForm.Paper, NoteMaturity.OnDemand, CommitmentSubject: "حسن انجام قرارداد ۴۵");
         var request = Request("GuaranteeNote");
         Assert.Equal("Receipt.CompulsorySignerMissing",
@@ -225,7 +230,12 @@ public sealed class PaymentUseCaseTests : IDisposable
         public static readonly Guid Melli = Guid.NewGuid();
         public static readonly Guid Closed = Guid.NewGuid();
 
+        /// <summary>The backup account («حساب پشتیبان») of Mellat.</summary>
+        public static readonly Guid MellatBackup = Guid.NewGuid();
+
         public HashSet<Guid> InUse { get; } = [];
+
+        public Task<Guid?> BackupOfAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<Guid?>(id == Mellat ? MellatBackup : null);
 
         public Task<BankAccountFact?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<BankAccountFact?>(
             id == Mellat ? new(id, "0202-1", true, true, "IRR", "1102", "600001")
@@ -237,6 +247,21 @@ public sealed class PaymentUseCaseTests : IDisposable
             InUse.Add(id);
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>
+    /// accounts-svc's opening balances («موجودی اول دوره», 1 Azar 1405): plenty in the cash desk and on Melli; Mellat 50 million with a backup of
+    /// 300 million.
+    /// </summary>
+    private sealed class Openings : IOpeningBalanceLookup
+    {
+        public Dictionary<Guid, decimal> Amounts { get; } = new()
+        {
+            [FakeReceiptAccounts.Desk] = 1_000_000_000, [Banks.Melli] = 1_000_000_000, [Banks.Mellat] = 50_000_000, [Banks.MellatBackup] = 300_000_000,
+        };
+
+        public Task<OpeningBalanceFact?> FindAsync(BalanceAccountKind kind, Guid accountId, int fiscalYear, CancellationToken cancellationToken) =>
+            Task.FromResult(Amounts.TryGetValue(accountId, out var a) ? new OpeningBalanceFact(a, FiscalDate.ParseJalali("1405/09/01")) : null);
     }
 
     /// <summary>reference-svc with a signature rule for the note payment sheet.</summary>
@@ -270,5 +295,58 @@ public sealed class PaymentUseCaseTests : IDisposable
     private sealed class User : ICurrentUser
     {
         public string UserId => "treasurer-1";
+    }
+
+    [Fact]
+    public async Task A_payment_never_makes_a_cash_desk_or_bank_negative_owner_answers_QP2_QP3()
+    {
+        _openings.Amounts[FakeReceiptAccounts.Desk] = 15_000_000;
+        var request = Request("Cash", 30_000_000);
+        Assert.Equal("Payment.CashDeskBalanceInsufficient",
+            (await _payments.PayCashAsync(new(Key(), request, null, FakeReceiptAccounts.Desk), CancellationToken.None)).ErrorCode);
+        Assert.True((await _payments.PayCashAsync(new(Key(), request, null, FakeReceiptAccounts.Desk, 15_000_000), CancellationToken.None)).IsSuccess);
+        Assert.Equal("Payment.CashDeskBalanceInsufficient", // the desk is empty now
+            (await _payments.PayCashAsync(new(Key(), request, null, FakeReceiptAccounts.Desk, 1), CancellationToken.None)).ErrorCode);
+
+        // Melli: no backup. A current cheque beyond the balance is refused; a post-dated one is not checked when written.
+        _openings.Amounts[Banks.Melli] = 10_000_000;
+        var cheques = Request("CurrentCheque", 50_000_000);
+        Assert.Equal("Payment.InsufficientBalance",
+            (await _payments.PayChequesAsync(new(Key(), cheques, null, [Line(Banks.Melli, _book2, IssuedChequeKind.Current, 10_000_001)]), CancellationToken.None)).ErrorCode);
+        Assert.True((await _payments.PayChequesAsync(new(Key(), cheques, null, [Line(Banks.Melli, _book2, IssuedChequeKind.Current, 10_000_000)]), CancellationToken.None)).IsSuccess);
+        Assert.True((await _payments.PayChequesAsync(new(Key(), Request("PostDatedCheque"), null, [Line(Banks.Melli, _book2, IssuedChequeKind.PostDated, 5_000_000, "1405/12/01")]),
+            CancellationToken.None)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task A_current_cheque_on_an_account_with_a_backup_is_drawn_from_the_backup_at_delivery_owner_answer_QP4()
+    {
+        // Mellat 50 million + backup 300 million: a cheque of 200 million is covered by the two together.
+        var request = Request("CurrentCheque", 400_000_000);
+        Assert.Equal("Payment.InsufficientBalance",
+            (await _payments.PayChequesAsync(new(Key(), request, null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 350_000_001)]), CancellationToken.None)).ErrorCode);
+        var sheet = await _payments.PayChequesAsync(new(Key(), request, null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 200_000_000)]), CancellationToken.None);
+        Assert.True(sheet.IsSuccess, sheet.ErrorCode);
+        var chequeId = (await _payments.GetAsync(sheet.Value, CancellationToken.None))!.Instruments![0].Id;
+
+        var instruments = new InMemoryInstrumentRepository(_db);
+        var uow = new InMemoryUnitOfWork(_db);
+        await uow.ExecuteAsync(async ct =>
+        {
+            var c = (await instruments.GetAsync(chequeId, ct))!;
+            c.ConfirmSayadRegistration(DateTimeOffset.UtcNow, "treasurer-1");
+            await instruments.SaveAsync(c, ct);
+            return 0;
+        }, CancellationToken.None);
+        var delivered = await _payments.DeliverChequeAsync(new(Key(), chequeId, null, "رضا محمدی"), CancellationToken.None);
+        Assert.True(delivered.IsSuccess, delivered.ErrorCode);
+
+        var balances = new TreasuryBalances(_openings, new InMemoryBalanceMovements(_db), _banks, new Clock("1405/09/08"));
+        var (mellat, backup) = await uow.ExecuteAsync(ct => balances.WithBackupAsync(Banks.Mellat, ct), CancellationToken.None);
+        Assert.Equal((50_000_000m, 100_000_000m), (mellat.Amount, backup!.Amount)); // -200 at issue, +200 from the backup at delivery
+
+        // A second cheque the backup cannot cover any more is refused at writing.
+        Assert.Equal("Payment.InsufficientBalance",
+            (await _payments.PayChequesAsync(new(Key(), request, null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 150_000_001)]), CancellationToken.None)).ErrorCode);
     }
 }
