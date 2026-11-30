@@ -9,7 +9,7 @@ using Treasury.Requests.Infrastructure.InMemory;
 
 namespace Treasury.Requests.Infrastructure.Postgres;
 
-// Written against Npgsql 10 and db/postgres/026_requests.sql.
+// Written against Npgsql 10 and db/postgres/026_requests.sql (cheque columns: 044_requests_cheque_transfer.sql; two parts: 057).
 // Integration tests against PostgreSQL 17: tests/Treasury.Requests.Infrastructure.Postgres.Tests.
 
 public static class PostgresRegistration
@@ -72,7 +72,9 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
         "fiscal_year, id, number, recorded_by, request_date, requester_id, requester_name, requester_department_id, cost_center_code, " +
         "beneficiary_id, beneficiary_detail_code, beneficiary_name, purpose_group_id, purpose_group_name, purpose, reference1, reference2, " +
         "amount, currency, method, priority, transfer_account, card_number, pay_from_kind, pay_from_id, due_date, department_id, " +
-        "has_main_beneficiaries, attachments, note, state, approved_by, approved_at, cancel_reason, version, payments";
+        "has_main_beneficiaries, attachments, note, state, approved_by, approved_at, cancel_reason, version, payments, " +
+        "cheque_id, cheque_number, cheque_due_date, cheque_payer, cheque_bank, cheque_sayad_id, transfer_to_account_id, " +
+        "payment_set_by, payment_set_at, return_reason, returned_by, returned_at";
 
     public async Task<PaymentRequest?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -98,7 +100,8 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
         await using (var cmd = tx.Command(
             $"INSERT INTO requests.payment_request ({Columns}) VALUES (@year, @id, @number, @by, @date, @requester, @requester_name, @requester_dept, @cost_center, " +
             "@beneficiary, @beneficiary_code, @beneficiary_name, @group, @group_name, @purpose, @ref1, @ref2, @amount, @currency, @method, @priority, " +
-            "@transfer, @card, @from_kind, @from_id, @due, @department, @main, @attachments, @note, @state, @approved_by, @approved_at, @cancel_reason, 1, @payments)"))
+            "@transfer, @card, @from_kind, @from_id, @due, @department, @main, @attachments, @note, @state, @approved_by, @approved_at, @cancel_reason, 1, @payments, " +
+            "@cheque_id, @cheque_number, @cheque_due, @cheque_payer, @cheque_bank, @cheque_sayad, @transfer_to, @set_by, @set_at, @return_reason, @returned_by, @returned_at)"))
         {
             cmd.Parameters.AddWithValue("number", request.Number);
             cmd.Parameters.AddWithValue("by", request.RecordedBy);
@@ -121,7 +124,10 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
             "reference2 = @ref2, amount = @amount, currency = @currency, method = @method, priority = @priority, transfer_account = @transfer, " +
             "card_number = @card, pay_from_kind = @from_kind, pay_from_id = @from_id, due_date = @due, department_id = @department, " +
             "has_main_beneficiaries = @main, attachments = @attachments, note = @note, state = @state, approved_by = @approved_by, approved_at = @approved_at, " +
-            "cancel_reason = @cancel_reason, payments = @payments, version = version + 1, updated_at = now() WHERE fiscal_year = @year AND id = @id AND version = @expected"))
+            "cancel_reason = @cancel_reason, payments = @payments, cheque_id = @cheque_id, cheque_number = @cheque_number, cheque_due_date = @cheque_due, " +
+            "cheque_payer = @cheque_payer, cheque_bank = @cheque_bank, cheque_sayad_id = @cheque_sayad, transfer_to_account_id = @transfer_to, " +
+            "payment_set_by = @set_by, payment_set_at = @set_at, return_reason = @return_reason, returned_by = @returned_by, returned_at = @returned_at, " +
+            "version = version + 1, updated_at = now() WHERE fiscal_year = @year AND id = @id AND version = @expected"))
         {
             Bind(cmd, request);
             cmd.Parameters.AddWithValue("expected", request.Version);
@@ -208,6 +214,19 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
             : x).ToList();
     }
 
+    public async Task<(FiscalDate? Before, FiscalDate? After)> NeighbourDatesAsync(int fiscalYear, int? number, CancellationToken cancellationToken)
+    {
+        await using var cmd = PostgresUnitOfWork.Current.Command(
+            "SELECT max(request_date) FILTER (WHERE @number::int IS NULL OR number < @number), min(request_date) FILTER (WHERE number > @number) " +
+            "FROM requests.payment_request WHERE fiscal_year = @year");
+        cmd.Parameters.AddWithValue("year", fiscalYear);
+        cmd.Parameters.Add(new NpgsqlParameter("number", NpgsqlDbType.Integer) { Value = (object?)number ?? DBNull.Value });
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        FiscalDate? At(int i) => reader.IsDBNull(i) ? null : new FiscalDate(reader.GetFieldValue<DateOnly>(i));
+        return (At(0), At(1));
+    }
+
     public async Task<IReadOnlyList<PaymentRequest>> ListAsync(int fiscalYear, PaymentRequestState? state, CancellationToken cancellationToken)
     {
         await using var cmd = PostgresUnitOfWork.Current.Command(
@@ -215,6 +234,15 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
         cmd.Parameters.AddWithValue("year", fiscalYear);
         cmd.Parameters.Add(new NpgsqlParameter("state", NpgsqlDbType.Text) { Value = (object?)state?.ToString() ?? DBNull.Value });
         return await WithFilesAsync(await ReadAsync(cmd, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<PaymentRequest?> OpenRequestOfChequeAsync(Guid instrumentId, CancellationToken cancellationToken)
+    {
+        await using var cmd = PostgresUnitOfWork.Current.Command(
+            $"SELECT {Columns} FROM requests.payment_request WHERE cheque_id = @cheque AND state IN ('Registered', 'PendingApproval', 'Approved') ORDER BY fiscal_year, number LIMIT 1");
+        cmd.Parameters.AddWithValue("cheque", instrumentId);
+        var found = await ReadAsync(cmd, cancellationToken).ConfigureAwait(false);
+        return found.Count == 0 ? null : found[0];
     }
 
     private static void Bind(NpgsqlCommand cmd, PaymentRequest r)
@@ -238,7 +266,7 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
         cmd.Parameters.AddWithValue("ref2", Db(d.Reference2));
         cmd.Parameters.AddWithValue("amount", d.Amount);
         cmd.Parameters.AddWithValue("currency", d.Currency);
-        cmd.Parameters.AddWithValue("method", d.Method.ToString());
+        cmd.Parameters.Add(new NpgsqlParameter("method", NpgsqlDbType.Text) { Value = Db(d.Method?.ToString()) });
         cmd.Parameters.AddWithValue("priority", (short)d.Priority);
         cmd.Parameters.AddWithValue("transfer", Db(d.TransferAccount));
         cmd.Parameters.AddWithValue("card", Db(d.CardNumber));
@@ -253,6 +281,18 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
         cmd.Parameters.AddWithValue("approved_by", Db(d.ApprovedBy));
         cmd.Parameters.Add(new NpgsqlParameter("approved_at", NpgsqlDbType.TimestampTz) { Value = Db(d.ApprovedAt) });
         cmd.Parameters.AddWithValue("cancel_reason", Db(d.CancelReason));
+        cmd.Parameters.Add(new NpgsqlParameter("cheque_id", NpgsqlDbType.Uuid) { Value = Db(d.Cheque?.InstrumentId) });
+        cmd.Parameters.Add(new NpgsqlParameter("cheque_number", NpgsqlDbType.Text) { Value = Db(d.Cheque?.Number) });
+        cmd.Parameters.Add(new NpgsqlParameter("cheque_due", NpgsqlDbType.Date) { Value = Db(d.Cheque?.DueDate?.Value) });
+        cmd.Parameters.Add(new NpgsqlParameter("cheque_payer", NpgsqlDbType.Text) { Value = Db(d.Cheque?.PayerName) });
+        cmd.Parameters.Add(new NpgsqlParameter("cheque_bank", NpgsqlDbType.Text) { Value = Db(d.Cheque?.BankName) });
+        cmd.Parameters.Add(new NpgsqlParameter("cheque_sayad", NpgsqlDbType.Text) { Value = Db(d.Cheque?.SayadId) });
+        cmd.Parameters.Add(new NpgsqlParameter("transfer_to", NpgsqlDbType.Uuid) { Value = Db(d.TransferToAccountId) });
+        cmd.Parameters.Add(new NpgsqlParameter("set_by", NpgsqlDbType.Text) { Value = Db(d.PaymentSetBy) });
+        cmd.Parameters.Add(new NpgsqlParameter("set_at", NpgsqlDbType.TimestampTz) { Value = Db(d.PaymentSetAt) });
+        cmd.Parameters.Add(new NpgsqlParameter("return_reason", NpgsqlDbType.Text) { Value = Db(d.ReturnReason) });
+        cmd.Parameters.Add(new NpgsqlParameter("returned_by", NpgsqlDbType.Text) { Value = Db(d.ReturnedBy) });
+        cmd.Parameters.Add(new NpgsqlParameter("returned_at", NpgsqlDbType.TimestampTz) { Value = Db(d.ReturnedAt) });
         cmd.Parameters.Add(new NpgsqlParameter("payments", NpgsqlDbType.Jsonb)
         {
             Value = System.Text.Json.JsonSerializer.Serialize(
@@ -289,7 +329,7 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
                 Reference2: Text(16),
                 Amount: r.GetDecimal(17),
                 Currency: r.GetString(18).Trim(),
-                Method: Enum.Parse<PaymentMethod>(r.GetString(19)),
+                Method: Text(19) is { } m ? Enum.Parse<PaymentMethod>(m) : null,
                 Priority: r.GetInt16(20),
                 TransferAccount: Text(21),
                 CardNumber: Text(22),
@@ -306,7 +346,16 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
                 CancelReason: Text(33),
                 Payments: r.IsDBNull(35) ? null
                     : (System.Text.Json.JsonSerializer.Deserialize<List<PaymentRow>>(r.GetString(35), PaymentJson) ?? [])
-                        .Select(p => new RequestPayment(p.Key, p.Kind, p.InstrumentId, p.Reference, p.Amount, new FiscalDate(p.Date), p.UserId)).ToList());
+                        .Select(p => new RequestPayment(p.Key, p.Kind, p.InstrumentId, p.Reference, p.Amount, new FiscalDate(p.Date), p.UserId)).ToList(),
+                Cheque: Id(36) is { } chequeId
+                    ? new TransferCheque(chequeId, r.GetString(37), r.IsDBNull(38) ? null : new FiscalDate(r.GetFieldValue<DateOnly>(38)), r.GetString(39), Text(40), Text(41))
+                    : null,
+                TransferToAccountId: Id(42),
+                PaymentSetBy: Text(43),
+                PaymentSetAt: r.IsDBNull(44) ? null : r.GetFieldValue<DateTimeOffset>(44),
+                ReturnReason: Text(45),
+                ReturnedBy: Text(46),
+                ReturnedAt: r.IsDBNull(47) ? null : r.GetFieldValue<DateTimeOffset>(47));
             list.Add(PaymentRequest.Restore(r.GetGuid(1), r.GetInt32(2), r.GetInt32(0), r.GetString(3), data, r.GetInt64(34)));
         }
 

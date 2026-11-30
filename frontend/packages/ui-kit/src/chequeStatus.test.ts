@@ -19,6 +19,16 @@ describe('latest status of a received cheque (owner, 18 Nov 2026)', () => {
     expect(dueMark('fa')).toBe('سررسید چک')
   })
 
+  it('calls a transferred cheque by the owner\'s words of 19 Nov 2026, and an endorsed note as before', () => {
+    expect(chequeStateName('Endorsed', 'fa')).toBe('ثبت انتقال شد (خرج چک شد)')
+    expect(chequeActionName('Endorse', 'fa')).toBe('ثبت انتقال (خرج چک)')
+    // A promissory note has no Sayad transfer: «خرج سفته» (owner, 16 Nov 2026).
+    expect(chequeStateName('Endorsed', 'fa', true)).toBe('خرج شده')
+    expect(chequeActionName('Endorse', 'fa', true)).toBe('خرج سفته')
+    expect(chequeStateName('Bounced', 'fa', true)).toBe(chequeStateName('Bounced', 'fa'))
+    expect(groupChequeStatuses([{ state: 'Endorsed', reachedDueDate: false }], 'fa', true)[0]!.name).toBe('خرج شده')
+  })
+
   it('names every received state and every step of the domain in both languages', () => {
     const states = enumNames('// Received side', '// Issued side').concat('Cancelled')
     const actions = enumNames('public enum InstrumentAction', '}')
@@ -48,5 +58,32 @@ describe('latest status of a received cheque (owner, 18 Nov 2026)', () => {
       { state: 'Cleared', name: 'وصول چک', count: 1, due: 0 },
     ])
     expect(groupChequeStatuses(null, 'fa')).toEqual([])
+  })
+})
+
+import { instrumentKindName } from './index'
+
+describe('«چک تضمین شده صیاد» (owner\'s report no. 6, item 18)', () => {
+  it('replaces the name «چک رمزدار بانکی»', () => {
+    expect(instrumentKindName('BankCheque', 'fa')).toBe('چک تضمین شده صیاد')
+    expect(instrumentKindName('OrdinaryCheque', 'fa')).toBe('چک')
+  })
+  it('is checked in Sayad where other cheques are registered; every other step keeps its name', () => {
+    expect(chequeActionName('RegisterSayad', 'fa', 'BankCheque')).toBe('کنترل چک در صیاد')
+    expect(chequeStateName('SayadRegistered', 'fa', 'BankCheque')).toBe('کنترل چک در صیاد انجام شد')
+    expect(chequeActionName('RegisterSayad', 'fa', 'OrdinaryCheque')).toBe('ثبت صیادی')
+    expect(chequeStateName('SayadRegistered', 'fa')).toBe('ثبت صیادی شد')
+    expect(chequeActionName('DepositForCollection', 'fa', 'BankCheque')).toBe('واگذاری به بانک')
+    // A note is still named by `true` or by its kind.
+    expect(chequeStateName('Endorsed', 'fa', true)).toBe('خرج شده')
+    expect(chequeStateName('Endorsed', 'fa', 'PromissoryNote')).toBe('خرج شده')
+  })
+  it('groups the cheques of a receipt by the name shown', () => {
+    const groups = groupChequeStatuses([
+      { state: 'SayadRegistered', reachedDueDate: false, kind: 'OrdinaryCheque' },
+      { state: 'SayadRegistered', reachedDueDate: true, kind: 'BankCheque' },
+      { state: 'SayadRegistered', reachedDueDate: false, kind: 'OrdinaryCheque' },
+    ], 'fa')
+    expect(groups.map(g => [g.name, g.count, g.due])).toEqual([['ثبت صیادی شد', 2, 0], ['کنترل چک در صیاد انجام شد', 1, 1]])
   })
 })

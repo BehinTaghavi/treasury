@@ -26,8 +26,10 @@ public sealed class ReceiptPostgresTests : IDisposable
         _receipts = new ReceiptUseCases(
             new PostgresUnitOfWork(_dataSource), new PostgresReceiptRepository(), new PostgresInstrumentRepository(), new Accounts(), new BankAccounts(),
             new Reference(), new DevelopmentPolicies().OpenYear(1405), new PostgresIdempotencyStore(_dataSource), new User(),
-            new PostgresVoucherTemplateRepository(), new PostgresConfirmedVoucherRepository(), new NoRequests());
+            new PostgresVoucherTemplateRepository(), new PostgresConfirmedVoucherRepository(), _requests);
     }
+
+    private readonly Requests _requests = new();
 
     public void Dispose() => _dataSource.Dispose();
 
@@ -56,6 +58,53 @@ public sealed class ReceiptPostgresTests : IDisposable
     }
 
     [Fact]
+    public async Task A_corrected_receipt_and_its_cheques_are_stored_and_a_removed_cheque_is_deleted_db_046()
+    {
+        // Owner's report no. 6, items 2 and 6: correction before the voucher is confirmed.
+        var cash = (await _receipts.RecordCashAsync(new(Key(), Header(), _desk, 5_000_000), CancellationToken.None)).Value;
+        var corrected = await _receipts.CorrectCashAsync(
+            new(Key(), cash, 1, Header() with { Date = "1405/08/25", Purpose = "پیش دریافت", Note = null, SalesProceeds = false }, _desk, 7_500_000), CancellationToken.None);
+        Assert.True(corrected.IsSuccess, corrected.ErrorCode);
+        var c = (await _receipts.GetAsync(cash, CancellationToken.None))!;
+        Assert.Equal(("1405/08/25", "پیش دریافت", (string?)null, false, 7_500_000m, 7_500_000m, 2L, (string?)null),
+            (c.Date, c.Purpose, c.Note, c.SalesProceeds, c.Amount, c.TotalRial, c.Version, c.NotCorrectable));
+        Assert.Equal("Concurrency.Conflict", (await _receipts.CorrectCashAsync(new(Key(), cash, 1, Header(), _desk, 1), CancellationToken.None)).ErrorCode);
+
+        var number = Guid.NewGuid().ToString("N")[..8];
+        ReceivedInstrumentInput Cheque(string no, decimal amount, Guid? id = null) =>
+            new(InstrumentKind.OrdinaryCheque, no, "1405/12/01", new MoneyInput(amount), Bank, "کاشان", SayadId: "1234567890123456", Id: id);
+        var receipt = (await _receipts.RecordInstrumentsAsync(new(Key(), Header(), [Cheque("A" + number, 1_000_000), Cheque("B" + number, 2_000_000)]), CancellationToken.None)).Value;
+        var before = (await _receipts.GetAsync(receipt, CancellationToken.None))!.Instruments!;
+        Assert.Equal(["A" + number, "B" + number], before.Select(i => i.Number!));
+
+        var r = await _receipts.CorrectInstrumentsAsync(new(Key(), receipt, 1, Header() with { Date = "1405/08/26" },
+            [Cheque("B" + number, 2_500_000, before[1].Id) with { BranchName = "اصفهان", DueDate = "1406/01/20" }, Cheque("C" + number, 4_000_000)]), CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        var v = (await _receipts.GetAsync(receipt, CancellationToken.None))!;
+        Assert.Equal((6_500_000m, 2, "1405/08/26", 2L), (v.TotalRial, v.InstrumentCount, v.Date, v.Version));
+        Assert.Equal(["B" + number, "C" + number], v.Instruments!.Select(i => i.Number!));
+        var kept = v.Instruments![0];
+        Assert.Equal((before[1].Id, 2_500_000m, "1406/01/20", "1405/08/26", "اصفهان", "1405/08/26"),
+            (kept.Id, kept.Amount, kept.DueDate, kept.IssueDate, kept.Details!.BranchName, Assert.Single(kept.History).Date));
+
+        // Owner's answers to Q59 and Q67: «حذف» keeps the receipt as «حذف شده» with who deleted it and when; its cheques are gone.
+        var deleted = await _receipts.DeleteAsync(new(Key(), receipt, 2), CancellationToken.None);
+        Assert.True(deleted.IsSuccess, deleted.ErrorCode);
+        var gone = (await _receipts.GetAsync(receipt, CancellationToken.None))!;
+        Assert.Equal(("Deleted", "clerk-1", true, 3L, 0), (gone.State, gone.DeletedBy, gone.DeletedAt is not null, gone.Version, gone.Instruments!.Count));
+        Assert.True((await _receipts.DeleteAsync(new(Key(), cash, 2), CancellationToken.None)).IsSuccess);
+        Assert.Contains(await _receipts.ListAsync(1405, ReceiptKind.Cash, CancellationToken.None), x => x.Id == cash && x.State == "Deleted");
+
+        await using var conn = await _dataSource.OpenConnectionAsync(CancellationToken.None);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT (SELECT count(*) FROM cashflow.instrument WHERE id = @id) + (SELECT count(*) FROM cashflow.instrument_event WHERE instrument_id = @id)", conn);
+        cmd.Parameters.AddWithValue("id", before[0].Id);
+        Assert.Equal(0L, (long)(await cmd.ExecuteScalarAsync(CancellationToken.None))!);
+        cmd.Parameters["id"].Value = kept.Id; // deleted with its receipt
+        Assert.Equal(0L, (long)(await cmd.ExecuteScalarAsync(CancellationToken.None))!);
+    }
+
+    [Fact]
     public async Task A_dollar_deposit_keeps_its_rate()
     {
         var r = await _receipts.RecordBankDepositAsync(new(Key(), Header(), Accounts.Dollar, DepositMethod.InternalTransfer, "SW-9", 100.5m, 600_000), CancellationToken.None);
@@ -71,6 +120,30 @@ public sealed class ReceiptPostgresTests : IDisposable
         v = (await _receipts.GetAsync(satna.Value, CancellationToken.None))!;
         Assert.Equal(("Satna", "IR062960000000100324200001"), (v.Method, v.PayerSheba));
         Assert.True((await _receipts.RecordBankDepositAsync(new(Key(), Header(), Guid.NewGuid(), DepositMethod.PaymentGateway, "PG-1", 1_000), CancellationToken.None)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task A_deposit_onto_a_bank_card_round_trips_with_its_card_and_its_own_numbers()
+    {
+        // db/postgres/048_cashflow_card_deposits.sql and the lists of 033: «واریز به کارت بانک» (owner's report no. 6, item 12).
+        var holder = Guid.NewGuid();
+        var company = Guid.NewGuid();
+        var first = await _receipts.RecordCardDepositAsync(new(Key(), Header(), ReceiptAccountKind.PettyCashCard, holder, DepositMethod.CardToCard, "T-9", 2_500_000), CancellationToken.None);
+        Assert.True(first.IsSuccess, first.ErrorCode);
+        var second = await _receipts.RecordCardDepositAsync(new(Key(), Header(), ReceiptAccountKind.CompanyCard, company, DepositMethod.DepositSlip, "F-3", 900_000), CancellationToken.None);
+        Assert.True(second.IsSuccess, second.ErrorCode);
+        var v = (await _receipts.GetAsync(first.Value, CancellationToken.None))!;
+        Assert.Equal(("CardDeposit", "PettyCashCard", holder, "CardToCard", "T-9", 2_500_000m, "IRR", 2_500_000m),
+            (v.Kind, v.AccountKind, v.AccountId!.Value, v.Method, v.TrackingNumber, v.Amount!.Value, v.Currency, v.TotalRial));
+        var w = (await _receipts.GetAsync(second.Value, CancellationToken.None))!;
+        Assert.Equal(("CompanyCard", company, "DepositSlip", v.Number + 1), (w.AccountKind, w.AccountId!.Value, w.Method, w.Number));
+
+        // Corrected under its number, onto the other card.
+        Assert.True((await _receipts.CorrectCardDepositAsync(
+            new(Key(), first.Value, v.Version, Header(), ReceiptAccountKind.CompanyCard, company, DepositMethod.PaymentGateway, null, 3_000_000), CancellationToken.None)).IsSuccess);
+        var after = (await _receipts.GetAsync(first.Value, CancellationToken.None))!;
+        Assert.Equal((v.Number, "CompanyCard", "PaymentGateway", (string?)null, 3_000_000m), (after.Number, after.AccountKind, after.Method, after.TrackingNumber, after.TotalRial));
+        Assert.Contains(await _receipts.ListAsync(1405, ReceiptKind.CardDeposit, CancellationToken.None), r => r.Id == second.Value);
     }
 
     [Fact]
@@ -103,7 +176,7 @@ public sealed class ReceiptPostgresTests : IDisposable
     }
 
     [Fact]
-    public async Task A_note_receipt_round_trips_with_its_terms_notes_and_guarantors_db_033()
+    public async Task A_note_receipt_round_trips_with_its_terms_notes_and_guarantors_db_039()
     {
         var number = Guid.NewGuid().ToString("N")[..8];
         var terms = new NoteTermsInput(NoteReason.Guarantee, NoteForm.Electronic, NoteMaturity.Fixed, "0123456789", "021-88990011", "حسن انجام قرارداد ۴۵",
@@ -168,6 +241,36 @@ public sealed class ReceiptPostgresTests : IDisposable
     }
 
     [Fact]
+    public async Task A_cheque_transfer_keeps_the_number_and_signatories_of_its_payment_sheet_db_045()
+    {
+        // Owner's answers to Q57 (19 Nov 2026): the payment sheet has a serial number of its own and is signed by the authorised signatories.
+        var useCases = new InstrumentUseCases(new PostgresUnitOfWork(_dataSource), new PostgresInstrumentRepository(), new PostgresChequeBookRepository(),
+            new PostgresIdempotencyStore(_dataSource), new DevelopmentPolicies().OpenYear(1405), new DevelopmentPolicies(), new DevelopmentPolicies(), new User(), new BankAccounts());
+        async Task<(int Sheet, IReadOnlyList<ReceiptSigner> Signers)> Transfer(string number, params Guid[] signers)
+        {
+            var receipt = await _receipts.RecordInstrumentsAsync(new(Key(), Header(),
+                [new(InstrumentKind.OrdinaryCheque, number, "1405/10/01", new MoneyInput(7_000_000), Guid.NewGuid(), SayadId: "1234567890123456")]), CancellationToken.None);
+            Assert.True(receipt.IsSuccess, receipt.ErrorCode);
+            var cheque = (await _receipts.GetAsync(receipt.Value, CancellationToken.None))!.Instruments![0].Id;
+            Assert.True((await useCases.ChangeStateAsync(new(Key(), cheque, InstrumentAction.RegisterSayad, "1405/08/24"), CancellationToken.None)).IsSuccess);
+            var request = Guid.NewGuid();
+            _requests.Known[request] = new(request, 3, "Approved", "300001", "پیمانکار الف", Reference.PaymentGroup, "بابت بدهی", 7_000_000, "IRR", 0, cheque);
+            var done = await _receipts.EndorseAsync(new(Key(), cheque, "1405/08/25", request, "SY-" + number, SignerIds: signers), CancellationToken.None);
+            Assert.True(done.IsSuccess, done.ErrorCode);
+            var step = (await useCases.GetAsync(cheque, CancellationToken.None))!.History[^1];
+            Assert.Equal(("Endorse", "Endorsed", "SY-" + number), (step.Action, step.To, step.Details!.SayadTracking));
+            return (step.Details!.SheetNumber!.Value, step.Details.Signers ?? []);
+        }
+
+        var n = Guid.NewGuid().ToString("N")[..6];
+        var first = await Transfer("T1" + n, Reference.Ceo.Id);
+        var second = await Transfer("T2" + n, Reference.Cfo.Id, Reference.Ceo.Id);
+        Assert.Equal(first.Sheet + 1, second.Sheet); // one series a year; other tests of this class take no sheet number
+        Assert.Equal([("علی رضایی", "مدیر عامل")], first.Signers.Select(s => (s.Name, s.Position!)));
+        Assert.Equal(2, second.Signers.Count);
+    }
+
+    [Fact]
     public async Task Steps_of_item_14_keep_their_details_and_a_replacement_names_the_old_cheque()
     {
         var useCases = new InstrumentUseCases(new PostgresUnitOfWork(_dataSource), new PostgresInstrumentRepository(), new PostgresChequeBookRepository(),
@@ -183,6 +286,12 @@ public sealed class ReceiptPostgresTests : IDisposable
         Assert.True((await useCases.ChangeStateAsync(new(Key(), cheque, InstrumentAction.ReturnFromBank, "1405/08/28"), CancellationToken.None)).IsSuccess);
         var view = (await useCases.GetAsync(cheque, CancellationToken.None))!;
         Assert.Equal(("ReturnedFromBank", (Guid?)account, (Guid?)account), (view.State, view.History[2].Details!.AccountId, view.History[3].Details!.AccountId));
+
+        // Owner, 19 Nov 2026 (answer to Q62): cancelled first, with the stamp tick and the time stored; then replaced.
+        Assert.True((await useCases.ChangeStateAsync(new(Key(), cheque, InstrumentAction.Cancel, "1405/08/29", Note: "تعویض", Reference: "م-5", DocumentDate: "1405/08/28",
+            OriginalStamped: true), CancellationToken.None)).IsSuccess);
+        view = (await useCases.GetAsync(cheque, CancellationToken.None))!;
+        Assert.Equal(("Cancelled", true, true), (view.State, view.History[^1].Details!.OriginalStamped, view.History[^1].Details!.RecordedAt is not null));
 
         var replace = await _receipts.ReplaceAsync(new(Key(), cheque, Header() with { Date = "1405/08/29" },
             [new(InstrumentKind.OrdinaryCheque, "N" + number, "1405/10/01", new MoneyInput(9_500_000), Bank, SayadId: "6543210987654321")]), CancellationToken.None);
@@ -251,6 +360,10 @@ public sealed class ReceiptPostgresTests : IDisposable
         var row = (await _receipts.ListAsync(1405, ReceiptKind.Instruments, CancellationToken.None)).Single(x => x.Id == r.Value);
         Assert.Equal(["InLegal", "SayadRegistered"], row.ChequeStatuses!.Select(s => s.State).Order());
 
+        // Owner's report no. 6, items 14 and 20: each status names its cheque, for the cheque-number column and the cheque card.
+        Assert.Equal([(second, "B" + number, "OrdinaryCheque", "InLegal"), (first, number, "OrdinaryCheque", "SayadRegistered")],
+            row.ChequeStatuses!.OrderBy(s => s.State).Select(s => (s.Id, s.Number!, s.Kind!, s.State)));
+
         // Both due dates are in the past by now: the cheque still in the cash desk is marked «سررسید چک», the one with the lawyer is not.
         Assert.Equal([("InLegal", false), ("SayadRegistered", true)], row.ChequeStatuses!.OrderBy(s => s.State).Select(s => (s.State, s.ReachedDueDate)));
     }
@@ -279,6 +392,10 @@ public sealed class ReceiptPostgresTests : IDisposable
 
         public Task<ReceiptAccountFact?> BankAccountAsync(Guid id, CancellationToken cancellationToken) =>
             Task.FromResult<ReceiptAccountFact?>(new(ReceiptAccountKind.BankAccount, id, "0101", id == Dollar ? "USD" : "IRR", true));
+
+        public Task<ReceiptAccountFact?> CardAsync(ReceiptAccountKind kind, Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult<ReceiptAccountFact?>(new(kind, id, "کارت", "IRR", true, "1104", "700002"));
+        public Task<IReadOnlySet<string>> TreasuryLedgerCodesAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
     }
 
     private sealed class BankAccounts : IBankAccountLookup
@@ -292,11 +409,22 @@ public sealed class ReceiptPostgresTests : IDisposable
     {
         public Task<PayerFact?> PayerAsync(string detailCode, CancellationToken cancellationToken) => Task.FromResult<PayerFact?>(new(detailCode, "شرکت نمونه", true));
 
-        public Task<PurposeGroupFact?> PurposeGroupAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<PurposeGroupFact?>(new(id, "وجوه حاصل فروش", true, true, "4101"));
+        /// <summary>Every تفصیل is an obligor and a guarantor of Basic Information here; 300045 is «رضا احمدی».</summary>
+        public Task<NotePartyFact?> NotePartyAsync(string detailCode, CancellationToken cancellationToken) =>
+            Task.FromResult<NotePartyFact?>(new(detailCode, detailCode == "300045" ? "رضا احمدی" : "شرکت نمونه", true, true, true));
+
+        public static readonly Guid PaymentGroup = Guid.NewGuid();
+
+        public Task<PurposeGroupFact?> PurposeGroupAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<PurposeGroupFact?>(
+            id == PaymentGroup ? new(id, "پرداخت به بستانکاران", false, true, "2101") : new(id, "وجوه حاصل فروش", true, true, "4101"));
 
         public Task<string?> BankNameAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<string?>("بانک ملت");
 
         public Task<string?> CompanyCityAsync(CancellationToken cancellationToken) => Task.FromResult<string?>("تهران");
+
+
+        public Task<Treasury.Cashflow.Domain.Transfers.FeeDetailFact?> DetailAsync(string detailCode, CancellationToken cancellationToken) =>
+            Task.FromResult<Treasury.Cashflow.Domain.Transfers.FeeDetailFact?>(new(detailCode, "تفصیل " + detailCode, "مشتری", true));
 
         public Task<Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact?> LedgerAccountAsync(string code, CancellationToken cancellationToken) =>
             Task.FromResult<Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact?>(new(code, "حساب " + code, true, true));
@@ -306,13 +434,16 @@ public sealed class ReceiptPostgresTests : IDisposable
         public static readonly SignerFact Ceo = new(Guid.NewGuid(), "علی رضایی", "مدیر عامل");
         public static readonly SignerFact Cfo = new(Guid.NewGuid(), "بهرام کریمی", "مدیر مالی");
 
-        public Task<SignatureRuleFact?> SignatureRuleAsync(string document, CancellationToken cancellationToken) =>
-            Task.FromResult<SignatureRuleFact?>(new(1, [Ceo], [Cfo]));
+        public Task<FormSigners?> FormSignersAsync(string operation, CancellationToken cancellationToken) =>
+            Task.FromResult<FormSigners?>(new([Ceo, Cfo]));
     }
 
-    private sealed class NoRequests : IPaymentRequestLookup
+    /// <summary>requests-svc stand-in: the approved requests a test puts in.</summary>
+    private sealed class Requests : IPaymentRequestLookup
     {
-        public Task<PaymentRequestFact?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<PaymentRequestFact?>(null);
+        public Dictionary<Guid, PaymentRequestFact> Known { get; } = [];
+
+        public Task<PaymentRequestFact?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(Known.GetValueOrDefault(id));
 
         public Task RecordPaymentAsync(Guid requestId, RequestPaymentInput payment, CancellationToken cancellationToken) => Task.CompletedTask;
 

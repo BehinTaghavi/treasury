@@ -13,6 +13,7 @@ import {
   type CompanyDetails, type CompanyProfile, type Locale,
 } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
 interface Entry { id: string; name: string; isActive: boolean; parentId: string | null }
 
@@ -212,11 +213,11 @@ onBeforeUnmount(() => { forget(storedLogo.value); forget(chosenPreview.value) })
       <small v-if="chosen" class="tr-warn">{{ t('این فایل هنوز ثبت نشده است؛ «ثبت» را بزنید.', 'This file is not saved yet; press Save.') }}</small>
     </div>
 
-    <label>{{ t('آدرس', 'Address') }} <textarea v-model="form.address" rows="2" maxlength="300" autocomplete="street-address" /></label>
+    <label>{{ t('آدرس', 'Address') }} <VoiceInput v-model="form.address" multiline rows="2" maxlength="300" autocomplete="street-address" :locale="locale" /></label>
 
     <fieldset>
       <legend>{{ t('آدرس قانونی شرکت', 'Legal address') }}</legend>
-      <label class="full">{{ t('آدرس قانونی', 'Legal address') }} <textarea v-model="form.legalAddress" rows="2" maxlength="300" /></label>
+      <label class="full">{{ t('آدرس قانونی', 'Legal address') }} <VoiceInput v-model="form.legalAddress" multiline rows="2" maxlength="300" :locale="locale" /></label>
       <label>{{ t('استان', 'Province') }}
         <SearchSelect :model-value="form.provinceId" :options="provinceChoices" :empty-label="t('— همه —', '— all —')" :aria-label="t('استان', 'Province')"
                       @update:model-value="onProvince" />

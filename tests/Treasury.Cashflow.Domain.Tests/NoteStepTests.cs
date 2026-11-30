@@ -46,7 +46,7 @@ public sealed class NoteStepTests
     [Fact]
     public void An_ordinary_note_in_the_cash_desk_goes_to_the_bank_is_returned_endorsed_replaced_or_cancelled()
     {
-        Assert.Equal([InstrumentAction.DepositForCollection, InstrumentAction.ReturnToIssuer, InstrumentAction.Endorse, InstrumentAction.Replace, InstrumentAction.Cancel],
+        Assert.Equal([InstrumentAction.DepositForCollection, InstrumentAction.ReturnToIssuer, InstrumentAction.Endorse, InstrumentAction.Cancel],
             Note().AllowedActions());
     }
 
@@ -107,8 +107,8 @@ public sealed class NoteStepTests
         var v = ReceiptVouchers.ForStep(protested, 3, SideA, null, Template())!;
         Assert.Equal([(true, "1203", "200015"), (false, "1204", "600001")], Lines(v));
         Assert.Equal("واخواست سفته توسط بانک", v.Operation);
-        // Owner, 18 Nov 2026: a bounced (protested) note may get a legal action, like a bounced cheque.
-        Assert.Equal([InstrumentAction.Replace, InstrumentAction.Cancel, InstrumentAction.SendToLegal], protested.AllowedActions());
+        // A protested note may get legal action (owner, 18 Nov 2026).
+        Assert.Equal([InstrumentAction.Cancel, InstrumentAction.SendToLegal], protested.AllowedActions());
 
         var back = AtBank();
         back.ReturnFromBank(D("1405/09/03"), User, "مدارک ناقص");
@@ -133,8 +133,13 @@ public sealed class NoteStepTests
         // A cheque still needs its Sayad transfer (answer to Q32).
         var cheque = Instrument.Receive(Guid.NewGuid(), InstrumentKind.OrdinaryCheque, "1", "بانک ملت", Money.Rials(1), D("1405/08/01"), D("1405/09/01"),
             CounterpartyRef.ForDetail("200015", "شرکت نمونه"), "فروش", User);
+        // A request of the kind «ثبت انتقال (خرج چک)» is for its cheque, not for a note (owner, 19 Nov 2026).
+        var otherNote = Note();
+        Assert.Equal("Instrument.PaymentRequestNotForThisCheque", Assert.Throws<DomainException>(() =>
+            otherNote.Endorse(new Endorsement("300200", "ب", Guid.NewGuid(), "خرید", " ", request, cheque.Id), D("1405/08/10"), User)).Code);
+        cheque.RegisterSayad(D("1405/08/02"), User);
         Assert.Equal("Instrument.SayadTrackingRequired",
-            Assert.Throws<DomainException>(() => cheque.Endorse(new Endorsement("300200", "ب", Guid.NewGuid(), "خرید", " ", request), D("1405/08/10"), User)).Code);
+            Assert.Throws<DomainException>(() => cheque.Endorse(new Endorsement("300200", "ب", Guid.NewGuid(), "خرید", " ", request, cheque.Id, SheetNumber: 1), D("1405/08/10"), User)).Code);
 
         // The receiver brings the endorsed note back protested.
         note.RecordEndorsementReturned(D("1405/09/05"), User, "W-3", "عدم پرداخت");
