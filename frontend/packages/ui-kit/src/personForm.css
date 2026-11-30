@@ -1,0 +1,21 @@
+/* The forms of persons shared by Basic Information and the F2 dialogs (PartyForm, RequesterForm); same look as Basic Information. */
+.tr-form { display: grid; gap: .75rem; margin: 1rem 0; }
+fieldset { border: 1px solid #e4e7eb; border-radius: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .75rem; align-items: start; padding: .75rem; margin: 0; min-width: 0; }
+legend { font-weight: 600; padding: 0 .25rem; }
+label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+.wide { grid-column: span 2; }
+.tr-check { flex-direction: row; align-items: center; gap: .35rem; }
+input:not([type=checkbox]):not([type=radio]) { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; background: #fff; }
+.star { color: #d64545; font-weight: 700; }
+button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+.tr-link { background: transparent; color: #1d4ed8; border-color: transparent; }
+.tr-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+.tr-msg { padding: .5rem .75rem; border-radius: 6px; margin: 0; }
+.tr-msg.error { background: #fdecea; color: #8a1c1c; }
+.muted { color: #7b8794; }
+.small { font-size: .8rem; }
+/* The field a refused save is about. */
+label.bad > input, label.bad .joined input, label.bad :deep(input) { border-color: #b42318; box-shadow: 0 0 0 2px #f5c2c2; }
+label.bad { color: #8a1c1c; }
+@media (max-width: 720px) { .wide { grid-column: auto; } }

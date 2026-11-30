@@ -10,9 +10,12 @@
  */
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { amountInWords, createApi, formatAmount, formatJalaliDateTime, normaliseJalali, parseAmount, todayJalali, translate, type Locale } from '@treasury/ui-kit'
+import { amountInWords, createApi, f2Target, formatAmount, formatJalaliDateTime, normaliseJalali, parseAmount, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
+import QuickAdd from '@treasury/ui-kit/QuickAdd.vue'
+import PartyForm from '@treasury/ui-kit/PartyForm.vue'
+import RequesterForm from '@treasury/ui-kit/RequesterForm.vue'
 import { useLookups, type Detail } from '@treasury/cashflow-ui/lookups'
 import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 import PettyCashPrint from './PettyCashPrint.vue'
@@ -26,7 +29,7 @@ interface Line {
   key: number; paymentDate: string; groupId: string; ref1: string; ref2: string; purpose: string; account: string; detail1: string; detail2: string
   amount: string; approved: boolean; found: Detail[]
 }
-interface Requester { id: string; number: number; fullName: string; isActive: boolean }
+interface Requester { id: string; number: number; fullName: string; isActive: boolean; personDetailCode: string | null }
 interface Beneficiary { id: string; detailCode: string; legalName: string; isActive: boolean }
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number }>(),
@@ -209,7 +212,7 @@ async function confirmVoucher() {
 const requesters = ref<Requester[]>([])
 const beneficiaries = ref<Beneficiary[]>([])
 const topUp = reactive({ requesterId: '', beneficiaryId: '', groupId: '', priority: '1' })
-const requesterChoices = computed<Choice[]>(() => requesters.value.filter(r => r.isActive).map(r => ({ value: r.id, label: r.fullName, hint: String(r.number) })))
+const requesterChoices = computed<Choice[]>(() => requesters.value.filter(r => r.isActive).map(r => ({ value: r.id, label: r.fullName, hint: r.personDetailCode ?? String(r.number) })))
 const beneficiaryChoices = computed<Choice[]>(() => beneficiaries.value.filter(b => b.isActive).map(b => ({ value: b.id, label: b.legalName, hint: b.detailCode })))
 const topUpGroupChoices = computed<Choice[]>(() => L.groups.value.filter(g => g.direction === 'Payment' && g.isActive).map(g => ({ value: g.id, label: g.name, hint: g.ledgerAccountCode ?? '' })))
 watch(fund, f => {
@@ -218,6 +221,26 @@ watch(fund, f => {
   topUp.groupId = L.groups.value.find(g => g.direction === 'Payment' && g.isActive && g.ledgerAccountCode === f?.ledgerAccountCode)?.id ?? ''
   if (!current.value || current.value.fundId !== f?.id) startNew()
 })
+/**
+ * «درخواست کنندهٔ جدید» and «ذینفع جدید» of the top-up request (owner, 30 Nov 2026: F2 «با همان مکانیزم» as on «درخواست وجه»): the
+ * form of Basic Information opened over this one; F2 opens the one of the field the cursor is in.
+ */
+const adding = ref<'' | 'beneficiary' | 'requester'>('')
+function onTopUpKey(e: KeyboardEvent) {
+  const f2 = f2Target(e)
+  if (f2) { e.preventDefault(); adding.value = f2 as 'beneficiary' | 'requester' }
+}
+async function added(id: string) {
+  const what = adding.value
+  adding.value = ''
+  const [rq, bf] = await Promise.all([api.get<Requester[]>('/api/reference/requesters'), api.get<Beneficiary[]>('/api/reference/beneficiaries')])
+  if (rq.ok) requesters.value = rq.value
+  if (bf.ok) beneficiaries.value = bf.value
+  if (what === 'requester') topUp.requesterId = id
+  else topUp.beneficiaryId = id
+  show('ok', what === 'requester' ? t('درخواست کنندهٔ جدید ثبت و انتخاب شد.', 'The new requester is saved and chosen.') : t('ذینفع جدید ثبت و انتخاب شد.', 'The new beneficiary is saved and chosen.'))
+}
+
 async function requestTopUp() {
   if (!current.value) return
   if (!topUp.requesterId || !topUp.beneficiaryId || !topUp.groupId) return show('error', translate('PettyCash.ReplenishmentIncomplete', props.locale))
@@ -365,18 +388,25 @@ onMounted(async () => {
       <p v-else class="muted small">{{ t('سند حسابداری این صورت پس از تکمیل فرم اینجا نمایش داده می‌شود.', 'The voucher of this statement is shown here once the form is filled in.') }}
         <template v-if="previewHint"> ({{ previewHint }})</template></p>
 
-      <fieldset v-if="recorded && current" class="tr-topup">
+      <fieldset v-if="recorded && current" class="tr-topup" @keydown="onTopUpKey">
         <legend>{{ t('درخواست وجه ترمیم تنخواه گردان', 'Top-up payment request') }}</legend>
         <template v-if="current.replenishmentRequestId">
           <p class="wide3 tr-msg ok">{{ t(`درخواست وجه شمارهٔ ${num(current.replenishmentRequestNumber ?? 0)} به مبلغ ${money(current.approvedTotal)} ریال صادر شده است و در «درخواست وجه» تایید و سپس پرداخت می‌شود.`,
             `Payment request no. ${current.replenishmentRequestNumber} for ${money(current.approvedTotal)} Rial was issued; it is approved in «Payment requests» and then paid.`) }}</p>
         </template>
         <template v-else>
-          <label class="req">{{ t('درخواست کننده', 'Requester') }}
-            <SearchSelect v-model="topUp.requesterId" :options="requesterChoices" required :aria-label="t('درخواست کننده', 'Requester')" /></label>
-          <label class="req">{{ t('ذینفع (دارندهٔ تنخواه)', 'Beneficiary (holder)') }}
-            <SearchSelect v-model="topUp.beneficiaryId" :options="beneficiaryChoices" required :aria-label="t('ذینفع', 'Beneficiary')"
-                          :none-text="t('دارندهٔ تنخواه را در اطلاعات پایه ← ذینفعان تعریف کنید', 'Define the holder under Basic Information → Beneficiaries')" /></label>
+          <div class="tr-new-field" data-f2="requester">
+            <label class="req">{{ t('درخواست کننده', 'Requester') }}
+              <SearchSelect v-model="topUp.requesterId" :options="requesterChoices" required :aria-label="t('درخواست کننده', 'Requester')"
+                            :none-text="t('پیدا نشد؛ با «درخواست کنندهٔ جدید» یا کلید F2 تعریف کنید', 'Not found; add it with New requester or F2')" /></label>
+            <button type="button" class="tr-link" @click="adding = 'requester'">{{ t('درخواست کنندهٔ جدید (F2)', 'New requester (F2)') }}</button>
+          </div>
+          <div class="tr-new-field" data-f2="beneficiary">
+            <label class="req">{{ t('ذینفع (دارندهٔ تنخواه)', 'Beneficiary (holder)') }}
+              <SearchSelect v-model="topUp.beneficiaryId" :options="beneficiaryChoices" required :aria-label="t('ذینفع', 'Beneficiary')"
+                            :none-text="t('پیدا نشد؛ با «ذینفع جدید» یا کلید F2 تعریف کنید', 'Not found; add it with New beneficiary or F2')" /></label>
+            <button type="button" class="tr-link" @click="adding = 'beneficiary'">{{ t('ذینفع جدید (F2)', 'New beneficiary (F2)') }}</button>
+          </div>
           <label class="req">{{ t('گروه بابت (ترمیم تنخواه گردان)', 'Purpose group (top-up)') }}
             <SearchSelect v-model="topUp.groupId" :options="topUpGroupChoices" required :aria-label="t('گروه بابت ترمیم', 'Top-up purpose group')" /></label>
           <label>{{ t('اولویت', 'Priority') }} <select v-model="topUp.priority"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
@@ -385,6 +415,14 @@ onMounted(async () => {
           <div class="tr-buttons wide3"><button type="button" :disabled="busy" @click="requestTopUp">{{ t('صدور درخواست وجه ترمیم', 'Issue the top-up request') }}</button></div>
         </template>
       </fieldset>
+      <QuickAdd v-if="adding === 'requester'" :title="t('تعریف درخواست کنندهٔ جدید', 'New requester')"
+                :note="t('همان فرم اطلاعات پایه ← «درخواست کنندگان وجوه»؛ در آنجا هم ثبت می‌شود.', 'The form of Basic Information → Requesters of funds; saved there too.')" @close="adding = ''">
+        <RequesterForm :api-base="apiBase" :locale="locale" :token="token" @saved="added" @cancel="adding = ''" />
+      </QuickAdd>
+      <QuickAdd v-if="adding === 'beneficiary'" :title="t('تعریف ذینفع جدید', 'New beneficiary')"
+                :note="t('همان فرم اطلاعات پایه ← «ذینفعان»؛ در آنجا هم ثبت می‌شود.', 'The form of Basic Information → Beneficiaries; saved there too.')" @close="adding = ''">
+        <PartyForm :api-base="apiBase" :locale="locale" :token="token" :groups="{ isBeneficiary: true }" @saved="added" @cancel="adding = ''" />
+      </QuickAdd>
     </template>
 
     <fieldset class="tr-block">
@@ -418,4 +456,6 @@ tr.rejected td { color: #9aa5b1; }
 .tr-red { color: #b42318; }
 .tr-box.ok { background: #e6f4ea; color: #1e5631; }
 .tr-topup { margin-top: .75rem; }
+.tr-new-field { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.tr-new-field .tr-link { align-self: flex-start; font-size: .8rem; padding: 0 .2rem; }
 </style>

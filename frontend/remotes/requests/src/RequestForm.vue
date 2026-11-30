@@ -10,7 +10,7 @@
  * amount is also written in words; the receiving account (transfer) or card number (card to card) appears only for its payment method.
  * Opened with `editId` (or moved to with the arrows), it corrects a request that is not yet approved; a request returned to the requester
  * (QD4) shows the reason and is registered again with «ثبت دوباره درخواست وجه». A beneficiary not yet defined is added from here with
- * «ذینفع جدید» or F2 (QD3). Ctrl+Enter presses the button of the part being typed in.
+ * «ذینفع جدید» or F2 (QD3); «درخواست کنندهٔ جدید» or F2 in the requester's field (owner, 30 Nov 2026). Ctrl+Enter presses the button of the part being typed in.
  * Owner, 19 Nov 2026: with the payment method «ثبت انتقال (خرج چک)» the received cheque is chosen in place of «پرداخت از حساب بانکی» —
  * only cheques whose latest status is «ثبت صیادی شد» are offered — and its number, due date and the name of who gave it to the company
  * are shown; the amount of the request is the amount of the cheque.
@@ -21,7 +21,7 @@
  * accounts is registered only by the treasurer, both parts at once («ثبت نحوه پرداخت» on a new form), keeps its kind and is not returned.
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { addJalaliDays, amountInWords, cardNumberHint, createApi, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
+import { addJalaliDays, amountInWords, cardNumberHint, createApi, f2Target, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import ComboInput from '@treasury/ui-kit/ComboInput.vue'
 import ShebaInput from '@treasury/ui-kit/ShebaInput.vue'
@@ -32,7 +32,9 @@ import { ACCEPT, openFile, sizeText, uploadFile, type RequestFile } from './file
 import DateInput from '@treasury/ui-kit/DateInput.vue'
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import VoiceButton from '@treasury/ui-kit/VoiceButton.vue'
-import NewBeneficiary from './NewBeneficiary.vue'
+import QuickAdd from '@treasury/ui-kit/QuickAdd.vue'
+import PartyForm from '@treasury/ui-kit/PartyForm.vue'
+import RequesterForm from '@treasury/ui-kit/RequesterForm.vue'
 
 interface View {
   id: string; number: number; date: string; requesterId: string; beneficiaryId: string; purposeGroupId: string; purpose: string
@@ -69,13 +71,22 @@ const readOnly = computed(() => !!editing.value && !correctable(editing.value.st
 const returned = computed(() => editing.value?.state === 'Returned')
 /** The request on the form is a transfer between the company's own accounts (registered as one; it keeps its kind, QJ1). */
 const ownRequest = ref(false)
-/** «ذینفع جدید» (QD3): the beneficiary form opened over the request. */
-const addingBeneficiary = ref(false)
-async function beneficiaryAdded(id: string) {
-  addingBeneficiary.value = false
+/**
+ * «ذینفع جدید» (QD3) and «درخواست کنندهٔ جدید» (owner, 30 Nov 2026): the form of Basic Information opened over the request. F2 opens
+ * the one of the field the cursor is in, the beneficiary's elsewhere on the form.
+ */
+const adding = ref<'' | 'beneficiary' | 'requester'>('')
+async function added(id: string) {
+  const what = adding.value
+  adding.value = ''
   await L.load()
-  form.beneficiaryId = id
-  show('ok', t('ذینفع جدید ثبت و در درخواست انتخاب شد.', 'The new beneficiary is saved and chosen on the request.'))
+  if (what === 'requester') {
+    form.requesterId = id
+    show('ok', t('درخواست کنندهٔ جدید ثبت و در درخواست انتخاب شد.', 'The new requester is saved and chosen on the request.'))
+  } else {
+    form.beneficiaryId = id
+    show('ok', t('ذینفع جدید ثبت و در درخواست انتخاب شد.', 'The new beneficiary is saved and chosen on the request.'))
+  }
 }
 /** The requester's part as loaded, to know whether «ثبت نحوه پرداخت» must save a correction first. */
 let loadedRequest = ''
@@ -349,7 +360,8 @@ async function savePayment() {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'F2') { e.preventDefault(); if (!readOnly.value && !isOwn.value) addingBeneficiary.value = true; return }
+  const f2 = f2Target(e, isOwn.value ? null : 'beneficiary')
+  if (e.key === 'F2') { e.preventDefault(); if (!readOnly.value && f2) adding.value = f2 as 'beneficiary' | 'requester'; return }
   if (e.key !== 'Enter' || !e.ctrlKey) return
   e.preventDefault()
   if (ownNew.value || paymentSection.value?.contains(e.target as Node)) void savePayment()
@@ -440,10 +452,14 @@ onMounted(async () => {
     </p>
     <fieldset :disabled="readOnly">
       <legend>{{ t('درخواست کننده', 'Requester') }}</legend>
-      <label class="wide">{{ t('نام درخواست کننده', 'Requester') }}
-        <SearchSelect v-model="form.requesterId" :options="requesterChoices" required :aria-label="t('درخواست کننده', 'Requester')"
-                      :none-text="t('درخواست کننده‌ای در اطلاعات پایه تعریف نشده است', 'No requester in Basic Information')" />
-      </label>
+      <div class="wide tr-with-button" data-f2="requester">
+        <label>{{ t('نام درخواست کننده', 'Requester') }}
+          <SearchSelect v-model="form.requesterId" :options="requesterChoices" required :aria-label="t('درخواست کننده', 'Requester')"
+                        :none-text="t('درخواست کننده‌ای پیدا نشد؛ با «درخواست کنندهٔ جدید» یا کلید F2 تعریف کنید', 'Not found; add it with New requester or F2')" />
+        </label>
+        <button type="button" class="tr-secondary" :title="t('تعریف درخواست کننده‌ای که هنوز در اطلاعات پایه نیست (کلید F2 در همین فیلد)', 'Define a requester not yet in Basic Information (F2 in this field)')"
+                @click="adding = 'requester'">{{ t('درخواست کنندهٔ جدید (F2)', 'New requester (F2)') }}</button>
+      </div>
       <label>{{ t('واحد درخواست کننده', 'Department') }} <input class="ro" :value="departmentName(requester?.departmentId)" readonly /></label>
       <label>{{ t('مرکز هزینه', 'Cost centre') }} <input class="ro" :value="requester?.costCenterCode ?? ''" readonly dir="ltr" /></label>
       <label class="req">{{ t('تاریخ درخواست', 'Date') }} <DateInput v-model="form.date" placeholder="1405/08/24" :min="minDate" :max="maxDate" :locale="locale" /></label>
@@ -455,13 +471,13 @@ onMounted(async () => {
     <fieldset :disabled="readOnly">
       <legend>{{ isOwn ? t('مبلغ', 'Amount') : t('ذینفع و مبلغ', 'Beneficiary and amount') }}</legend>
       <template v-if="!isOwn">
-        <div class="wide tr-with-button">
+        <div class="wide tr-with-button" data-f2="beneficiary">
           <label>{{ t('ذینفع', 'Beneficiary') }}
             <SearchSelect v-model="form.beneficiaryId" :options="beneficiaryChoices" required :aria-label="t('ذینفع', 'Beneficiary')"
                           :none-text="t('ذینفعی پیدا نشد؛ با «ذینفع جدید» یا کلید F2 تعریف کنید', 'Not found; add it with New beneficiary or F2')" />
           </label>
           <button type="button" class="tr-secondary" :title="t('تعریف ذینفعی که هنوز در اطلاعات پایه نیست (کلید F2)', 'Define a beneficiary not yet in Basic Information (F2)')"
-                  @click="addingBeneficiary = true">{{ t('ذینفع جدید (F2)', 'New beneficiary (F2)') }}</button>
+                  @click="adding = 'beneficiary'">{{ t('ذینفع جدید (F2)', 'New beneficiary (F2)') }}</button>
         </div>
         <label class="tr-check"><input v-model="form.hasMainBeneficiaries" type="checkbox" /> {{ t('پرداخت جمعی دارد (ذینفعان اصلی دارد)', 'Paid on to main beneficiaries') }}</label>
       </template>
@@ -595,8 +611,16 @@ onMounted(async () => {
       </div>
       <p v-if="message?.at === 'payment'" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
     </section>
-    <NewBeneficiary v-if="addingBeneficiary" :api-base="apiBase" :locale="locale" :token="token" :banks="L.banks.value"
-                    @saved="beneficiaryAdded" @close="addingBeneficiary = false" />
+    <QuickAdd v-if="adding === 'beneficiary'" :title="t('تعریف ذینفع جدید', 'New beneficiary')"
+              :note="t('همان فرم اطلاعات پایه ← «ذینفعان»؛ ذینفع در آنجا هم ثبت می‌شود و در درخواست انتخاب می‌شود.', 'The form of Basic Information → Beneficiaries; the beneficiary is saved there too and chosen on the request.')"
+              @close="adding = ''">
+      <PartyForm :api-base="apiBase" :locale="locale" :token="token" :groups="{ isBeneficiary: true }" @saved="added" @cancel="adding = ''" />
+    </QuickAdd>
+    <QuickAdd v-if="adding === 'requester'" :title="t('تعریف درخواست کنندهٔ جدید', 'New requester')"
+              :note="t('همان فرم اطلاعات پایه ← «درخواست کنندگان وجوه»؛ درخواست کننده در آنجا هم ثبت می‌شود و در درخواست انتخاب می‌شود.', 'The form of Basic Information → Requesters of funds; the requester is saved there too and chosen on the request.')"
+              @close="adding = ''">
+      <RequesterForm :api-base="apiBase" :locale="locale" :token="token" @saved="added" @cancel="adding = ''" />
+    </QuickAdd>
   </form>
 </template>
 

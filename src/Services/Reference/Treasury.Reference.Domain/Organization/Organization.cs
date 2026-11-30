@@ -146,9 +146,9 @@ public sealed record DepartmentChanged(Guid DepartmentId, int Number, string Nam
 public sealed record DepartmentDeleted(Guid DepartmentId) : DomainEvent;
 
 /// <summary>
-/// A person who requests money (درخواست کننده وجوه), new-version manual item 13: a number, the person – a staff تفصیل (owner's report
-/// no. 2, item 6; the name comes from it), or now and then a persons تفصیل (owner, 30 Nov 2026; <see cref="DetailRoles.Requesters"/>) –,
-/// department and cost centre. Since 30 Nov 2026 the form shows the تفصیل instead of the number, which is given automatically. The department is optional
+/// A person who requests money (درخواست کننده وجوه), new-version manual item 13: a number, the person's تفصیل (the name comes from it;
+/// of any type: owner, 30 Nov 2026 — companies name their types of تفصیل in their own way, so the user chooses the type; until then a
+/// staff تفصیل, report no. 2, item 6), department and cost centre. Since 30 Nov 2026 the form shows the تفصیل instead of the number, which is given automatically. The department is optional
 /// (owner, 13 Nov 2026: Iran Nazho Co. has no departments); when given and it lists its cost centres, the cost centre is one of them.
 /// </summary>
 public sealed class Requester : AggregateRoot<Guid>
@@ -239,8 +239,6 @@ public sealed class Requester : AggregateRoot<Guid>
         Rules.Require(number > 0, "Requester.NumberInvalid", "The requester number is a positive number.");
         var pc = Rules.Optional(personCode) ?? throw new DomainException("Requester.PersonRequired", "Choose the requester's تفصیل.");
         var p = Rules.Detail(pc, person, before?.PersonDetailCode, "Requester.PersonNotFound", "Requester.PersonInactive");
-        Rules.Require((p.Role is { } role && DetailRoles.Requesters.Contains(role)) || pc == before?.PersonDetailCode, "Requester.PersonWrongType",
-            $"تفصیل {pc} is neither of a staff type (کارکنان) nor of a persons type (اشخاص).");
         var name = Rules.Name(p.Name, MaxNameLength, "Requester.NameRequired", "Requester.NameTooLong");
         Rules.Require(department is null || department.IsActive || department.Id == before?.DepartmentId, "Requester.DepartmentInactive", "The department is switched off.");
         var code = Rules.Optional(costCenterCode) ?? throw new DomainException("Requester.CostCenterRequired", "The cost centre of the requester is required.");
@@ -308,8 +306,9 @@ public sealed record BeneficiaryContact(string? AreaCode, string? Phone, string?
 /// A beneficiary (ذینفع), new-version manual item 14: the تفصیل (the beneficiary must exist in the accounting system first), the
 /// registered legal title printed on cheques (by default the تفصیل title), bank, branch, account number, Sheba (شبا: needed when the
 /// paying bank differs from the beneficiary's) and a phone number. MVC: Beneficiaries, BeneficiariesDetailInfo, Beneficiaries_TELS.
-/// Owner, 19 Nov 2026: the same entry also serves obligors and guarantors (<see cref="PartyRoles"/>), carries a mobile number, and its
-/// تفصیل is a person: staff, a customer, or a person or company (<see cref="DetailRoles.Parties"/>).
+/// Owner, 19 Nov 2026: the same entry also serves obligors and guarantors (<see cref="PartyRoles"/>) and carries a mobile number. Its
+/// تفصیل may be of any type (owner, 30 Nov 2026: companies name their types of تفصیل in their own way, so the user chooses the type on
+/// the form; from 19 to 30 Nov 2026 only staff, customers, persons and companies, and suppliers were accepted).
 /// </summary>
 public sealed partial class Beneficiary : AggregateRoot<Guid>
 {
@@ -569,10 +568,6 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
         ArgumentNullException.ThrowIfNull(form);
         var code = Rules.Optional(detailCode) ?? throw new DomainException("Beneficiary.DetailRequired", "The تفصیل of the beneficiary is required.");
         var fact = Rules.Detail(code, detail, before?.DetailCode, "Beneficiary.DetailNotFound", "Beneficiary.DetailInactive");
-        // Owner, 19 Nov 2026: "the تفصیل of a beneficiary is a person: staff, customers and companies" — and suppliers (answer to Q56) —
-        // not a bank, a cost centre or another kind of تفصیل. One chosen before this rule is kept.
-        Rules.Require(code == before?.DetailCode || (fact.Role is { } role && DetailRoles.Parties.Contains(role)), "Beneficiary.DetailNotPerson",
-            $"تفصیل {code} is not of a person type (staff, customers, persons and companies, suppliers).");
         var name = Rules.Name(Rules.Optional(legalName) ?? fact.Name, MaxNameLength, "Beneficiary.NameRequired", "Beneficiary.NameTooLong");
 
         var account = Rules.Optional(form.AccountNumber);

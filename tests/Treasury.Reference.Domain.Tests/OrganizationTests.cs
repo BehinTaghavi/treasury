@@ -40,12 +40,14 @@ public sealed class OrganizationTests
     }
 
     [Fact]
-    public void A_requester_is_usually_a_staff_and_now_and_then_a_persons_detail_account_owner_30_nov()
+    public void A_requester_and_a_beneficiary_may_have_a_detail_account_of_any_type_owner_30_nov()
     {
-        var p = Requester.Register(Guid.NewGuid(), 7, null, "770200", Facts["770200"], "111078", Facts["111078"]);
-        Assert.Equal(("شرکت نمونه بازرگانی", "111078"), (p.FullName, p.PersonDetailCode));
-        Assert.Equal("Requester.PersonWrongType", Code(() => Requester.Register(Guid.NewGuid(), 8, null, "770200", Facts["770200"], "450001", Facts["450001"]))); // a supplier
-        Assert.Equal([DetailRole.Staff, DetailRole.PersonOrCompany], DetailRoles.Requesters.Order());
+        // «شرکتها در ایران … باسلیقه های مختلف برای تعریف نوع تفصیل استفاده میکنند … کاربر هرنوع راکه خواست … انتخاب نماید»
+        foreach (var code in new[] { "600046", "111078", "300010", "450001", "101001", "770100" })
+        {
+            Assert.Equal(code, Requester.Register(Guid.NewGuid(), 7, null, "770200", Facts["770200"], code, Facts[code]).PersonDetailCode);
+            Assert.Equal(code, Party(code).DetailCode);
+        }
     }
 
     [Fact]
@@ -60,8 +62,6 @@ public sealed class OrganizationTests
         Assert.Equal("Requester.NotCostCenter", Code(() => Make(d, "111078")));
         Assert.Equal("Requester.CostCenterRequired", Code(() => Make(d, " ")));
         Assert.Equal("Requester.PersonRequired", Code(() => Make(d, "770100", " ")));
-        Assert.Equal("Requester.PersonWrongType", Code(() => Make(d, "770100", "300010"))); // a customer
-        Assert.Equal("Requester.PersonWrongType", Code(() => Make(d, "770100", "101001"))); // a bank account's تفصیل
         Assert.Equal("Requester.PersonNotFound", Code(() => Make(d, "770100", "999999")));
         Assert.Null(Make(null, "770200").DepartmentId); // owner, 13 Nov 2026: Iran Nazho Co. has no departments
         var open = Department.Register(Guid.NewGuid(), 11, "بدون مرکز هزینه", [], Facts);
@@ -208,24 +208,11 @@ public sealed class OrganizationTests
     }
 
     [Fact]
-    public void The_detail_account_of_a_beneficiary_is_a_person_not_a_bank_owner_19_nov()
+    public void Suppliers_are_read_from_their_type_owner_19_nov()
     {
-        // «شماره تفصیل ذینفعان اساسا از نوع اشخاص است شامل کارکنان، مشتریان و شرکتها»
-        Assert.Equal("Beneficiary.DetailNotPerson", Code(() => Party("101001")));
-        Assert.Equal("Beneficiary.DetailNotPerson", Code(() => Party("770100"))); // a cost centre
-        // Suppliers too (his answer to Q56 the same day: «بله فروشندگان هم مجاز است»).
+        // Answer to Q56: «بله فروشندگان هم مجاز است»; their types are listed among the usual ones of the form.
         Assert.Equal(DetailRole.Supplier, DetailRoles.Of("فروشندگان"));
         Assert.Equal(DetailRole.Supplier, DetailRoles.Of("فروشنده داخلي"));
-        foreach (var code in new[] { "111078", "600046", "300010", "450001" })
-        {
-            Assert.Equal(code, Party(code).DetailCode);
-        }
-
-        // One saved before the rule keeps its تفصیل when it is corrected; a newly chosen one is checked.
-        var old = Beneficiary.Restore(Guid.NewGuid(), "101001", "قدیمی", FullBank(), null, true, false, 1, Person);
-        old.Edit("101001", Facts["101001"], "قدیمی ۲", old.Bank, Mellat, null, Person);
-        Assert.Equal("قدیمی ۲", old.LegalName);
-        Assert.Equal("Beneficiary.DetailNotPerson", Code(() => old.Edit("770100", Facts["770100"], null, old.Bank, Mellat, null, Person)));
     }
 
     [Fact]

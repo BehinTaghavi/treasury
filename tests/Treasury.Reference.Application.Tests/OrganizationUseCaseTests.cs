@@ -114,8 +114,6 @@ public sealed class OrganizationUseCaseTests : IDisposable
         var guarantor = await _useCases.AddBeneficiaryAsync(Key(), new("600046", null, null, null, null, null, null,
             BeneficiaryKind.Natural, "0084575948", IsObligor: true, IsGuarantor: true), CancellationToken.None);
         Assert.True(guarantor.IsSuccess, guarantor.ErrorCode);
-        Assert.Equal("Beneficiary.DetailNotPerson", (await _useCases.AddBeneficiaryAsync(Key(), new("101001", null, null, null, null, null, null,
-            BeneficiaryKind.Natural, "0084575948"), CancellationToken.None)).ErrorCode);
         Assert.Equal("Beneficiary.RoleRequired", (await _useCases.AddBeneficiaryAsync(Key(), new("300010", null, null, null, null, null, null,
             BeneficiaryKind.Natural, "0084575948", IsBeneficiary: false), CancellationToken.None)).ErrorCode);
 
@@ -142,7 +140,8 @@ public sealed class OrganizationUseCaseTests : IDisposable
         Assert.True((await Department(12, "تبلیغات", "770300")) != Guid.Empty);
         var r = await _useCases.AddRequesterAsync(Key(), new(2, "600046", null, "770300"), CancellationToken.None);
         Assert.True(r.IsSuccess, r.ErrorCode);
-        Assert.Equal("Requester.PersonWrongType", (await _useCases.AddRequesterAsync(Key(), new(3, "300010", null, "770300"), CancellationToken.None)).ErrorCode);
+        // Any type of تفصیل (owner, 30 Nov 2026): here a customer.
+        Assert.True((await _useCases.AddRequesterAsync(Key(), new(3, "300010", null, "770300"), CancellationToken.None)).IsSuccess);
     }
 
     [Fact]

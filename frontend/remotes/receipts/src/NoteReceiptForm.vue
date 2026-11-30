@@ -15,11 +15,13 @@
  * chosen from the list, changed after it was chosen, or typed; a new one is added to the list on saving (report no. 6, item 4).
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { amountInWords, createApi, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
+import { amountInWords, createApi, f2Target, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
 import ComboInput from '@treasury/ui-kit/ComboInput.vue'
 import { amountText, type SavedReceipt } from './savedReceipt'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
+import QuickAdd from '@treasury/ui-kit/QuickAdd.vue'
+import PartyForm from '@treasury/ui-kit/PartyForm.vue'
 import { useLookups, type Purpose } from '@treasury/cashflow-ui/lookups'
 import NoteReceiptPrint from './NoteReceiptPrint.vue'
 import { attachmentNames, checkNames, confirmationText, formNames, maturityNames, reasonNames, type NoteAttachments, type NoteChecks, type NoteReceipt } from '@treasury/cashflow-ui/notes'
@@ -141,6 +143,33 @@ function onGuarantor(g: Guarantor, code: string) {
   g.detailCode = code
   const x = knownGuarantors.value.find(k => k.detailCode === code)
   Object.assign(g, { name: x?.legalName ?? '', nationalCode: x?.nationalId ?? '', phone: x ? partyPhone(x) : '' })
+}
+
+/**
+ * «متعهد جدید» and «ضامن جدید» (owner, 30 Nov 2026: F2 «با همان مکانیزم» as «ذینفع جدید» on «درخواست وجه»): the form of Basic
+ * Information → «ذینفعان / متعهدین / ضامنین» opened over the receipt, ticked «متعهد» or «ضامن»; the new person is chosen in the row the
+ * cursor was in. F2 in the obligor's box opens it for the obligor, in a guarantor's box for that guarantor.
+ */
+const adding = ref<'' | 'obligor' | 'guarantor'>('')
+let addingFor: Guarantor | null = null
+function addParty(what: 'obligor' | 'guarantor', row: Guarantor | null = null) {
+  if (what === 'obligor' && anyLocked.value) return
+  addingFor = row
+  adding.value = what
+}
+async function partyAdded(id: string) {
+  const what = adding.value
+  adding.value = ''
+  await loadParties()
+  if (what === 'obligor') {
+    const x = obligors.value.find(o => o.id === id)
+    if (x) header.issuer = x.detailCode
+  } else {
+    const x = knownGuarantors.value.find(g => g.id === id)
+    const row = addingFor ?? (guarantors.value.length < 3 ? (addGuarantor(), guarantors.value[guarantors.value.length - 1]!) : null)
+    if (x && row) onGuarantor(row, x.detailCode)
+  }
+  addingFor = null
 }
 
 // ---- the notes ----
@@ -287,6 +316,13 @@ async function print() {
 }
 
 function onKey(e: KeyboardEvent) {
+  const f2 = f2Target(e)
+  if (f2) {
+    e.preventDefault()
+    const [what, key] = f2.split(':')
+    addParty(what as 'obligor' | 'guarantor', guarantors.value.find(g => String(g.key) === key) ?? null)
+    return
+  }
   if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void save() }
 }
 
@@ -341,9 +377,10 @@ onMounted(async () => {
           <tbody>
             <tr>
               <td>{{ t('صادرکننده و متعهد سفته', 'Issuer and obligor') }}</td>
-              <td style="min-width: 15rem">
+              <td style="min-width: 15rem" data-f2="obligor">
                 <SearchSelect v-model="header.issuer" :options="issuerChoices" required :disabled="anyLocked" :aria-label="t('صادرکننده و متعهد سفته', 'Issuer and obligor')"
-                              :none-text="t('متعهدی پیدا نشد؛ ابتدا در اطلاعات پایه تعریف کنید', 'No obligor found; define it in Basic Information first')" />
+                              :none-text="t('متعهدی پیدا نشد؛ با «متعهد جدید» یا کلید F2 تعریف کنید', 'No obligor found; add it with New obligor or F2')" />
+                <button v-if="!anyLocked" type="button" class="tr-link tr-new-party" @click="addParty('obligor')">{{ t('متعهد جدید (F2)', 'New obligor (F2)') }}</button>
               </td>
               <td class="num">{{ header.issuer }}</td>
               <td><input v-model="terms.issuerNationalCode" dir="ltr" inputmode="numeric" maxlength="11" :aria-label="t('کد ملی یا شناسه ملی متعهد', 'National code of the obligor')" /></td>
@@ -352,10 +389,11 @@ onMounted(async () => {
             </tr>
             <tr v-for="(g, i) in guarantors" :key="g.key">
               <td>{{ t('ضامن / ظهرنویس', 'Guarantor / endorser') }}</td>
-              <td style="min-width: 15rem">
+              <td style="min-width: 15rem" :data-f2="`guarantor:${g.key}`">
                 <SearchSelect :model-value="g.detailCode" :options="partyChoices(knownGuarantors, g.detailCode)" required :aria-label="t('ضامن', 'Guarantor')"
-                              :none-text="t('ضامنی پیدا نشد؛ ابتدا در اطلاعات پایه تعریف کنید', 'No guarantor found; define it in Basic Information first')"
+                              :none-text="t('ضامنی پیدا نشد؛ با «ضامن جدید» یا کلید F2 تعریف کنید', 'No guarantor found; add it with New guarantor or F2')"
                               @update:model-value="onGuarantor(g, $event)" />
+                <button type="button" class="tr-link tr-new-party" @click="addParty('guarantor', g)">{{ t('ضامن جدید (F2)', 'New guarantor (F2)') }}</button>
               </td>
               <td class="num">{{ g.detailCode }}</td>
               <td><input v-model="g.nationalCode" dir="ltr" inputmode="numeric" maxlength="11" :aria-label="t('کد ملی یا شناسه ملی ضامن', 'National code of the guarantor')" /></td>
@@ -382,9 +420,15 @@ onMounted(async () => {
         'No obligor is defined yet. Define the person in Basic Information → «ذینفعان / متعهدین / ضامنین» with the tick «متعهد» (and the guarantors with «ضامن») first.') }}</p>
       <div class="tr-buttons" style="margin-top: .6rem">
         <button type="button" class="tr-secondary" @click="addGuarantor">{{ t('+ افزودن ضامن / ظهرنویس', '+ Guarantor / endorser') }}</button>
-        <span class="muted small">{{ t('هر سفته حداکثر سه ضامن دارد. متعهد و ضامن فقط از فهرست «متعهدین» و «ضامنین» اطلاعات پایه انتخاب می‌شوند.',
-          'A note has at most three guarantors. The obligor and the guarantors are chosen from the lists of Basic Information only.') }}</span>
+        <span class="muted small">{{ t('هر سفته حداکثر سه ضامن دارد. متعهد و ضامن فقط از فهرست «متعهدین» و «ضامنین» اطلاعات پایه انتخاب می‌شوند؛ کسی که هنوز تعریف نشده با «متعهد جدید» / «ضامن جدید» یا کلید F2 همین‌جا تعریف می‌شود.',
+          'A note has at most three guarantors. The obligor and the guarantors are chosen from the lists of Basic Information only; one not yet defined is added here with New obligor / New guarantor or F2.') }}</span>
       </div>
+      <QuickAdd v-if="adding" :title="adding === 'obligor' ? t('تعریف متعهد جدید', 'New obligor') : t('تعریف ضامن جدید', 'New guarantor')"
+                :note="t('همان فرم اطلاعات پایه ← «ذینفعان / متعهدین / ضامنین»؛ شخص در آنجا هم ثبت می‌شود و در همین رسید انتخاب می‌شود.', 'The form of Basic Information → Beneficiaries / obligors / guarantors; the person is saved there too and chosen on this receipt.')"
+                @close="adding = ''">
+        <PartyForm :api-base="apiBase" :locale="locale" :token="token" :groups="adding === 'obligor' ? { isObligor: true } : { isGuarantor: true }"
+                   @saved="partyAdded" @cancel="adding = ''" />
+      </QuickAdd>
     </fieldset>
 
     <fieldset class="tr-block">
@@ -525,3 +569,6 @@ onMounted(async () => {
 </template>
 
 <style scoped src="@treasury/cashflow-ui/forms.css"></style>
+<style scoped>
+.tr-new-party { display: block; margin-top: .15rem; font-size: .8rem; padding: 0 .2rem; }
+</style>

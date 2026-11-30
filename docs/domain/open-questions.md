@@ -340,3 +340,11 @@ Numbered QJ (join).
 | # | Question | Proposal | Why it is asked |
 |---|---|---|---|
 | QJ1 | **Payment requests in two parts (#27) and the two newer kinds of payment.** In #27 the requester no longer fills in «نحوه پرداخت»; the treasurer does. Meanwhile «ثبت انتقال (خرج چک)» (the request names the received cheque to hand on) and «نقل و انتقال بین بانک‌های شرکت» (from one company bank account to another, with no beneficiary or purpose group) were added as kinds of payment on the request. (a) Are both chosen by the treasurer in «نحوه پرداخت», with the cheque or the receiving account? (b) Who registers a transfer between the company's own accounts, which has no beneficiary: the treasurer alone, both parts at once? | **Answered 30 Nov 2026: yes to both, as proposed; built.** (a) Both belong to «نحوه پرداخت» and are chosen by the treasurer. (b) Only the treasurer registers it, in one go (like the small company of #27); the requester's form does not offer it, and it is not returned to a requester. | #27 was built on `main`, before these two kinds existed; joining it needs this rule. |
+
+## Types of detail account on the other forms (30 Nov 2026)
+
+Numbered QF. Asked after the owner's message of 30 Nov 2026: «نوع حساب تفصیل» now lists every type on the forms of beneficiaries, obligors, guarantors and requesters, and any type is accepted there.
+
+| # | Question | Proposal | Why it is asked |
+|---|---|---|---|
+| QF1 | **The other lists that still accept only some types.** (a) The **payer** of a receipt is today only a customer or a person/company (your answer to Q22, 14 Nov 2026), and its type list shows only those types. (b) The **holder** of a cash desk or of a petty cash is only staff, a cost centre or an organisational unit (report no. 2, item 3). Should these also list every type and accept any type, with the usual ones first? | *Proposed:* Yes for both, like the persons' forms: every type listed, the usual ones first, any type accepted. | Your words were «ذینفعان و غیره و درخواست کننده وجه»; these two rules were your own earlier answers, so they are not changed without asking. |
