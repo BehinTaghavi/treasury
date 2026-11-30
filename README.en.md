@@ -31,6 +31,8 @@ The MVC version is not repaired. The system is rebuilt, and each part runs besid
 
 ## Latest changes
 
+**30 Nov 2026 — guide for installing on a client's Linux server:** `docs/pilot-server-linux.fa.md` (Farsi) explains step by step how to install Ubuntu Server 24.04 LTS and Docker on the client's own server (for example Iran Nazho Co.: Core i7, 32 GB RAM, 2 TB SSD), run the system and reach it from other PCs, and take and restore a nightly backup. Three gaps of the deployment were fixed: the services come back by themselves after the server restarts; Keycloak no longer loses its users and settings; PostgreSQL's memory can be set for larger servers. New backup script `deploy/backup.sh`.
+
 By 15 Nov 2026 eight pull requests were merged into `main`. The CI run of the latest one, #8, was green before it was merged.
 
 **21 Nov 2026, waiting for review — the four open pull requests joined on one branch (`claude/zealous-carson-lptcph`):** [#10](https://github.com/BehinTaghavi/treasury/pull/10) (promissory notes and authorised signatories), [#11](https://github.com/BehinTaghavi/treasury/pull/11) («ثبت صیادی شد»), [#12](https://github.com/BehinTaghavi/treasury/pull/12) (company name and logo) and [#14](https://github.com/BehinTaghavi/treasury/pull/14) (legal action and rule N3) changed the same code and could no longer be merged one by one. They are joined with their conflicts resolved:
@@ -75,7 +77,7 @@ Phase A is almost finished. Basic Information (Phase B) is built and waits for r
 | Database | One schema per service (scripts 000 to 042), fiscal-year partitions, closed-year freeze, and one role per service that cannot see another service's schema | Schema tests on PostgreSQL 17 |
 | Migration tool | Old cheques moved to the new schema with a reconciliation report; Jalali dates checked day by day against .NET for 1380–1420 | Migration tests |
 | User interface | Nuxt 4 shell (the company's name and logo at the top of every screen) and three micro-frontends: Receipts, Basic Information and Payment requests | ui-kit tests and browser checks |
-| Deployment | Docker Compose for one client's server, and the Windows test server; the version running is shown at the top of the screen | `deploy/smoke-test.sh` and the CI job `compose` on every pull request |
+| Deployment | Docker Compose for one client's server with an Ubuntu install guide and nightly backups, and the Windows test server; the version running is shown at the top of the screen | `deploy/smoke-test.sh` and the CI job `compose` on every pull request |
 | Login with Keycloak | Token validation in the API is compiled | **Not yet run**; comes later in Phase B |
 
 The CI run of pull request #8 had 510 .NET tests: 509 passed, and one is skipped on CI because it runs only locally, with a client's real files. The joined branch of 21 Nov 2026 has 641 .NET tests (640 passed, the same one skipped), 46 schema tests and 24 migration tests; they were run locally on PostgreSQL 16, and CI runs them on PostgreSQL 17 with its pull request.

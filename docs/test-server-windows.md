@@ -76,7 +76,9 @@ Write it down in plain words (Farsi is fine), with a screenshot if you can.
 | Stop it (frees memory; your test data is kept) | **Stop Treasury** |
 | Delete all test data and begin again empty | **Reset test data** (asks you to type YES first) |
 
-The system also stops when you shut down the PC. After a restart, double-click **Start Treasury** again.
+The system also stops when you shut down the PC. After a restart it starts again by itself once Docker Desktop is running
+(if Docker Desktop is set to start when you sign in to Windows), unless you had stopped it with **Stop Treasury**; then
+double-click **Start Treasury** again.
 
 ## 7. Getting a newer version
 After a pull request is merged, download the ZIP again (step 3), extract it to a **new** folder and double-click **Start Treasury** there.

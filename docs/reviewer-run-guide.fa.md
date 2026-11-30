@@ -90,6 +90,7 @@ cp deploy/.env.example deploy/.env
 - مقدارهای `change-me...` را با رمزهای دلخواه خودتان عوض کنید (فقط حروف و رقم انگلیسی، بدون فاصله و بدون `'` یا `$`).
 - `GATEWAY_PORT=8080`: اگر پورت ۸۰۸۰ روی دستگاه شما اشغال است، عدد دیگری بگذارید (مثلاً `8081`)؛ نشانی مرورگر هم همان می‌شود.
 - `GATEWAY_ADDRESS=127.0.0.1` را **تغییر ندهید**: یعنی فقط همین دستگاه می‌تواند سیستم را باز کند.
+- چهار متغیر `PG_...` (حافظه PostgreSQL) اختیاری‌اند و روی دستگاه بازبینی لازم نیستند؛ فقط روی سرور مشتری تنظیم می‌شوند (`docs/pilot-server-linux.fa.md`).
 
 دو نکته مهم:
 
@@ -189,7 +190,9 @@ function dc { docker compose -f deploy/docker-compose.yml --env-file deploy/.env
 | داخل پایگاه داده را ببینید | `dc exec postgres psql -U postgres -d treasury` (مثلاً `\dn` برای schemaها، `\dt cashflow.*` برای جدول‌ها، `\q` برای خروج) |
 | جای اشغال‌شده Docker را ببینید / حافظه نهان ساخت را خالی کنید | `docker system df` / `docker builder prune` |
 
-داده‌ها در volume به نام `treasury_pgdata` داخل Docker نگه داشته می‌شوند، نه در پوشه مخزن. پس پاک کردن پوشه یا clone دوباره، داده را پاک نمی‌کند؛ فقط `dc down -v` پاک می‌کند.
+داده‌ها در volume به نام `treasury_pgdata` داخل Docker نگه داشته می‌شوند و اطلاعات Keycloak (کاربران، realmها) در volume `treasury_keycloak-data`، نه در پوشه مخزن. پس پاک کردن پوشه یا clone دوباره، داده را پاک نمی‌کند؛ فقط `dc down -v` هر دو را پاک می‌کند.
+
+همه سرویس‌ها `restart: unless-stopped` دارند: بعد از روشن شدن دوباره دستگاه، با بالا آمدن Docker خودشان اجرا می‌شوند، مگر این‌که با `dc stop` متوقف شده باشند.
 
 ## ۹. بازبینی یک pull request، گام به گام
 
