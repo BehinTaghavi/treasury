@@ -242,7 +242,7 @@ public sealed class InMemoryPaymentRequestRepository(InMemoryRequestsDatabase db
     public Task<PaymentRequest?> OpenRequestOfChequeAsync(Guid instrumentId, CancellationToken cancellationToken)
     {
         static bool Open(PaymentRequestSnapshot s, Guid cheque) =>
-            s.Data.Cheque?.InstrumentId == cheque && s.Data.State is PaymentRequestState.Registered or PaymentRequestState.Approved;
+            s.Data.Cheque?.InstrumentId == cheque && s.Data.State is PaymentRequestState.Registered or PaymentRequestState.PendingApproval or PaymentRequestState.Approved;
 
         lock (db.Gate)
         {

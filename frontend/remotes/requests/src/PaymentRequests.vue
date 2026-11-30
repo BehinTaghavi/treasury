@@ -1,7 +1,10 @@
 <script setup lang="ts">
 /**
- * Payment requests (درخواست وجه), owner 15 Nov 2026. New-version manual «ب-صدور درخواست وجه»: a department enters the request,
- * a person allowed to approve ticks «تایید پرداخت», and treasury pays from «فهرست درخواست وجه های تایید شده جهت پرداخت».
+ * Payment requests (درخواست وجه), owner 15 Nov 2026; in two stages since 29 Nov 2026. The form is open to everyone allowed to request
+ * funds: the requester registers the request without «نحوه پرداخت»; it appears in the treasurer's list «تعیین نحوه پرداخت»; the
+ * treasurer completes the payment method and the request goes to «در حال تایید», where a person allowed to approve ticks «تایید
+ * پرداخت»; treasury then pays from «فهرست درخواست وجه های تایید شده جهت پرداخت». A transfer between the company's own bank accounts is
+ * registered by the treasurer with both parts at once (answer to QJ1).
  * Since 30 Nov 2026 the screens are in the side menu of the approved look (requestsMenu.ts) instead of a row of tabs.
  */
 import { computed, ref } from 'vue'
@@ -18,25 +21,33 @@ const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
 const fa = computed(() => props.locale === 'fa')
 
 const screen = ref<RequestScreen>('new')
-/** A request opened for correction from a list; the menu keeps that list chosen. */
+/** A request opened for correction (or for its payment method) from a list; the menu keeps that list chosen. */
 const editId = ref<string | null>(null)
+const focusPayment = ref(false)
 const title = computed(() => {
-  if (editId.value) return t('اصلاح درخواست وجه', 'Correct a payment request')
+  if (editId.value) return focusPayment.value ? t('تعیین نحوهٔ پرداخت', 'Set the payment method') : t('اصلاح درخواست وجه', 'Correct a payment request')
   const x = menuItems(requestsMenu).find(i => i.id === screen.value)!.title
   return fa.value ? x[0] : x[1]
 })
 function open(id: string) { screen.value = id as RequestScreen; editId.value = null }
-function edit(id: string) { editId.value = id }
+function edit(id: string, payment = false) { editId.value = id; focusPayment.value = payment }
 function backToList() { editId.value = null; if (screen.value === 'new') screen.value = 'list' }
+/** The list each menu entry shows (RequestList `mode`). */
+const listMode = { method: 'method', pending: 'pending', approved: 'approved', returned: 'returned', list: 'all' } as const
 /** Owner's report of 28 Nov 2026, items 10 and 12: the year's requests under the form, newest first, the one just saved marked. */
 const savedCount = ref(0)
 const lastSaved = ref<string | null>(null)
 function onSaved(id: string) { lastSaved.value = id; savedCount.value++ }
 const hints: Record<RequestScreen, [string, string]> = {
-  new: ['هر درخواست یک ذینفع و یک نوع پرداخت دارد؛ برای پرداخت به یک ذینفع به چند روش (نقد، چک…) درخواست‌های جدا ثبت کنید. درخواست ثبت‌شده با وضعیت «ثبت شده» در فهرست زیر فرم دیده می‌شود و پس از «تایید» به فهرست «تایید شده جهت پرداخت» می‌رود.',
-    'One beneficiary and one payment method per request; to pay one beneficiary in several ways, enter separate requests. A saved request is listed under the form as "Registered"; once approved it moves to "Approved for payment".'],
-  list: ['درخواست‌های وجه سال با وضعیت هر کدام؛ تایید، برداشتن تایید، ابطال و اصلاح درخواست تأییدنشده.', 'The year\'s requests with their state; approve, withdraw an approval, cancel, or correct one not yet approved.'],
+  new: ['درخواست کننده همهٔ قسمت‌ها به جز «نحوهٔ پرداخت» را تکمیل می‌کند و «ثبت درخواست وجه» را می‌زند؛ درخواست در فهرست «تعیین نحوهٔ پرداخت» در اختیار خزانه‌دار قرار می‌گیرد. هر درخواست یک ذینفع و یک نوع پرداخت دارد؛ برای پرداخت به یک ذینفع به چند روش درخواست‌های جدا ثبت کنید. اگر خزانه‌دار هر دو قسمت را تکمیل می‌کند، «ثبت نحوه پرداخت» را بزند تا درخواست یک‌جا ثبت شود؛ نقل و انتقال بین بانک‌های شرکت همیشه این‌گونه ثبت می‌شود.',
+    'The requester fills in every part except "How to pay" and presses "Save payment request"; the request then waits in the treasurer\'s list "Payment method". One beneficiary and one payment method per request. When the treasurer fills in both parts, "Save payment method" registers the request in one go; a transfer between the company\'s accounts is always registered that way.'],
+  method: ['درخواست‌هایی که درخواست کنندگان ثبت کرده‌اند و منتظر تعیین نحوهٔ پرداخت توسط خزانه‌دار هستند. با «تعیین نحوه پرداخت» درخواست باز می‌شود؛ پس از «ثبت نحوه پرداخت» به فهرست «در حال تایید» می‌رود. درخواست ناقص را با «عودت به درخواست کننده» و ذکر علت برگردانید.',
+    'Requests registered by requesters, waiting for the treasurer. "Set payment method" opens the request; after "Save payment method" it moves to "Pending approval". Send an incomplete request back with "Return to the requester" and the reason.'],
+  pending: ['درخواست‌هایی که نحوهٔ پرداخت آن‌ها تعیین شده و منتظر «تایید» هستند.', 'Requests whose payment method is set, waiting for approval.'],
   approved: ['درخواست‌های تاییدشده که منتظر پرداخت‌اند، به ترتیب اولویت و تاریخ.', 'Approved requests waiting for payment, by priority and date.'],
+  returned: ['درخواست‌هایی که خزانه‌دار با ذکر علت عودت داده است. درخواست کننده آن را اصلاح می‌کند و «ثبت دوباره درخواست وجه» را می‌زند.',
+    'Requests the treasurer returned with a reason. The requester corrects the request and registers it again.'],
+  list: ['درخواست‌های وجه سال با وضعیت هر کدام؛ تایید، برداشتن تایید، عودت، ابطال و اصلاح درخواست تأییدنشده.', 'The year\'s requests with their state; approve, withdraw an approval, return, cancel, or correct one not yet approved.'],
 }
 </script>
 
@@ -49,15 +60,15 @@ const hints: Record<RequestScreen, [string, string]> = {
         <h2>{{ title }}</h2>
         <p v-if="!editId" class="hint">{{ fa ? hints[screen][0] : hints[screen][1] }}</p>
       </header>
-      <RequestForm v-if="editId" :key="'edit' + editId + locale" :edit-id="editId" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" @closed="backToList" />
+      <RequestForm v-if="editId" :key="'edit' + editId + locale" :edit-id="editId" :focus-payment="focusPayment" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" @closed="backToList" />
       <template v-else-if="screen === 'new'">
         <RequestForm :key="'new' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" @saved="onSaved" />
         <h3 class="under">{{ t('درخواست‌های وجه صادره از ابتدای سال تا امروز (جدیدترین در ابتدا)', 'Payment requests of the year so far (newest first)') }}</h3>
         <RequestList :key="'under' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear"
-                     :refresh-key="savedCount" :highlight-id="lastSaved" @edit="edit" />
+                     :refresh-key="savedCount" :highlight-id="lastSaved" @edit="(id, payment) => edit(id, payment)" />
       </template>
-      <RequestList v-else-if="screen === 'list'" :key="'list' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" @edit="edit" />
-      <RequestList v-else :key="'approved' + locale" approved :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" @edit="edit" />
+      <RequestList v-else :key="screen + locale" :mode="listMode[screen as Exclude<RequestScreen, 'new'>]" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear"
+                   @edit="(id, payment) => edit(id, payment)" />
     </template>
   </SectionMenu>
 </template>

@@ -1,18 +1,26 @@
 <script setup lang="ts">
 /**
- * The payment request form (new-version manual «ب-صدور درخواست وجه»). Fields marked * in the manual are required (red frame).
- * The requester's department and cost centre come from Basic Information; the amount is also written in words; the receiving
- * account (transfer) or card number (card to card) appears only for its payment method. Opened with `editId`, it corrects a
- * request that is not yet approved. Ctrl+Enter saves.
+ * The payment request form (new-version manual «ب-صدور درخواست وجه»), in two parts (owner, 29 Nov 2026):
+ * 1. The requester fills in everything except «نحوه پرداخت» — requester, beneficiary and amount, purpose, remarks («توضیحات») and
+ *    the scans — and presses «ثبت درخواست وجه». The request then waits in the treasurer's list «تعیین نحوه پرداخت».
+ * 2. Below it, under «این قسمت توسط خزانه‌دار تکمیل می‌شود», the treasurer completes «نحوه پرداخت» and presses «ثبت نحوه پرداخت»; the
+ *    request goes to the list of requests pending approval. In a small company the treasurer fills in both parts of a new form and
+ *    presses «ثبت نحوه پرداخت» once.
+ * Fields marked * in the manual are required (red frame). The requester's department and cost centre come from Basic Information; the
+ * amount is also written in words; the receiving account (transfer) or card number (card to card) appears only for its payment method.
+ * Opened with `editId` (or moved to with the arrows), it corrects a request that is not yet approved; a request returned to the requester
+ * (QR4) shows the reason and is registered again with «ثبت دوباره درخواست وجه». A beneficiary not yet defined is added from here with
+ * «ذینفع جدید» or F2 (QR3). Ctrl+Enter presses the button of the part being typed in.
  * Owner, 19 Nov 2026: with the payment method «ثبت انتقال (خرج چک)» the received cheque is chosen in place of «پرداخت از حساب بانکی» —
  * only cheques whose latest status is «ثبت صیادی شد» are offered — and its number, due date and the name of who gave it to the company
  * are shown; the amount of the request is the amount of the cheque.
- * Owner, 21 Nov 2026 (answer to Q82: «برای نقل و انتقال از هر نوع لازم است درخواست وجه صادر و مجوز آن اخذ شود»): with the payment
- * method «نقل و انتقال بین بانک‌های شرکت» the request names two bank accounts of the company — «حساب مبدأ (انتقال دهنده)» and «حساب
- * مقصد (انتقال گیرنده)», both required — instead of a beneficiary and a purpose group; the references and «ذینفعان اصلی دارد» are
- * hidden with them. Treasury pays the approved request with an electronic transfer or a Sayad cheque in «پرداخت‌ها».
+ * Owner, 21 Nov 2026 (answer to Q82): with the payment method «نقل و انتقال بین بانک‌های شرکت» the request names two bank accounts of
+ * the company — «حساب مبدأ (انتقال دهنده)» and «حساب مقصد (انتقال گیرنده)», both required — instead of a beneficiary and a purpose
+ * group; the references and «ذینفعان اصلی دارد» are hidden with them.
+ * Owner's answer to QJ1 (30 Nov 2026): both kinds are chosen by the treasurer in «نحوه پرداخت»; a transfer between the company's own
+ * accounts is registered only by the treasurer, both parts at once («ثبت نحوه پرداخت» on a new form), keeps its kind and is not returned.
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { addJalaliDays, amountInWords, cardNumberHint, createApi, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import ComboInput from '@treasury/ui-kit/ComboInput.vue'
@@ -24,35 +32,54 @@ import { ACCEPT, openFile, sizeText, uploadFile, type RequestFile } from './file
 import DateInput from '@treasury/ui-kit/DateInput.vue'
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import VoiceButton from '@treasury/ui-kit/VoiceButton.vue'
+import NewBeneficiary from './NewBeneficiary.vue'
 
 interface View {
   id: string; number: number; date: string; requesterId: string; beneficiaryId: string; purposeGroupId: string; purpose: string
-  reference1: string | null; reference2: string | null; amount: number; currency: string; method: string; priority: number
+  reference1: string | null; reference2: string | null; amount: number; currency: string; method: string | null; priority: number
   transferAccount: string | null; cardNumber: string | null; payFromId: string | null; dueDate: string | null; departmentId: string | null
   hasMainBeneficiaries: boolean; attachments: number; note: string | null; version: number; files: RequestFile[] | null
   cheque: { instrumentId: string; number: string; dueDate: string | null; payerName: string; bankName: string | null } | null
-  transferToAccountId: string | null; state: string
+  transferToAccountId: string | null; state: string; returnReason: string | null
 }
 
-const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; editId?: string | null; fiscalYear?: number }>(),
-  { apiBase: '', locale: 'fa', token: undefined, editId: null, fiscalYear: undefined })
+const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; editId?: string | null; fiscalYear?: number
+  focusPayment?: boolean }>(),
+  { apiBase: '', locale: 'fa', token: undefined, editId: null, fiscalYear: undefined, focusPayment: false })
 const emit = defineEmits<{ saved: [id: string]; closed: [] }>()
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
 const fa = computed(() => props.locale === 'fa')
+const num = (n: number) => (fa.value ? n.toLocaleString('fa-IR', { useGrouping: false }) : String(n))
 const L = useLookups(api)
 
+/** A new form has no payment method: the treasurer chooses it in «نحوه پرداخت» (owner, 29 Nov 2026). */
 const empty = () => ({
   date: todayJalali(), requesterId: '', beneficiaryId: '', hasMainBeneficiaries: false, priority: NORMAL_PRIORITY, amount: '', currency: 'IRR',
-  purposeGroupId: '', purpose: '', ref1: '', ref2: '', method: 'CurrentCheque', transferAccount: '', cardNumber: '', payFromId: '',
+  purposeGroupId: '', purpose: '', ref1: '', ref2: '', method: '', transferAccount: '', cardNumber: '', payFromId: '',
   dueDate: '', departmentId: '', attachments: '0', note: '', chequeId: '', transferToId: '',
 })
 const form = reactive(empty())
-const editing = ref<{ number: number; version: number; state: string } | null>(null)
+const editing = ref<{ number: number; version: number; state: string; returnReason: string | null } | null>(null)
 /** The request on the form: `editId`, or the one the arrows moved to (owner's report of 28 Nov 2026, item 1). */
 const currentId = ref<string | null>(props.editId)
-/** Only a request not yet approved is corrected; an approved, paid or cancelled one is shown read-only. */
-const readOnly = computed(() => !!editing.value && editing.value.state !== 'Registered')
+/** Corrections are made until the request is approved (also while it waits for the treasurer or is returned); others are only shown. */
+const correctable = (state: string) => state === 'Registered' || state === 'PendingApproval' || state === 'Returned'
+const readOnly = computed(() => !!editing.value && !correctable(editing.value.state))
+const returned = computed(() => editing.value?.state === 'Returned')
+/** The request on the form is a transfer between the company's own accounts (registered as one; it keeps its kind, QJ1). */
+const ownRequest = ref(false)
+/** «ذینفع جدید» (QR3): the beneficiary form opened over the request. */
+const addingBeneficiary = ref(false)
+async function beneficiaryAdded(id: string) {
+  addingBeneficiary.value = false
+  await L.load()
+  form.beneficiaryId = id
+  show('ok', t('ذینفع جدید ثبت و در درخواست انتخاب شد.', 'The new beneficiary is saved and chosen on the request.'))
+}
+/** The requester's part as loaded, to know whether «ثبت نحوه پرداخت» must save a correction first. */
+let loadedRequest = ''
+const paymentSection = ref<HTMLElement | null>(null)
 /** Scans (report no. 4, item 12): already stored ones when correcting, chosen ones waiting to be sent with a new request. */
 const storedFiles = ref<RequestFile[]>([])
 const queued = ref<File[]>([])
@@ -106,7 +133,13 @@ const requesterChoices = computed<Choice[]>(() => L.requesters.value.filter(r =>
 const beneficiaryChoices = computed<Choice[]>(() => L.beneficiaries.value.filter(b => b.isActive || b.id === form.beneficiaryId).map(b => ({ value: b.id, label: b.legalName, hint: b.detailCode })))
 const groupChoices = computed<Choice[]>(() => L.groups.value.filter(g => g.direction === 'Payment' && (g.isActive || g.id === form.purposeGroupId)).map(g => ({ value: g.id, label: g.name, hint: String(g.number) })))
 const currencyChoices = computed<Choice[]>(() => L.currencies.value.filter(c => c.code).map(c => ({ value: c.code!, label: c.name, hint: c.code! })))
-const methodChoices = computed<Choice[]>(() => methods.map(m => ({ value: m.value, label: fa.value ? m.fa : m.en })))
+/**
+ * Answer to QJ1: a new form offers every method; a request written for a beneficiary is never turned into a transfer between the
+ * company's own accounts, and such a transfer keeps its kind.
+ */
+const methodChoices = computed<Choice[]>(() => methods
+  .filter(m => (!editing.value ? true : ownRequest.value ? m.value === OWN_TRANSFER : m.value !== OWN_TRANSFER))
+  .map(m => ({ value: m.value, label: fa.value ? m.fa : m.en })))
 const priorityChoices = computed<Choice[]>(() => Object.keys(priorityNames).map(v => ({ value: v, label: priorityText(Number(v), fa.value) })))
 const departmentChoices = computed<Choice[]>(() => L.departments.value.filter(d => d.isActive).map(d => ({ value: d.id, label: d.name })))
 /** Cash is paid from a cash desk, everything else from a bank account, in the request's currency. */
@@ -115,7 +148,9 @@ const payFromChoices = computed<Choice[]>(() => form.method === 'Cash'
   : L.bankAccounts.value.filter(a => a.isActive && a.currencyCode === form.currency).map(a => ({ value: a.id, label: L.accountTitle(a) })))
 
 // ---- «نقل و انتقال بین بانک‌های شرکت» (answer to Q82): two bank accounts of the company instead of a beneficiary ----
-const isOwn = computed(() => form.method === OWN_TRANSFER)
+const isOwn = computed(() => form.method === OWN_TRANSFER || ownRequest.value)
+/** On a new form an own-account transfer is registered only with both parts at once (QJ1): «ثبت درخواست وجه» alone is not offered. */
+const ownNew = computed(() => isOwn.value && !editing.value)
 /** The receiving account: another bank account of the company in the request's currency. */
 const transferToChoices = computed<Choice[]>(() => L.bankAccounts.value
   .filter(a => (a.isActive || a.id === form.transferToId) && a.currencyCode === form.currency && a.id !== form.payFromId)
@@ -133,7 +168,7 @@ async function loadCheques() {
   // A cheque of a transfer between the company's own bank accounts (owner's report no. 7) is not handed on to a beneficiary: it goes
   // to its destination bank. cashflow-svc does not offer «ثبت انتقال» on it; it is left out here by its mark too.
   if (r.ok) cheques.value = r.value.filter(c => c.kind.endsWith('Cheque') && c.allowedActions.includes('Endorse') && !c.details?.transferId)
-  else show('error', translate(r.code, props.locale))
+  else show('error', translate(r.code, props.locale), 'payment')
   chequesLoaded.value = true
 }
 const cheque = computed(() => cheques.value.find(c => c.id === form.chequeId))
@@ -163,93 +198,162 @@ watch(() => [form.method, form.beneficiaryId], () => {
 watch(() => [form.method, form.currency], () => { if (form.payFromId && !payFromChoices.value.some(c => c.value === form.payFromId)) form.payFromId = '' })
 
 const saving = ref(false)
-const message = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
-const show = (kind: 'error' | 'ok', text: string) => { message.value = { kind, text } }
+/** Shown under the button that was pressed: the requester's part or «نحوه پرداخت». */
+const message = ref<{ kind: 'error' | 'ok'; text: string; at: 'request' | 'payment' } | null>(null)
+const show = (kind: 'error' | 'ok', text: string, at: 'request' | 'payment' = 'request') => { message.value = { kind, text, at } }
 
 async function load(id: string) {
   const r = await api.get<View>(`/api/requests/payment-requests/${id}`)
   if (!r.ok) return show('error', translate(r.code, props.locale))
   const v = r.value
   // A request for a transfer between the company's accounts has no beneficiary and no purpose group of Basic Information.
-  const own = v.method === OWN_TRANSFER
+  const own = v.transferToAccountId != null || v.method === OWN_TRANSFER
+  ownRequest.value = own
   Object.assign(form, {
     date: v.date, requesterId: v.requesterId, beneficiaryId: own ? '' : v.beneficiaryId, hasMainBeneficiaries: v.hasMainBeneficiaries, priority: String(v.priority),
     amount: String(v.amount), currency: v.currency, purposeGroupId: own ? '' : v.purposeGroupId, purpose: v.purpose, ref1: v.reference1 ?? '', ref2: v.reference2 ?? '',
-    method: v.method, transferAccount: v.transferAccount ?? '', cardNumber: v.cardNumber ?? '', payFromId: v.payFromId ?? '', dueDate: v.dueDate ?? '',
+    method: v.method ?? '', transferAccount: v.transferAccount ?? '', cardNumber: v.cardNumber ?? '', payFromId: v.payFromId ?? '', dueDate: v.dueDate ?? '',
     departmentId: v.departmentId ?? '', attachments: String(v.attachments), note: v.note ?? '', chequeId: v.cheque?.instrumentId ?? '',
     transferToId: v.transferToAccountId ?? '',
   })
-  editing.value = { number: v.number, version: v.version, state: v.state }
+  editing.value = { number: v.number, version: v.version, state: v.state, returnReason: v.returnReason }
   storedFiles.value = v.files ?? []
+  loadedRequest = JSON.stringify(requestInput(true))
 }
 
 /** A purpose typed here that the group does not list yet is added to it (decision of 13 Nov 2026). */
-async function addPurposeIfNew(): Promise<boolean> {
+async function addPurposeIfNew(at: 'request' | 'payment'): Promise<boolean> {
   const name = form.purpose.trim()
-  if (!name || !form.purposeGroupId || purposes.value.some(p => searchKey(p.name) === searchKey(name))) return true
+  if (!name || !form.purposeGroupId || isOwn.value || purposes.value.some(p => searchKey(p.name) === searchKey(name))) return true
   const r = await api.post<string>('/api/reference/purposes', { groupId: form.purposeGroupId, name })
   if (!r.ok && r.code === 'Purpose.NameTaken') return true
-  if (!r.ok) { show('error', translate(r.code, props.locale)); return false }
+  if (!r.ok) { show('error', translate(r.code, props.locale), at); return false }
   purposes.value.push({ id: r.value, groupId: form.purposeGroupId, name, isActive: true })
   return true
 }
 
-async function save() {
+/** The requester's part as the API takes it; null (with the reason shown) when something required is missing. */
+function requestInput(quiet = false, at: 'request' | 'payment' = 'request') {
+  const fail = (code: string) => { if (!quiet) show('error', translate(code, props.locale), at); return null }
+  const own = isOwn.value
+  const date = normaliseJalali(form.date)
+  if (!date) return fail('FiscalDate.Invalid')
+  if (!form.requesterId) return fail('PaymentRequest.RequesterRequired')
+  if (!own && !form.beneficiaryId) return fail('PaymentRequest.BeneficiaryRequired')
+  if (!amount.value) return fail('PaymentRequest.AmountRequired')
+  if (!own && !form.purposeGroupId) return fail('PaymentRequest.PurposeGroupRequired')
+  if (!form.purpose.trim()) return fail('PaymentRequest.PurposeRequired')
+  return {
+    date, requesterId: form.requesterId, beneficiaryId: own ? NO_ID : form.beneficiaryId, purposeGroupId: own ? NO_ID : form.purposeGroupId,
+    purpose: form.purpose.trim(), amount: amount.value, currency: form.currency, priority: Number(form.priority),
+    reference1: own ? null : form.ref1 || null, reference2: own ? null : form.ref2 || null, departmentId: form.departmentId || null,
+    hasMainBeneficiaries: !own && form.hasMainBeneficiaries, attachments: Number(toLatinDigits(form.attachments) || 0), note: form.note.trim() || null,
+  }
+}
+
+/** «نحوه پرداخت» as the API takes it; null (with the reason shown) when it is not complete. */
+function paymentInput() {
+  const fail = (code: string) => { show('error', translate(code, props.locale), 'payment'); return null }
+  if (!form.method) return fail('PaymentRequest.MethodRequired')
+  if (form.dueDate && !normaliseJalali(form.dueDate)) return fail('FiscalDate.Invalid')
+  const own = form.method === OWN_TRANSFER
+  if (own && !form.payFromId) return fail('PaymentRequest.TransferFromRequired')
+  if (own && !form.transferToId) return fail('PaymentRequest.TransferToRequired')
+  if (isTransfer.value && !form.chequeId) return fail('PaymentRequest.ChequeRequired')
+  return {
+    method: form.method, transferAccount: toLatinDigits(form.transferAccount.trim()) || null, cardNumber: toLatinDigits(form.cardNumber.trim()) || null,
+    payFromId: isTransfer.value ? null : form.payFromId || null, dueDate: !isTransfer.value && form.dueDate ? normaliseJalali(form.dueDate) : null,
+    chequeId: isTransfer.value ? form.chequeId : null, transferToAccountId: own ? form.transferToId : null,
+  }
+}
+
+/** A new request is saved, its scans sent, the result shown and the form emptied for the next one (requester and date stay). */
+async function registerNew(input: object, payment: object | null) {
+  const at = payment ? 'payment' : 'request'
+  const r = await api.post<string>('/api/requests/payment-requests', { input, payment })
+  if (!r.ok) return show('error', translate(r.code, props.locale), at)
+  currentVersion = 1
+  const sent = queued.value.length ? await sendFilesForNew(r.value) : []
+  const v = await api.get<View>(`/api/requests/payment-requests/${r.value}`)
+  const no = v.ok ? num(v.value.number) : ''
+  // Owner's report of 28 Nov 2026, item 12: say where the request is now, so it is looked for in the right list.
+  const saved = payment
+    ? t(`درخواست وجه شمارهٔ ${no} با نحوهٔ پرداخت ثبت شد و به فهرست «در حال تایید» رفت.`, `Payment request no. ${no} saved with its payment method; it is now pending approval.`)
+    : t(`درخواست وجه شمارهٔ ${no} ثبت شد و در فهرست «تعیین نحوه پرداخت» در اختیار خزانه‌دار قرار گرفت.`, `Payment request no. ${no} saved; it waits for the treasurer to set the payment method.`)
+  if (sent.length) show('error', `${saved} ${t('الصاق نشد', 'Not attached')}: ${sent.join('؛ ')}`, at)
+  else show('ok', saved + (v.ok && v.value.files?.length ? t(` ${num(v.value.files.length)} تصویر ضمیمه الصاق شد.`, ` ${v.value.files.length} scan(s) attached.`) : ''), at)
+  queued.value = []
+  Object.assign(form, { ...empty(), requesterId: form.requesterId, date: form.date })
+  chequesLoaded.value = false
+  await loadDateDefaults()
+  await loadRecords()
+  emit('saved', r.value)
+}
+
+/** «ثبت درخواست وجه» (or «ذخیرهٔ اصلاح» / «ثبت دوباره درخواست وجه»): the requester's part only. */
+async function saveRequest() {
   if (readOnly.value) return
   message.value = null
-  const date = normaliseJalali(form.date)
-  if (!date || (form.dueDate && !normaliseJalali(form.dueDate))) return show('error', translate('FiscalDate.Invalid', props.locale))
-  if (!form.requesterId) return show('error', translate('PaymentRequest.RequesterRequired', props.locale))
-  const own = isOwn.value
-  if (!own && !form.beneficiaryId) return show('error', translate('PaymentRequest.BeneficiaryRequired', props.locale))
-  if (!amount.value) return show('error', translate('PaymentRequest.AmountRequired', props.locale))
-  if (!own && !form.purposeGroupId) return show('error', translate('PaymentRequest.PurposeGroupRequired', props.locale))
-  if (!form.purpose.trim()) return show('error', translate('PaymentRequest.PurposeRequired', props.locale))
-  if (own && !form.payFromId) return show('error', translate('PaymentRequest.TransferFromRequired', props.locale))
-  if (own && !form.transferToId) return show('error', translate('PaymentRequest.TransferToRequired', props.locale))
-  if (isTransfer.value && !form.chequeId) return show('error', translate('PaymentRequest.ChequeRequired', props.locale))
-  const input = {
-    date, requesterId: form.requesterId, beneficiaryId: own ? NO_ID : form.beneficiaryId, purposeGroupId: own ? NO_ID : form.purposeGroupId, purpose: form.purpose.trim(),
-    amount: amount.value, method: form.method, currency: form.currency, priority: Number(form.priority), reference1: own ? null : form.ref1 || null,
-    reference2: own ? null : form.ref2 || null, transferToAccountId: own ? form.transferToId : null, transferAccount: toLatinDigits(form.transferAccount.trim()) || null, cardNumber: toLatinDigits(form.cardNumber.trim()) || null,
-    payFromId: isTransfer.value ? null : form.payFromId || null, dueDate: !isTransfer.value && form.dueDate ? normaliseJalali(form.dueDate) : null,
-    chequeId: isTransfer.value ? form.chequeId : null, departmentId: form.departmentId || null,
-    hasMainBeneficiaries: !own && form.hasMainBeneficiaries, attachments: Number(toLatinDigits(form.attachments) || 0), note: form.note || null,
-  }
+  // Answer to QJ1: a new transfer between the company's own accounts is registered with «ثبت نحوه پرداخت» (both parts at once).
+  if (ownNew.value) return show('error', translate('PaymentRequest.OwnTransferOnlyAtRegistration', props.locale))
+  const input = requestInput()
+  if (!input) return
   saving.value = true
   try {
-    if (!(await addPurposeIfNew())) return
-    const r = editing.value && currentId.value
-      ? await api.put<string>(`/api/requests/payment-requests/${currentId.value}`, { input, version: editing.value.version })
-      : await api.post<string>('/api/requests/payment-requests', input)
+    if (!(await addPurposeIfNew('request'))) return
+    if (!editing.value || !currentId.value) return await registerNew(input, null)
+    const r = await api.put<string>(`/api/requests/payment-requests/${currentId.value}`, { input, version: editing.value.version })
     if (!r.ok) return show('error', translate(r.code, props.locale))
-    if (editing.value) {
-      show('ok', t(`درخواست شمارهٔ ${editing.value.number.toLocaleString('fa-IR')} اصلاح شد.`, `Request no. ${editing.value.number} corrected.`))
-      await load(r.value)
-    } else {
-      currentVersion = 1
-      const sent = queued.value.length ? await sendFilesForNew(r.value) : []
-      const v = await api.get<View>(`/api/requests/payment-requests/${r.value}`)
-      const no = v.ok ? (fa.value ? v.value.number.toLocaleString('fa-IR') : String(v.value.number)) : ''
-      // Owner's report of 28 Nov 2026, item 12: say where the request is now, so it is not looked for under «تایید شده جهت پرداخت».
-      const saved = t(`درخواست وجه شمارهٔ ${no} ثبت شد و با وضعیت «ثبت شده» در فهرست زیر آمد. پس از «تایید» به فهرست «تایید شده جهت پرداخت» می‌رود.`,
-        `Payment request no. ${no} saved; it is in the list below as "Registered". Once approved it moves to "Approved for payment".`)
-      if (sent.length) show('error', `${saved} ${t('الصاق نشد', 'Not attached')}: ${sent.join('؛ ')}`)
-      else show('ok', saved + (v.ok && v.value.files?.length ? t(` ${v.value.files.length.toLocaleString('fa-IR')} تصویر ضمیمه الصاق شد.`, ` ${v.value.files.length} scan(s) attached.`) : ''))
-      queued.value = []
-      Object.assign(form, { ...empty(), requesterId: form.requesterId, date: form.date })
-      chequesLoaded.value = false
-      await loadDateDefaults()
-      await loadRecords()
-    }
+    show('ok', returned.value
+      ? t(`درخواست شمارهٔ ${num(editing.value.number)} اصلاح و دوباره ثبت شد و در فهرست «تعیین نحوه پرداخت» در اختیار خزانه‌دار قرار گرفت.`,
+        `Request no. ${editing.value.number} corrected and registered again; it waits for the treasurer.`)
+      : t(`درخواست شمارهٔ ${num(editing.value.number)} اصلاح شد.`, `Request no. ${editing.value.number} corrected.`))
+    await load(r.value)
     emit('saved', r.value)
   } finally {
     saving.value = false
   }
 }
 
+/**
+ * «ثبت نحوه پرداخت»: on a new form both parts are registered together (a small company, owner 29 Nov 2026; always for a transfer between
+ * the company's own accounts, QJ1); on a registered request a correction of the requester's part is saved first, then the payment method.
+ * The request then waits for approval.
+ */
+async function savePayment() {
+  if (readOnly.value) return
+  message.value = null
+  const input = requestInput(false, 'payment')
+  const payment = input && paymentInput()
+  if (!input || !payment) return
+  saving.value = true
+  try {
+    if (!(await addPurposeIfNew('payment'))) return
+    if (!editing.value || !currentId.value) return await registerNew(input, payment)
+    const id = currentId.value
+    // A returned request is registered again first (its correction), then its payment method is set.
+    if (returned.value || JSON.stringify(input) !== loadedRequest) {
+      const c = await api.put<string>(`/api/requests/payment-requests/${id}`, { input, version: editing.value.version })
+      if (!c.ok) return show('error', translate(c.code, props.locale), 'payment')
+      await load(id)
+    }
+    const r = await api.post<string>(`/api/requests/payment-requests/${id}/payment-method`, { payment, version: editing.value!.version })
+    if (!r.ok) return show('error', translate(r.code, props.locale), 'payment')
+    show('ok', t(`نحوهٔ پرداخت درخواست شمارهٔ ${num(editing.value!.number)} ثبت شد و درخواست به فهرست «در حال تایید» رفت.`,
+      `The payment method of request no. ${editing.value!.number} is saved; the request is now pending approval.`), 'payment')
+    await load(id)
+    emit('saved', id)
+  } finally {
+    saving.value = false
+  }
+}
+
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void save() }
+  if (e.key === 'F2') { e.preventDefault(); if (!readOnly.value && !isOwn.value) addingBeneficiary.value = true; return }
+  if (e.key !== 'Enter' || !e.ctrlKey) return
+  e.preventDefault()
+  if (ownNew.value || paymentSection.value?.contains(e.target as Node)) void savePayment()
+  else void saveRequest()
 }
 
 /**
@@ -303,8 +407,10 @@ async function startNew() {
   message.value = null
   currentId.value = null
   editing.value = null
+  ownRequest.value = false
   storedFiles.value = []
   queued.value = []
+  loadedRequest = ''
   Object.assign(form, { ...empty(), requesterId: form.requesterId })
   await loadDateDefaults()
 }
@@ -315,15 +421,23 @@ onMounted(async () => {
   if (props.editId) await load(props.editId)
   await loadDateDefaults()
   await loadRecords()
+  if (props.focusPayment) {
+    await nextTick()
+    paymentSection.value?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
 })
 </script>
 
 <template>
-  <form class="tr-form" @keydown="onKey" @submit.prevent="save">
+  <form class="tr-form" @keydown="onKey" @submit.prevent="saveRequest">
     <RecordNav :position="position" :count="records.length" :label="navLabel" :locale="locale" @go="goTo" @new="startNew" />
-    <p v-if="readOnly && editing" class="tr-msg error">{{ t(`درخواست شمارهٔ ${editing.number.toLocaleString('fa-IR')} در وضعیت «${stateName(editing.state)}» است و فقط نمایش داده می‌شود؛ برای اصلاح، ابتدا تایید آن را در فهرست بردارید.`,
+    <p v-if="readOnly && editing" class="tr-msg error">{{ t(`درخواست شمارهٔ ${num(editing.number)} در وضعیت «${stateName(editing.state)}» است و فقط نمایش داده می‌شود؛ برای اصلاح، ابتدا تایید آن را در فهرست بردارید.`,
       `Request no. ${editing.number} is ${stateName(editing.state)} and is shown read-only; to correct it, withdraw its approval in the list first.`) }}</p>
-    <p v-else-if="editing" class="tr-msg ok">{{ t(`اصلاح درخواست شمارهٔ ${editing.number.toLocaleString('fa-IR')}`, `Correcting request no. ${editing.number}`) }}</p>
+    <p v-else-if="editing" class="tr-msg ok">{{ t(`اصلاح درخواست شمارهٔ ${num(editing.number)}`, `Correcting request no. ${editing.number}`) }} – {{ stateName(editing.state) }}</p>
+    <p v-if="returned" class="tr-msg warning" role="alert">
+      {{ t('خزانه‌دار این درخواست را عودت داده است. علت:', 'The treasurer returned this request. Reason:') }} <strong>{{ editing?.returnReason }}</strong>
+      {{ t('پس از اصلاح، «ثبت دوباره درخواست وجه» را بزنید.', 'Correct it and press "Register the request again".') }}
+    </p>
     <fieldset :disabled="readOnly">
       <legend>{{ t('درخواست کننده', 'Requester') }}</legend>
       <label class="wide">{{ t('نام درخواست کننده', 'Requester') }}
@@ -338,25 +452,17 @@ onMounted(async () => {
       </label>
     </fieldset>
 
-    <!-- The kind of payment comes first: it decides which fields the request has (owner, 21 Nov 2026, answer to Q82). -->
-    <fieldset :disabled="readOnly">
-      <legend>{{ t('نوع پرداخت', 'Payment method') }}</legend>
-      <label class="wide">{{ t('نوع پرداخت', 'Payment method') }}
-        <SearchSelect v-model="form.method" :options="methodChoices" required :aria-label="t('نوع پرداخت', 'Payment method')" />
-      </label>
-      <p v-if="isOwn" class="tr-own-note full">
-        {{ t('نقل و انتقال بین دو حساب بانکی خود شرکت: به‌جای ذینفع و گروه بابت، حساب مبدأ (انتقال دهنده) و حساب مقصد (انتقال گیرنده) را در «نحوهٔ پرداخت» انتخاب کنید. پس از تایید، خزانه‌داری آن را در «پرداخت‌ها» با انتقال الکترونیکی یا چک صیادی انجام می‌دهد.',
-          "A transfer between two of the company's own bank accounts: instead of a beneficiary and a purpose group, choose the source and the destination account under \"How to pay\". Once approved, treasury carries it out under Payments by an electronic transfer or a Sayad cheque.") }}
-      </p>
-    </fieldset>
-
     <fieldset :disabled="readOnly">
       <legend>{{ isOwn ? t('مبلغ', 'Amount') : t('ذینفع و مبلغ', 'Beneficiary and amount') }}</legend>
       <template v-if="!isOwn">
-        <label class="wide">{{ t('ذینفع', 'Beneficiary') }}
-          <SearchSelect v-model="form.beneficiaryId" :options="beneficiaryChoices" required :aria-label="t('ذینفع', 'Beneficiary')"
-                        :none-text="t('ذینفعی پیدا نشد؛ ابتدا در اطلاعات پایه تعریف کنید', 'Not found; define it in Basic Information first')" />
-        </label>
+        <div class="wide tr-with-button">
+          <label>{{ t('ذینفع', 'Beneficiary') }}
+            <SearchSelect v-model="form.beneficiaryId" :options="beneficiaryChoices" required :aria-label="t('ذینفع', 'Beneficiary')"
+                          :none-text="t('ذینفعی پیدا نشد؛ با «ذینفع جدید» یا کلید F2 تعریف کنید', 'Not found; add it with New beneficiary or F2')" />
+          </label>
+          <button type="button" class="tr-secondary" :title="t('تعریف ذینفعی که هنوز در اطلاعات پایه نیست (کلید F2)', 'Define a beneficiary not yet in Basic Information (F2)')"
+                  @click="addingBeneficiary = true">{{ t('ذینفع جدید (F2)', 'New beneficiary (F2)') }}</button>
+        </div>
         <label class="tr-check"><input v-model="form.hasMainBeneficiaries" type="checkbox" /> {{ t('پرداخت جمعی دارد (ذینفعان اصلی دارد)', 'Paid on to main beneficiaries') }}</label>
       </template>
       <!-- «ثبت انتقال (خرج چک)»: the amount and currency are the cheque's (owner, 19 Nov 2026). -->
@@ -399,50 +505,11 @@ onMounted(async () => {
       </label>
     </fieldset>
 
+    <!-- Owner, 29 Nov 2026: the requester writes his remarks («ملاحظات و توضیحات») here. -->
     <fieldset :disabled="readOnly">
-      <legend>{{ t('نحوهٔ پرداخت', 'How to pay') }}</legend>
-      <label v-if="form.method === 'Transfer'" class="wide req">{{ t('انتقال به حساب بانکی (شبا)', 'Transfer to account (Sheba)') }}
-        <!-- Owner's report no. 6, item 16: «IR» is fixed in the box; the 24 digits are typed after it. -->
-        <ShebaInput v-model="form.transferAccount" :locale="locale" :aria-label="t('شماره شبا', 'Sheba')" />
-      </label>
-      <label v-if="form.method === 'CardToCard'" class="req">{{ t('انتقال به شماره کارت', 'To card number') }}
-        <input v-model="form.cardNumber" dir="ltr" maxlength="19" inputmode="numeric" />
-        <small v-if="cardNumberHint(form.cardNumber, locale)" :class="cardNumberHint(form.cardNumber, locale)!.bad ? 'tr-card-bad' : 'muted'">{{ cardNumberHint(form.cardNumber, locale)!.text }}</small>
-      </label>
-      <!-- Owner, 19 Nov 2026: «ثبت انتقال (خرج چک)» shows the cheque's number, due date and who gave it, in place of «پرداخت از حساب بانکی». -->
-      <template v-if="isTransfer">
-        <label class="wide">{{ t('چک دریافتی (فقط چک‌های «ثبت صیادی شد»)', 'Received cheque (only «ثبت صیادی شد»)') }}
-          <SearchSelect v-model="form.chequeId" :options="chequeChoices" required :aria-label="t('چک دریافتی', 'Received cheque')"
-                        :none-text="t('چکی با وضعیت «ثبت صیادی شد» نزد صندوق نیست؛ ابتدا در «دریافت‌ها ← عملیات چک‌های دریافتی» چک را ثبت صیادی کنید',
-                          'No cheque with the status «ثبت صیادی شد»; register the cheque in Sayad on the cheque operations screen first')" />
-        </label>
-        <label>{{ t('شماره چک', 'Cheque no.') }} <input class="ro" :value="cheque?.number ?? ''" readonly dir="ltr" /></label>
-        <label>{{ t('تاریخ سررسید چک', 'Cheque due date') }} <input class="ro" :value="cheque?.dueDate ?? ''" readonly dir="ltr" /></label>
-        <label class="wide">{{ t('نام واگذارنده چک', 'Cheque given by') }} <input class="ro" :value="cheque?.counterparty ?? ''" readonly /></label>
-        <label v-if="cheque?.details?.sayadId">{{ t('شماره صیادی چک', 'Sayad number') }} <input class="ro" :value="cheque.details.sayadId" readonly dir="ltr" /></label>
-      </template>
-      <!-- Owner, 21 Nov 2026 (answer to Q82): the two bank accounts of a transfer between the company's own accounts, both required. -->
-      <template v-else-if="isOwn">
-        <label class="wide">{{ t('حساب مبدأ (انتقال دهنده)', 'Source account (the payer)') }}
-          <SearchSelect v-model="form.payFromId" :options="payFromChoices" required :aria-label="t('حساب مبدأ (انتقال دهنده)', 'Source account')"
-                        :none-text="t('حساب بانکی فعالی با این ارز تعریف نشده است', 'No active bank account in this currency')" />
-        </label>
-        <label class="wide">{{ t('حساب مقصد (انتقال گیرنده)', 'Destination account (the receiver)') }}
-          <SearchSelect v-model="form.transferToId" :options="transferToChoices" required :aria-label="t('حساب مقصد (انتقال گیرنده)', 'Destination account')"
-                        :none-text="t('حساب بانکی دیگری با همین ارز نیست', 'No other bank account in this currency')" />
-        </label>
-        <label>{{ t('سررسید (اختیاری)', 'Due date (optional)') }} <DateInput v-model="form.dueDate" placeholder="1405/09/30" :locale="locale" /></label>
-      </template>
-      <template v-else>
-        <label class="wide">{{ form.method === 'Cash' ? t('پرداخت از صندوق', 'Pay from cash desk') : t('پرداخت از حساب بانکی', 'Pay from bank account') }}
-          <SearchSelect v-model="form.payFromId" :options="payFromChoices" :empty-label="t('— خزانه تعیین می‌کند —', '— treasury decides —')"
-                        :aria-label="t('پرداخت از', 'Pay from')" />
-        </label>
-        <label :class="{ req: form.method === 'PostDatedCheque' }"><span>{{ t('سررسید', 'Due date') }}<small v-if="dueHint" class="tr-due-hint"> – {{ dueHint }}</small></span>
-          <DateInput v-model="form.dueDate" placeholder="1405/09/30" :min="dueMin" :max="dueMax" :locale="locale" /></label>
-      </template>
-      <label>{{ t('تعداد ضمائم', 'Attachments') }} <input v-model="form.attachments" inputmode="numeric" dir="ltr" /></label>
+      <legend>{{ t('ملاحظات و توضیحات', 'Remarks') }}</legend>
       <label class="full">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="form.note" maxlength="500" :locale="locale" /></label>
+      <label>{{ t('تعداد ضمائم', 'Attachments') }} <input v-model="form.attachments" inputmode="numeric" dir="ltr" /></label>
     </fieldset>
 
     <fieldset :disabled="readOnly">
@@ -463,11 +530,73 @@ onMounted(async () => {
       </ul>
     </fieldset>
 
+    <!-- «دگمه ثبت درخواست وجه در بالای نوار نحوه پرداخت» (owner, 29 Nov 2026). -->
+    <p v-if="ownNew" class="tr-own-note">
+      {{ t('نقل و انتقال بین دو حساب بانکی خود شرکت را خزانه‌دار یک‌جا ثبت می‌کند: حساب مبدأ و مقصد را در «نحوهٔ پرداخت» انتخاب کنید و «ثبت نحوه پرداخت» را بزنید. پس از تایید، خزانه‌داری آن را در «پرداخت‌ها» با انتقال الکترونیکی یا چک صیادی انجام می‌دهد.',
+        "A transfer between two of the company's own bank accounts is registered by the treasurer in one go: choose the source and the destination account under \"How to pay\" and press \"Save payment method\". Once approved, treasury carries it out under Payments by an electronic transfer or a Sayad cheque.") }}
+    </p>
     <div class="tr-buttons">
-      <button v-if="!readOnly" type="submit" :disabled="saving">{{ editing ? t('ذخیرهٔ اصلاح (Ctrl+Enter)', 'Save correction (Ctrl+Enter)') : t('ثبت درخواست (Ctrl+Enter)', 'Save request (Ctrl+Enter)') }}</button>
+      <button v-if="!readOnly && !ownNew" type="submit" :disabled="saving">{{ returned ? t('ثبت دوباره درخواست وجه (Ctrl+Enter)', 'Register the request again (Ctrl+Enter)')
+        : editing ? t('ذخیرهٔ اصلاح (Ctrl+Enter)', 'Save correction (Ctrl+Enter)') : t('ثبت درخواست وجه (Ctrl+Enter)', 'Save payment request (Ctrl+Enter)') }}</button>
       <button v-if="editId" type="button" class="tr-secondary" @click="emit('closed')">{{ t('بازگشت به فهرست', 'Back to the list') }}</button>
     </div>
-    <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
+    <p v-if="message?.at === 'request'" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
+
+    <section ref="paymentSection" class="tr-payment" :aria-label="t('نحوهٔ پرداخت', 'How to pay')">
+      <p class="tr-treasurer">{{ t('این قسمت توسط خزانه‌دار تکمیل می‌شود.', 'This part is completed by the treasurer.') }}</p>
+      <h3 class="tr-bar">{{ t('نحوهٔ پرداخت', 'How to pay') }}</h3>
+      <fieldset :disabled="readOnly">
+        <label class="wide">{{ t('نوع پرداخت', 'Payment method') }}
+          <SearchSelect v-model="form.method" :options="methodChoices" :empty-label="t('— انتخاب کنید —', '— choose —')" :aria-label="t('نوع پرداخت', 'Payment method')" />
+        </label>
+        <label v-if="form.method === 'Transfer'" class="wide req">{{ t('انتقال به حساب بانکی (شبا)', 'Transfer to account (Sheba)') }}
+          <!-- Owner's report no. 6, item 16: «IR» is fixed in the box; the 24 digits are typed after it. -->
+          <ShebaInput v-model="form.transferAccount" :locale="locale" :aria-label="t('شماره شبا', 'Sheba')" />
+        </label>
+        <label v-if="form.method === 'CardToCard'" class="req">{{ t('انتقال به شماره کارت', 'To card number') }}
+          <input v-model="form.cardNumber" dir="ltr" maxlength="19" inputmode="numeric" />
+          <small v-if="cardNumberHint(form.cardNumber, locale)" :class="cardNumberHint(form.cardNumber, locale)!.bad ? 'tr-card-bad' : 'muted'">{{ cardNumberHint(form.cardNumber, locale)!.text }}</small>
+        </label>
+        <!-- Owner, 19 Nov 2026: «ثبت انتقال (خرج چک)» shows the cheque's number, due date and who gave it, in place of «پرداخت از حساب بانکی». -->
+        <template v-if="isTransfer">
+          <label class="wide">{{ t('چک دریافتی (فقط چک‌های «ثبت صیادی شد»)', 'Received cheque (only «ثبت صیادی شد»)') }}
+            <SearchSelect v-model="form.chequeId" :options="chequeChoices" required :aria-label="t('چک دریافتی', 'Received cheque')"
+                          :none-text="t('چکی با وضعیت «ثبت صیادی شد» نزد صندوق نیست؛ ابتدا در «دریافت‌ها ← عملیات چک‌های دریافتی» چک را ثبت صیادی کنید',
+                            'No cheque with the status «ثبت صیادی شد»; register the cheque in Sayad on the cheque operations screen first')" />
+          </label>
+          <label>{{ t('شماره چک', 'Cheque no.') }} <input class="ro" :value="cheque?.number ?? ''" readonly dir="ltr" /></label>
+          <label>{{ t('تاریخ سررسید چک', 'Cheque due date') }} <input class="ro" :value="cheque?.dueDate ?? ''" readonly dir="ltr" /></label>
+          <label class="wide">{{ t('نام واگذارنده چک', 'Cheque given by') }} <input class="ro" :value="cheque?.counterparty ?? ''" readonly /></label>
+          <label v-if="cheque?.details?.sayadId">{{ t('شماره صیادی چک', 'Sayad number') }} <input class="ro" :value="cheque.details.sayadId" readonly dir="ltr" /></label>
+        </template>
+        <!-- Owner, 21 Nov 2026 (answer to Q82): the two bank accounts of a transfer between the company's own accounts, both required. -->
+        <template v-else-if="form.method === OWN_TRANSFER">
+          <label class="wide">{{ t('حساب مبدأ (انتقال دهنده)', 'Source account (the payer)') }}
+            <SearchSelect v-model="form.payFromId" :options="payFromChoices" required :aria-label="t('حساب مبدأ (انتقال دهنده)', 'Source account')"
+                          :none-text="t('حساب بانکی فعالی با این ارز تعریف نشده است', 'No active bank account in this currency')" />
+          </label>
+          <label class="wide">{{ t('حساب مقصد (انتقال گیرنده)', 'Destination account (the receiver)') }}
+            <SearchSelect v-model="form.transferToId" :options="transferToChoices" required :aria-label="t('حساب مقصد (انتقال گیرنده)', 'Destination account')"
+                          :none-text="t('حساب بانکی دیگری با همین ارز نیست', 'No other bank account in this currency')" />
+          </label>
+          <label>{{ t('سررسید (اختیاری)', 'Due date (optional)') }} <DateInput v-model="form.dueDate" placeholder="1405/09/30" :locale="locale" /></label>
+        </template>
+        <template v-else-if="form.method">
+          <label class="wide">{{ form.method === 'Cash' ? t('پرداخت از صندوق', 'Pay from cash desk') : t('پرداخت از حساب بانکی', 'Pay from bank account') }}
+            <SearchSelect v-model="form.payFromId" :options="payFromChoices" :empty-label="t('— هنگام پرداخت تعیین می‌شود —', '— decided at payment —')"
+                          :aria-label="t('پرداخت از', 'Pay from')" />
+          </label>
+          <label :class="{ req: form.method === 'PostDatedCheque' }"><span>{{ t('سررسید', 'Due date') }}<small v-if="dueHint" class="tr-due-hint"> – {{ dueHint }}</small></span>
+            <DateInput v-model="form.dueDate" placeholder="1405/09/30" :min="dueMin" :max="dueMax" :locale="locale" /></label>
+        </template>
+      </fieldset>
+      <div v-if="!readOnly" class="tr-buttons">
+        <button type="button" :disabled="saving" @click="savePayment">{{ t('ثبت نحوه پرداخت', 'Save payment method') }}</button>
+      </div>
+      <p v-if="message?.at === 'payment'" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
+    </section>
+    <NewBeneficiary v-if="addingBeneficiary" :api-base="apiBase" :locale="locale" :token="token" :banks="L.banks.value"
+                    @saved="beneficiaryAdded" @close="addingBeneficiary = false" />
   </form>
 </template>
 
@@ -475,7 +604,12 @@ onMounted(async () => {
 <style scoped>
 .tr-card-bad { color: #b42318; font-size: .78rem; }
 .full { grid-column: 1 / -1; }
-.tr-own-note { margin: 0; padding: .6rem .9rem; border: 1px solid #d5dff3; border-radius: 10px; background: #f1f5fd; color: #2b3850; font-size: .85rem; line-height: 1.9; }
+.tr-own-note { margin: .5rem 0 0; padding: .6rem .9rem; border: 1px solid #d5dff3; border-radius: 10px; background: #f1f5fd; color: #2b3850; font-size: .85rem; line-height: 1.9; }
 .tr-files { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
-.tr-files li { display: flex; gap: .5rem; align-items: center; }
+.tr-files li { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.tr-with-button { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }
+.tr-with-button > label { flex: 1 1 14rem; }
+.tr-payment { display: grid; gap: .5rem; margin-top: .75rem; padding-top: .75rem; border-top: 2px dashed #cbd2d9; }
+.tr-treasurer { margin: 0; color: #7a5200; font-weight: 600; font-size: .9rem; }
+.tr-bar { margin: 0; padding: .45rem .75rem; border-radius: 6px; background: #1d4ed8; color: #fff; font-size: 1rem; }
 </style>

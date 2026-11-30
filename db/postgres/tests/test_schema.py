@@ -1509,3 +1509,55 @@ def test_a_transfer_sheet_is_a_payment_kind_numbered_on_its_own(db):
                 with c.transaction():
                     c.execute(statement, args)
         c.rollback()
+
+
+
+
+def test_a_payment_request_waits_for_the_treasurer_without_a_payment_method(db):
+    # 057_requests_payment_method_by_treasurer.sql (owner, 29 Nov 2026; numbered 043 on pull request #27): the requester registers without «نحوه پرداخت», the treasurer
+    # completes it and the request is pending approval; requests registered before keep their method and become pending approval.
+    add = """INSERT INTO requests.payment_request (fiscal_year, id, number, request_date, requester_id, requester_name, beneficiary_id,
+                 beneficiary_detail_code, beneficiary_name, purpose_group_id, purpose_group_name, purpose, amount, currency, method, priority,
+                 transfer_account, state, recorded_by, payment_set_by)
+             VALUES (1405, %s, %s, '2026-11-29', %s, 'الف', %s, '300200', 'ب', %s, 'خرید', 'خرید', 1000, 'IRR', %s, 1, %s, %s, 'test', %s)"""
+    waiting, old = uuid.uuid4(), uuid.uuid4()
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE requests_svc")
+
+        def request(rid, number, method, state, transfer=None, set_by=None):
+            c.execute(add, (rid, number, uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), method, transfer, state, set_by))
+
+        request(waiting, 9001, None, "Registered")
+        request(uuid.uuid4(), 9002, "Cash", "PendingApproval", set_by="treasurer")
+        request(old, 9003, "Cash", "Registered")  # as registered before the two stages
+        for bad in (
+            lambda: request(uuid.uuid4(), 9004, None, "PendingApproval"),                                # pending approval needs a method
+            lambda: request(uuid.uuid4(), 9005, None, "Registered", transfer="IR460120000000003123456789"),  # nothing of a method without one
+            lambda: request(uuid.uuid4(), 9006, "Cash", "Waiting"),                                      # known states only
+            lambda: request(uuid.uuid4(), 9007, None, "Returned"),                                      # returned (QR4) with its reason
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                with c.transaction():
+                    bad()
+        # Answer to QJ1 (30 Nov 2026): the received cheque of «ثبت انتقال (خرج چک)» and the receiving company account of «نقل و انتقال بین
+        # بانک‌های شرکت» belong to «نحوه پرداخت» too, so a request without a method carries neither.
+        for column_values in (
+            "cheque_id = gen_random_uuid(), cheque_number = '445566', cheque_payer = 'فروشگاه آفتاب'",
+            "transfer_to_account_id = gen_random_uuid()",
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation) as refused:
+                with c.transaction():
+                    c.execute(f"UPDATE requests.payment_request SET {column_values} WHERE id = %s", (waiting,))
+            if column_values.startswith("cheque_id"):
+                assert refused.value.diag.constraint_name == "payment_request_method_when_needed"
+        c.execute("""UPDATE requests.payment_request SET state = 'Returned', return_reason = 'فاکتور ندارد', returned_by = 'treasurer'
+                     WHERE id = %s""", (waiting,))
+        c.execute("UPDATE requests.payment_request SET state = 'Registered' WHERE id = %s", (waiting,))
+        c.commit()
+
+    # Every start applies the scripts again: the older request becomes pending approval, the new one keeps waiting for the treasurer.
+    with psycopg.connect(db, autocommit=True) as c:
+        c.execute("SET ROLE treasury_owner")
+        c.execute((HERE / "057_requests_payment_method_by_treasurer.sql").read_text(encoding="utf-8"))
+        states = dict(c.execute("SELECT id, state FROM requests.payment_request WHERE id = ANY(%s)", ([waiting, old],)).fetchall())
+        assert states == {waiting: "Registered", old: "PendingApproval"}

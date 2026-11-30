@@ -80,8 +80,12 @@ export const OWN_TRANSFER = 'OwnAccountTransfer'
 /** What is sent in place of the beneficiary and the purpose group of such a request: requests-svc does not ask for them. */
 export const NO_ID = '00000000-0000-0000-0000-000000000000'
 
+
+/** States of a request (owner, 29 Nov 2026: registered by the requester, payment method by the treasurer, then approval). */
 export const stateNames: Record<string, [string, string]> = {
-  Registered: ['ثبت شده', 'Registered'], Approved: ['تایید شده', 'Approved'], Paid: ['پرداخت شده', 'Paid'], Cancelled: ['ابطال شده', 'Cancelled'],
+  Registered: ['در انتظار تعیین نحوهٔ پرداخت', 'Waiting for payment method'], PendingApproval: ['در حال تایید', 'Pending approval'],
+  Returned: ['عودت به درخواست کننده', 'Returned to the requester'],
+  Approved: ['تایید شده', 'Approved'], Paid: ['پرداخت شده', 'Paid'], Cancelled: ['ابطال شده', 'Cancelled'],
 }
 
 /**
