@@ -226,7 +226,7 @@ public sealed class IssuedInstrumentTests
     }
 
     [Fact]
-    public void An_issued_cheque_can_be_cancelled_with_a_reason_but_not_after_delivery()
+    public void An_issued_cheque_can_be_cancelled_with_a_reason_also_when_handed_back_after_delivery_QE12()
     {
         var cancelled = ChequeBeingIssued();
         cancelled.Issue(Guid.NewGuid(), "1", D("1405/08/10"), User);
@@ -237,7 +237,10 @@ public sealed class IssuedInstrumentTests
         var delivered = ChequeBeingIssued();
         delivered.Issue(Guid.NewGuid(), "2", D("1405/08/10"), User);
         delivered.Ticked().Deliver(D("1405/08/10"), User);
-        Assert.Equal("Instrument.InvalidTransition", Assert.Throws<DomainException>(() => delivered.Cancel(D("1405/08/11"), User, "x")).Code);
+        var group = Guid.NewGuid();
+        delivered.Cancel(D("1405/08/11"), User, "ذینفع چک را برگرداند", group);   // owner's answer to QE12 (29 Nov 2026)
+        Assert.Equal((InstrumentState.Cancelled, group), (delivered.State, delivered.History[^1].Details!.PurposeGroupId!.Value));
+        Assert.Equal("Instrument.InvalidTransition", Assert.Throws<DomainException>(() => delivered.Cancel(D("1405/08/12"), User, "x")).Code);
     }
 
     [Theory]

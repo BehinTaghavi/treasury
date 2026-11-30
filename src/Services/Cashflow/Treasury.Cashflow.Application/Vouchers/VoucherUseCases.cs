@@ -187,6 +187,11 @@ public sealed class VoucherUseCases(
     /// </summary>
     private async Task<Voucher?> ComputeStepAsync(Instrument cheque, int step, CancellationToken ct)
     {
+        if (cheque.Direction == InstrumentDirection.Issued && step >= 1 && step <= cheque.History.Count)
+        {
+            return await ComputeIssuedStepAsync(cheque, step, ct).ConfigureAwait(false);
+        }
+
         if (cheque.Direction != InstrumentDirection.Received || step < 1 || step > cheque.History.Count)
         {
             return null;
@@ -226,6 +231,30 @@ public sealed class VoucherUseCases(
 
         var template = await templates.GetAsync(ct).ConfigureAwait(false);
         return ReceiptVouchers.ForStep(cheque, step, bank, endorsement, template, receiptAccount);
+    }
+
+    /// <summary>
+    /// Steps of an issued cheque after its payment sheet (whose voucher books the issue): the delivery of a current cheque drawn from the
+    /// backup account (owner's answer to QE4) and the cancellation of a cheque (answer to QE12: the reverse of its pair on the sheet).
+    /// </summary>
+    private async Task<Voucher?> ComputeIssuedStepAsync(Instrument cheque, int step, CancellationToken ct)
+    {
+        var entry = cheque.History[step - 1];
+        async Task<LedgerSide> SideAsync(Guid? id) =>
+            id is { } x && await bankAccounts.GetAsync(x, ct).ConfigureAwait(false) is { } f ? new LedgerSide(f.LedgerAccountCode, f.Detail1Code) : new LedgerSide(null, null);
+        if (entry.Action == InstrumentAction.Deliver && entry.Details?.AccountId is { } backup)
+        {
+            return PaymentVouchers.ForBackupDraw(cheque, entry.Date, await SideAsync(cheque.BankAccountId).ConfigureAwait(false), await SideAsync(backup).ConfigureAwait(false));
+        }
+
+        if (entry.Action == InstrumentAction.Cancel && entry.Details?.PurposeGroupId is { } groupId)
+        {
+            var group = await reference.PurposeGroupAsync(groupId, ct).ConfigureAwait(false);
+            var template = await templates.GetAsync(ct).ConfigureAwait(false);
+            return PaymentVouchers.ForCancelledIssue(cheque, entry.Date, await SideAsync(cheque.BankAccountId).ConfigureAwait(false), group?.LedgerAccountCode, template);
+        }
+
+        return null;
     }
 
     private Task<Result<Guid>> Run(string key, Func<CancellationToken, Task<Result<Guid>>> work, CancellationToken ct) =>

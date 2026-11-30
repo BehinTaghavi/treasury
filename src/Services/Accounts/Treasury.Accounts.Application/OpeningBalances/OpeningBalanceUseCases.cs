@@ -17,7 +17,8 @@ public sealed record OpeningBalanceEntry(Guid Id, string Date, decimal Amount, d
 
 /// <summary>A balance carried from an earlier year (no entry for this year).</summary>
 /// <param name="FromYear">The year whose entry is carried.</param>
-public sealed record CarriedBalance(int FromYear, decimal Amount, decimal? RialEquivalent);
+/// <param name="Date">The date that entry holds on (cashflow-svc adds the movements recorded since, for the balance of a payment form).</param>
+public sealed record CarriedBalance(int FromYear, decimal Amount, decimal? RialEquivalent, string? Date = null);
 
 /// <summary>One account's opening balance for a year: entered, carried from an earlier year, or neither.</summary>
 public sealed record OpeningBalanceView(BalanceAccountKind Kind, Guid AccountId, OpeningBalanceEntry? Entry, CarriedBalance? Carried);
@@ -97,7 +98,7 @@ public sealed class OpeningBalanceUseCases(
                     }
 
                     var latest = g.OrderByDescending(b => b.FiscalYear).First();
-                    return new OpeningBalanceView(g.Key.AccountKind, g.Key.AccountId, null, new(latest.FiscalYear, latest.Amount, latest.RialEquivalent));
+                    return new OpeningBalanceView(g.Key.AccountKind, g.Key.AccountId, null, new(latest.FiscalYear, latest.Amount, latest.RialEquivalent, latest.Date.ToJalaliString()));
                 })
                 .ToList(), cancellationToken);
 

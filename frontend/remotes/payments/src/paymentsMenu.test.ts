@@ -3,11 +3,14 @@ import { menuItems } from '@treasury/ui-kit'
 import { paymentsMenu } from './paymentsMenu'
 
 describe('menu of «پرداخت‌ها» (its own micro-frontend since 29 Nov 2026)', () => {
-  it('offers «ثبت انتقال (خرج چک)» and the two transfer screens of report no. 7', () => {
+  it('offers the payment of requests, the transfers between the company accounts and the petty cash', () => {
     expect(menuItems(paymentsMenu).map(i => i.title[0])).toEqual([
-      'ثبت انتقال (خرج چک)', 'پرداخت چک – نقل و انتقال (انتقال دهنده)', 'انتقال الکترونیکی بین بانک‌های شرکت',
+      'درخواست‌های وجه آماده پرداخت', 'پرداخت از طریق چک', 'پرداخت نقدی از صندوق', 'پرداخت سفته', 'نقل و انتقال و کارت به کارت',
+      'ثبت انتقال (خرج چک)', 'فهرست برگ‌های پرداخت',
+      'پرداخت چک – نقل و انتقال (انتقال دهنده)', 'انتقال الکترونیکی بین بانک‌های شرکت',
+      'ثبت پرداخت‌های تنخواه گردان',
     ])
-    expect(new Set(menuItems(paymentsMenu).map(i => i.id)).size).toBe(3)
+    expect(new Set(menuItems(paymentsMenu).map(i => i.id)).size).toBe(10)
   })
   it('names every group and screen in both languages', () => {
     for (const g of paymentsMenu) {

@@ -105,7 +105,9 @@ public sealed record InstrumentView(
     DateTimeOffset? SayadRegisteredAt = null,
     string? SayadRegisteredBy = null,
     bool CanChangeSayadRegistration = false,
-    bool AsReceived = false)
+    bool AsReceived = false,
+    Guid? BankAccountId = null,
+    Guid? PaymentId = null)
 {
     /// <param name="today">Today's date, to mark «سررسید چک» (owner, 18 Nov 2026); without it the mark stays off.</param>
     public static InstrumentView From(Instrument i, FiscalDate? today = null) => new(
@@ -131,7 +133,7 @@ public sealed record InstrumentView(
         i.Amount.RateToRial,
         i.ReceiptId,
         i.IsPostDated,
-        i.Direction == InstrumentDirection.Received ? i.Details : null,
+        i.Direction == InstrumentDirection.Received || i.Kind.IsNote() ? i.Details : null,
         i.CollectionAccountId,
         i.Counterparty.DetailCode,
         today is { } t && i.HasReachedDueDate(t),
@@ -143,7 +145,9 @@ public sealed record InstrumentView(
         i.SayadRegistration?.UserId,
         i.CanChangeSayadRegistration,
         // «ویرایش» of its receipt can still correct or remove it (answer to Q60): in the cash desk, no step recorded.
-        i.IsAsReceived);
+        i.IsAsReceived,
+        i.BankAccountId,
+        i.PaymentId);
 }
 
 public sealed record IssuedChequeView(Guid InstrumentId, string SheetNumber, long RemainingSheets, bool ChequeBookStillActive);

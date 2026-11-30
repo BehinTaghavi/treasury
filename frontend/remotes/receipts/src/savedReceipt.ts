@@ -4,7 +4,7 @@
  * cancelled), or null while the receipt can be corrected. A cheque on which a step was recorded stays as it is; the other cheques of
  * its receipt are still corrected and removed (owner's answer to Q60, 19 Nov 2026).
  */
-import type { NoteChecks, NoteTerms } from './notes'
+import type { NoteChecks, NoteTerms } from '@treasury/cashflow-ui/notes'
 
 export interface SavedInstrument {
   /** Still as it was received: in the cash desk, no step recorded. Only then does «ویرایش» of its receipt correct or remove it (answer to Q60). */
