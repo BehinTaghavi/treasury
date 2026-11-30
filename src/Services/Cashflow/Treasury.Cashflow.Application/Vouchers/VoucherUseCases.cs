@@ -66,7 +66,8 @@ public sealed class VoucherUseCases(
         unitOfWork.ExecuteAsync(async ct =>
         {
             var receipt = await receipts.GetAsync(receiptId, ct).ConfigureAwait(false);
-            if (receipt is null)
+            // A deleted receipt («حذف شده») has no voucher: it was deleted before one was confirmed.
+            if (receipt is null || receipt.State == ReceiptState.Deleted)
             {
                 return null;
             }
@@ -84,6 +85,11 @@ public sealed class VoucherUseCases(
         {
             var receipt = await receipts.GetAsync(receiptId, ct).ConfigureAwait(false)
                 ?? throw new DomainException("Receipt.NotFound", "The receipt was not found.");
+            if (receipt.State == ReceiptState.Deleted)
+            {
+                throw new DomainException("Receipt.Deleted", "The receipt was deleted.");
+            }
+
             if (receipt.State == ReceiptState.Cancelled)
             {
                 throw new DomainException("Voucher.SourceCancelled", "The receipt is cancelled.");
@@ -151,9 +157,13 @@ public sealed class VoucherUseCases(
         LedgerSide? side = null;
         if (receipt.AccountId is { } accountId)
         {
-            var fact = receipt.AccountKind == ReceiptAccountKind.CashDesk
-                ? await accounts.CashDeskAsync(accountId, ct).ConfigureAwait(false)
-                : await accounts.BankAccountAsync(accountId, ct).ConfigureAwait(false);
+            var fact = receipt.AccountKind switch
+            {
+                ReceiptAccountKind.CashDesk => await accounts.CashDeskAsync(accountId, ct).ConfigureAwait(false),
+                // «واریز به کارت بانک»: the petty cash's account with its holder's تفصیل, or the company card's own (answers to Q68, Q69).
+                { } kind when kind.IsCard() => await accounts.CardAsync(kind, accountId, ct).ConfigureAwait(false),
+                _ => await accounts.BankAccountAsync(accountId, ct).ConfigureAwait(false),
+            };
             side = new LedgerSide(fact?.LedgerAccountCode, fact?.DetailCode);
         }
 
@@ -161,7 +171,7 @@ public sealed class VoucherUseCases(
         if (receipt.ReplacedInstrumentId is { } oldId && await instruments.GetAsync(oldId, ct).ConfigureAwait(false) is { } old)
         {
             var step = old.History.LastOrDefault(h => h.Action == InstrumentAction.Replace && h.Details?.ReceiptId == receipt.Id);
-            replacement = new Replacement(old, step?.From ?? InstrumentState.InCashDesk);
+            replacement = new Replacement(old, step?.From ?? InstrumentState.Cancelled);
         }
 
         var group = await reference.PurposeGroupAsync(receipt.PurposeGroupId, ct).ConfigureAwait(false);
@@ -177,6 +187,11 @@ public sealed class VoucherUseCases(
     /// </summary>
     private async Task<Voucher?> ComputeStepAsync(Instrument cheque, int step, CancellationToken ct)
     {
+        if (cheque.Direction == InstrumentDirection.Issued && step >= 1 && step <= cheque.History.Count)
+        {
+            return await ComputeIssuedStepAsync(cheque, step, ct).ConfigureAwait(false);
+        }
+
         if (cheque.Direction != InstrumentDirection.Received || step < 1 || step > cheque.History.Count)
         {
             return null;
@@ -216,6 +231,30 @@ public sealed class VoucherUseCases(
 
         var template = await templates.GetAsync(ct).ConfigureAwait(false);
         return ReceiptVouchers.ForStep(cheque, step, bank, endorsement, template, receiptAccount);
+    }
+
+    /// <summary>
+    /// Steps of an issued cheque after its payment sheet (whose voucher books the issue): the delivery of a current cheque drawn from the
+    /// backup account (owner's answer to QE4) and the cancellation of a cheque (answer to QE12: the reverse of its pair on the sheet).
+    /// </summary>
+    private async Task<Voucher?> ComputeIssuedStepAsync(Instrument cheque, int step, CancellationToken ct)
+    {
+        var entry = cheque.History[step - 1];
+        async Task<LedgerSide> SideAsync(Guid? id) =>
+            id is { } x && await bankAccounts.GetAsync(x, ct).ConfigureAwait(false) is { } f ? new LedgerSide(f.LedgerAccountCode, f.Detail1Code) : new LedgerSide(null, null);
+        if (entry.Action == InstrumentAction.Deliver && entry.Details?.AccountId is { } backup)
+        {
+            return PaymentVouchers.ForBackupDraw(cheque, entry.Date, await SideAsync(cheque.BankAccountId).ConfigureAwait(false), await SideAsync(backup).ConfigureAwait(false));
+        }
+
+        if (entry.Action == InstrumentAction.Cancel && entry.Details?.PurposeGroupId is { } groupId)
+        {
+            var group = await reference.PurposeGroupAsync(groupId, ct).ConfigureAwait(false);
+            var template = await templates.GetAsync(ct).ConfigureAwait(false);
+            return PaymentVouchers.ForCancelledIssue(cheque, entry.Date, await SideAsync(cheque.BankAccountId).ConfigureAwait(false), group?.LedgerAccountCode, template);
+        }
+
+        return null;
     }
 
     private Task<Result<Guid>> Run(string key, Func<CancellationToken, Task<Result<Guid>>> work, CancellationToken ct) =>

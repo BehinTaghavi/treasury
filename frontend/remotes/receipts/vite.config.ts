@@ -16,6 +16,7 @@ export default defineConfig({
       dts: false,
       exposes: {
         './Receipts': './src/Receipts.vue',
+        // «پرداخت‌ها» is a micro-frontend of its own since 29 Nov 2026 (remotes/payments); the screens both share are @treasury/cashflow-ui.
       },
       shared: {
         vue: { singleton: true, requiredVersion: '^3.5.0' },

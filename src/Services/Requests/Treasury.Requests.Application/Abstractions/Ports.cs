@@ -1,3 +1,4 @@
+using Treasury.BuildingBlocks.Domain;
 using Treasury.Requests.Domain.PaymentRequests;
 
 namespace Treasury.Requests.Application.Abstractions;
@@ -21,8 +22,21 @@ public interface IPaymentRequestRepository
     /// <summary>The content of one scan of a request; null when unknown.</summary>
     Task<(RequestAttachment File, byte[] Content)?> GetFileAsync(Guid requestId, Guid fileId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Dates of the neighbours of request <paramref name="number"/> in <paramref name="fiscalYear"/> (cancelled ones included, as they
+    /// keep their numbers): the latest date among lower numbers and the earliest among higher ones. Without a number: the latest date
+    /// of the year (a new request comes after all of them).
+    /// </summary>
+    Task<(FiscalDate? Before, FiscalDate? After)> NeighbourDatesAsync(int fiscalYear, int? number, CancellationToken cancellationToken);
+
     /// <summary>Requests of a year, newest first; in one state or all.</summary>
     Task<IReadOnlyList<PaymentRequest>> ListAsync(int fiscalYear, PaymentRequestState? state, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The request of any year, registered or approved, that hands on this received cheque («ثبت انتقال»); null when none. A cheque is
+    /// promised to one request at a time.
+    /// </summary>
+    Task<PaymentRequest?> OpenRequestOfChequeAsync(Guid instrumentId, CancellationToken cancellationToken);
 }
 
 /// <summary>Answered by reference-svc over its API (ADR 0001); null when unknown. Unreachable: DomainException "Reference.Unavailable".</summary>
@@ -44,6 +58,13 @@ public interface IPayFromLookup
     Task<PayFromFact?> BankAccountAsync(Guid id, CancellationToken cancellationToken);
 
     Task<PayFromFact?> CashDeskAsync(Guid id, CancellationToken cancellationToken);
+}
+
+/// <summary>Answered by cashflow-svc over its API (ADR 0001); null when unknown. Unreachable: DomainException "Cashflow.Unavailable".</summary>
+public interface IReceivedChequeLookup
+{
+    /// <summary>A received cheque, for a request of the kind «ثبت انتقال (خرج چک)» (owner, 19 Nov 2026).</summary>
+    Task<ReceivedChequeFact?> ChequeAsync(Guid id, CancellationToken cancellationToken);
 }
 
 public interface ICurrentUser

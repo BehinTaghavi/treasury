@@ -46,13 +46,47 @@ public enum FixedAccount
 
     /// <summary>«سفته های در جریان وصول»: notes at the bank for collection, with the bank account's تفصیل (owner's table «واگذاری سفته به بانک»).</summary>
     NotesInCollection,
+
+    /// <summary>
+    /// «وجوه در راه»: money on its way between two bank accounts of the company (owner's report no. 7, 20 Nov 2026): debited when the
+    /// transfer cheque is issued («بدهکار: وجوه در راه، بستانکار: بانک انتقال دهنده»), credited when it is received («بدهکار: چک نزد
+    /// صندوق، بستانکار: وجوه در راه»).
+    /// </summary>
+    FundsInTransit,
+
+    /// <summary>
+    /// «هزینه کارمزد خدمات بانکی»: one general expense account of the company (a معین or معین در معین among the financial expenses),
+    /// debited with the bank's fee of a transfer (owner, 21 Nov 2026, answer to Q77: «مانند مطالبات سوخت شده یک حساب عمومی»).
+    /// </summary>
+    BankFees,
+
+    /// <summary>
+    /// «اسناد پرداختنی»: post-dated cheques and ordinary notes the company issued, with the beneficiary's تفصیل, until their due date
+    /// (owner, 21 Nov 2026, answer to Q81: «حساب اسناد پرداختنی بستانکار تا سررسید چک»; his tables «پرداخت چک مدت دار» and «پرداخت سفته عادی»).
+    /// </summary>
+    NotesPayable,
+
+    /// <summary>«چک انتظامی به عهده شرکت»: guarantee cheques the company issued (owner's table «پرداخت چک انتظامی»).</summary>
+    GuaranteeChequesByCompany,
+
+    /// <summary>«سفته انتظامی به عهده شرکت»: guarantee notes the company issued (owner's table «پرداخت سفته انتظامی»).</summary>
+    GuaranteeNotesByCompany,
 }
 
-/// <summary>A cheque receipt that replaces a cheque: the old cheque and where it was when replaced (owner's item 14 (d)).</summary>
+/// <summary>
+/// A cheque receipt that replaces a cheque: the old cheque and where it was when replaced. Since the owner's answer to Q62 (19 Nov
+/// 2026) that is always «ابطال شده»; replacements recorded before it came straight from the cash desk, a bounce or the legal action.
+/// </summary>
 public sealed record Replacement(Instrument Old, InstrumentState From);
 
 /// <summary>What reference-svc says about a ledger account (copy of the accounting system's chart).</summary>
-public sealed record LedgerAccountFact(string Code, string Name, bool IsPostable, bool IsActive);
+/// <param name="Detail1Types">The types of تفصیل the account takes as its first تفصیل (set in the accounting system or on the chart
+/// page); empty or null: the account has no تفصیل.</param>
+public sealed record LedgerAccountFact(string Code, string Name, bool IsPostable, bool IsActive, IReadOnlyList<string>? Detail1Types = null)
+{
+    /// <summary>The account is one "with تفصیل": a voucher line on it names a تفصیل of one of its types.</summary>
+    public bool TakesDetail => Detail1Types is { Count: > 0 };
+}
 
 /// <summary>An account side taken from a purpose group, cash desk or bank account: its معین and تفصیل.</summary>
 public sealed record LedgerSide(string? AccountCode, string? DetailCode);
@@ -127,9 +161,11 @@ public static class ReceiptVouchers
     /// نفع شرکت» for guarantee notes.
     /// </summary>
     /// <param name="account">The cash desk or bank account of a cash or bank receipt; null for cheques.</param>
-    /// <param name="replacement">A replacement (تعویض): Dr «اسناد نزد صندوق» for each new cheque / Cr the old cheque where it was («اسناد نزد
-    /// صندوق», if bounced «اسناد واخواست شده», in legal action «اسناد واخواست شده حقوقی شده»); a difference in amount (answer to Q31)
-    /// goes to the purpose group, with the payer.</param>
+    /// <param name="replacement">A replacement (تعویض). The old cheque was cancelled first (owner's answer to Q62, 19 Nov 2026), and its
+    /// cancellation moved it to «مطالبات سوخت شده» (his voucher table, «ابطال چک دریافتنی»), so the replacement takes it out of there:
+    /// Dr «اسناد نزد صندوق» for each new cheque / Cr «مطالبات سوخت شده» for the old cheque; a difference in amount (answer to Q31) goes to
+    /// the purpose group, with the payer (confirmed by the owner, 20 Nov 2026, answer to Q64). A replacement recorded before that rule credits the
+    /// account the old cheque was in («اسناد نزد صندوق», «اسناد واخواست شده», «اسناد واخواست شده حقوقی شده»).</param>
     public static Voucher ForReceipt(Receipt receipt, IReadOnlyList<Instrument> instruments, LedgerSide? account, string? purposeGroupAccount, VoucherTemplate template,
         Replacement? replacement = null)
     {
@@ -145,7 +181,7 @@ public static class ReceiptVouchers
             {
                 var (foreign, currency) = Foreign(i);
                 lines.Add(Fixed(true, template, FixedAccount.ChequesInCashDesk, payer, i.Amount.ToRial(),
-                    $"چک {i.Number} {i.BankName} سررسید {i.DueDate?.ToJalaliString()} – تعویض چک {old.Number} – {receipt.Payer.DisplayName}", foreign, currency));
+                    $"{receipt.Purpose} – چک {i.Number} {i.BankName} سررسید {i.DueDate?.ToJalaliString()} – تعویض چک {old.Number} – {receipt.Payer.DisplayName}", foreign, currency));
             }
 
             var (oldForeign, oldCurrency) = Foreign(old);
@@ -164,7 +200,8 @@ public static class ReceiptVouchers
         {
             foreach (var i in instruments)
             {
-                var text = $"{Name(i)} – {receipt.Payer.DisplayName}";
+                // Owner's report no. 6, item 4: the purpose chosen on the receipt is written, as it is, in the description of each cheque.
+                var text = $"{receipt.Purpose} – {Name(i)} – {receipt.Payer.DisplayName}";
                 var (foreign, currency) = Foreign(i);
                 if (i.Kind.IsGuarantee())
                 {
@@ -310,9 +347,12 @@ public static class ReceiptVouchers
                         new VoucherLine(true, receiptAccount, payer, amount, back),
                         Fixed(false, template, FixedAccount.ChequesInCashDesk, payer, amount, back));
             case InstrumentAction.Endorse:
-                return Pair($"خرج {Word(cheque)}", cheque, e.Date,
-                    new VoucherLine(true, endorsement?.AccountCode, endorsement?.DetailCode, amount, Text(cheque, $"خرج به {e.Details?.PartyName} – {e.Details?.Purpose}")),
-                    Fixed(false, template, FixedAccount.ChequesInCashDesk, payer, amount, Text(cheque, $"خرج به {e.Details?.PartyName}")));
+                // Owner, 19 Nov 2026: the step is called «ثبت انتقال (خرج چک)» for a cheque (it is transferred in Sayad); a note is «خرج سفته».
+                // Dr the payment purpose group's account · receiver / Cr «اسناد نزد صندوق» · payer (manual «خرج چک»; template row added).
+                var spend = cheque.Kind.IsNote() ? "خرج" : "ثبت انتقال (خرج)";
+                return Pair(cheque.Kind.IsNote() ? "خرج سفته" : "ثبت انتقال چک (خرج چک)", cheque, e.Date,
+                    new VoucherLine(true, endorsement?.AccountCode, endorsement?.DetailCode, amount, Text(cheque, $"{spend} به {e.Details?.PartyName} – {e.Details?.Purpose}")),
+                    Fixed(false, template, FixedAccount.ChequesInCashDesk, payer, amount, Text(cheque, $"{spend} به {e.Details?.PartyName}")));
             case InstrumentAction.RecordEndorsementReturned:
                 return Pair($"برگشت {Word(cheque)} خرج شده", cheque, e.Date,
                     Fixed(true, template, FixedAccount.ProtestedCheques, payer, amount, Text(cheque, $"برگشت خرج – {Notice(cheque)} {e.Reference}")),
@@ -325,12 +365,14 @@ public static class ReceiptVouchers
     /// <summary>
     /// The fixed account a received cheque is kept in while the company holds it: «اسناد واخواست شده حقوقی شده» in legal action,
     /// «اسناد واخواست شده» once bounced, otherwise «اسناد نزد صندوق» (in the cash desk, registered in Sayad or back from the bank). The
-    /// next step that takes the cheque out (replacement, cancellation, legal action) credits it.
+    /// next step that takes the cheque out (cancellation, legal action) credits it. A cancelled cheque sits in «مطالبات سوخت شده»
+    /// (its cancellation's debit), which its replacement credits (owner's answer to Q62).
     /// </summary>
     public static FixedAccount AccountOf(InstrumentState? state) => state switch
     {
         InstrumentState.InLegal => FixedAccount.ProtestedChequesInLegal,
         InstrumentState.Bounced => FixedAccount.ProtestedCheques,
+        InstrumentState.Cancelled => FixedAccount.BadDebts,
         _ => FixedAccount.ChequesInCashDesk,
     };
 
@@ -388,6 +430,7 @@ public static class ReceiptVouchers
         ReceiptKind.Cash => "دریافت نقدی",
         ReceiptKind.BankDeposit => "واریز به حساب",
         ReceiptKind.Notes => "دریافت سفته",
+        ReceiptKind.CardDeposit => "واریز به کارت بانک",
         _ => "دریافت چک",
     };
 
@@ -399,6 +442,19 @@ public enum VoucherSource
 {
     Receipt,
     ChequeStep,
+
+    /// <summary>
+    /// A transfer between two bank accounts of the company: step 0 is the voucher of an electronic transfer, or of the payment side of
+    /// a cheque transfer («انتقال دهنده»); step 1 the voucher of its receipts side («انتقال گیرنده»); step 2 the maturity of a post-dated
+    /// cheque; steps 3 and 4 the payer's and the receiver's side of a cancelled cheque.
+    /// </summary>
+    Transfer,
+
+    /// <summary>A payment sheet («برگ پرداخت»): cheques, cash or notes paid on an approved payment request; step 0.</summary>
+    Payment,
+
+    /// <summary>A petty cash statement («ثبت پرداخت های تنخواه گردان»); step 0.</summary>
+    PettyCash,
 }
 
 /// <summary>
