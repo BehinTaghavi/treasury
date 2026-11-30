@@ -127,6 +127,15 @@ public sealed class TransferPostgresTests : IDisposable
         Assert.NotNull(deleted.DeletedAt);
         Assert.Equal(1L, await _db.ScalarAsync<long>("SELECT count(*) FROM cashflow.bank_transfer WHERE id = @id AND state = 'Deleted'", ("id", b.Value)));
         Assert.True((await _transfers.RecordElectronicAsync(new(Key(), Pol(3 * Milliard, TransferChannel.InPerson)), CancellationToken.None)).IsSuccess);
+
+        // Owner's report no. 2 on the cloud treasury, item 12: electronic transfers count in both accounts' turnover — out of the source
+        // with the bank's fee, into the destination; the deleted one does not count.
+        var movements = new PostgresBalanceMovements();
+        Task<Treasury.Cashflow.Domain.Balances.BalanceMovement> Moved(Guid account) => new PostgresUnitOfWork(_dataSource).ExecuteAsync(ct => movements.SinceAsync(
+            Treasury.Cashflow.Domain.Balances.BalanceAccountKind.BankAccount, account, Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali("1405/01/01"),
+            Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali(Today), ct), CancellationToken.None);
+        Assert.Equal(new Treasury.Cashflow.Domain.Balances.BalanceMovement(0, 5 * Milliard + 24_000), await Moved(_source));
+        Assert.Equal(new Treasury.Cashflow.Domain.Balances.BalanceMovement(5 * Milliard, 0), await Moved(_destination));
     }
 
     [Fact]

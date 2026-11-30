@@ -44,7 +44,7 @@ const deskChoices = computed<Choice[]>(() => L.desks.value.filter(d => d.isActiv
 const desk = computed(() => L.desks.value.find(d => d.id === deskId.value))
 const foreign = computed(() => !!request.value && request.value.currency !== 'IRR')
 watch(request, r => {
-  collective.value = []
+  collective.value = []; hasCollective.value = !!request.value?.hasMainBeneficiaries
   adjustments.value = []
   amount.value = r ? String(remainingOf(r)) : ''
   // The cash desk named on the request («پرداخت از حساب بانکی / صندوق»), when there is one.
@@ -54,7 +54,7 @@ watch(request, r => {
 
 function body(): { body: Record<string, unknown> } | { error: string } {
   if (!request.value) return { error: 'Payment.RequestRequired' }
-  if (request.value.hasMainBeneficiaries && !collective.value.length) return { error: 'Payment.CollectiveRequired' }
+  if (hasCollective.value && !collective.value.length) return { error: 'Payment.CollectiveRequired' }
   if (!normaliseJalali(date.value)) return { error: 'FiscalDate.Invalid' }
   if (!deskId.value) return { error: 'Payment.CashDeskRequired' }
   if (parseAmount(amount.value) === null) return { error: 'Money.NotPositive' }
@@ -70,6 +70,8 @@ function body(): { body: Record<string, unknown> } | { error: string } {
 
 /** Declared before the watchers that read them. */
 const collective = ref<CollectiveRow[]>([])
+/** «پرداخت جمعی دارد» of this sheet: starts as the request says, changeable here (owner's report no. 2 on the cloud treasury, item 10). */
+const hasCollective = ref(false)
 const adjustments = ref<AdjustmentRow[]>([])
 const preview = ref<Voucher | null>(null)
 const previewHint = ref('')
@@ -144,8 +146,8 @@ onMounted(async () => {
       <label class="wide3">{{ t('مبلغ به حروف', 'In words') }} <span class="tr-box">{{ amountInWords(parseAmount(amount) ?? 0) }} {{ foreign ? request?.currency : t('ریال', 'Rial') }}</span></label>
       <label class="wide3">{{ t('توضیحات', 'Remarks') }} <textarea v-model="note" rows="2" maxlength="500" /></label>
     </fieldset>
-    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" :has-main-beneficiaries="request.hasMainBeneficiaries"
-                   :total="parseAmount(amount) ?? 0" :groups="L.groups.value" :ledger="L.ledger.value" :search-details="(text, keep) => L.searchDetails(text, keep)" />
+    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" v-model:has-collective="hasCollective" :beneficiaries="L.beneficiaries.value"
+                   :total="parseAmount(amount) ?? 0" :groups="L.groups.value" :ledger="L.ledger.value" />
     <BalanceBar :api="api" kind="CashDesk" :account-id="deskId" :title="desk?.name" :amount="parseAmount(amount) ?? 0" :currency="desk?.currencyCode"
                 :locale="locale" :refresh-key="savedCount" />
 

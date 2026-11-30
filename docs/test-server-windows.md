@@ -83,6 +83,8 @@ The **Receipts** area (دریافت‌ها), Basic Information, payment requests
 
 14. **Company name and logo:** open **اطلاعات پایه** → **مشخصات شرکت**, type the company's name, choose the city of the legal address, choose the scanned logo file (PNG or JPEG, at most 1 MB) and press **ثبت**. The name and logo then appear at the top of every screen. On the same page you can fill in the address, the legal address with its postal code, and the company's official details (شناسه ملی, کد اقتصادی, شماره ثبت, تلفن, آدرس سایت, ایمیل); all are optional and will be printed at the top of forms later.
 
+15. **Report no. 2 on the cloud treasury** (30 Nov 2026): (a) **درخواست وجه** → choose «چک روز (نقدی)» and open the calendar beside **سررسید**: only today and tomorrow can be picked; with «چک مدت دار» only the day after tomorrow or later. (b) **اطلاعات پایه → ذینفعان / متعهدین / ضامنین** → **جدید**, tick **ذینفع** and try to save without the bank, branch, account number or Sheba: each is asked for (a guarantor only may leave them empty). (c) **پرداخت‌ها → پرداخت نقدی از صندوق**, choose a request: the box **پرداخت جمعی دارد** at the bottom starts as the request says; tick or untick it, and pick the main beneficiaries from the list (your beneficiaries of Basic Information). (d) Choose the cash desk or bank account: the blue bar shows at its left the opening balance, «گردش بدهکار تاکنون», «گردش بستانکار تاکنون» and «مانده تاکنون».
+
 Anything that behaves differently from how your company works, or from the old program, is exactly what Claude needs to hear.
 Write it down in plain words (Farsi is fine), with a screenshot if you can.
 

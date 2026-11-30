@@ -39,10 +39,13 @@ By 15 Nov 2026 eight pull requests were merged into `main`. The CI run of the la
 - **Question numbers:** the payment questions QP1–QP17 of #24 are now **QE1–QE17** (QP1–QP9 are the questions on permissions); your answers are unchanged.
 - **Try it:** download the branch of this pull request, start it as usual, then follow step 13 of `docs/test-server-windows.md`.
 
-**30 Nov 2026, waiting for review (branch `claude/nice-gates-qhes7m`, built on #23) — the owner's report no. 2 on the cloud treasury (7 items):**
-- **Item 1 is built: the due date of a cheque on a payment request.** With «چک روز (نقدی)» the calendar lets you pick only today or tomorrow; with «چک مدت دار» only the day after tomorrow or later. The label says which («امروز یا فردا», «از … به بعد»), and the service refuses any other date.
-- **Try it:** «درخواست وجه» → «درخواست وجه جدید» → «نوع پرداخت»: «چک روز (نقدی)» → open the calendar beside «سررسید». Then choose «چک مدت دار» and open it again.
-- **Items 2–7 wait for your answers** QW1–QW9 in `docs/domain/open-questions.fa.md`: the status «در دست تکمیل نحوه پرداخت», the home page with its seven lists and «چک بلاک شده», the archive of deleted and cancelled forms, the warning, «برداشتن تایید». Proposed first: join #23 and #24 into one branch (QW9).
+**30 Nov 2026, waiting for review (branch `claude/nice-gates-qhes7m`, built on the join #25) — the owner's report no. 2 on the cloud treasury (12 items):**
+- **Item 1, due date of a cheque on a payment request:** with «چک روز (نقدی)» the calendar offers only today or tomorrow, with «چک مدت دار» only the day after tomorrow or later; the service refuses any other date.
+- **Item 8, beneficiaries:** bank, branch, account number and Sheba are required (with the national code or ID) for anyone ticked «ذینفع»; obligors and guarantors only may leave them empty.
+- **Items 10 and 11, collective payments:** each payment form has its own tick «پرداخت جمعی دارد» — it starts as the request says and can be changed — and the main beneficiaries are chosen from «ذینفعان» of Basic Information.
+- **Item 12, balance bar:** at its far left, the opening balance, «گردش بدهکار تاکنون» (with the opening balance), «گردش بستانکار تاکنون» and «مانده تاکنون»; electronic transfers between the company's accounts now count in both balances.
+- **Your answers QW1–QW9 are recorded;** items 2–7 (status «در دست تکمیل», approval of payment with «برداشتن تایید», blocked cheques, the home page with its lists, the warning) come next. **Item 9** did not happen when we tried it: question QW10.
+- **Try it:** step 15 of `docs/test-server-windows.md`.
 
 **29 Nov 2026, waiting for review (branch `claude/admiring-meitner-u01x3a`) — «خرج چک» and the bank transfers are back, «پرداخت‌ها» is a micro-frontend of its own, the accounting system's microphone:**
 - **Why «ثبت انتقال (خرج چک)» and «نقل و انتقال» had disappeared:** pull requests #15, #17, #18 and #19 (reports 6 and 7) were merged into one another, but that chain never reached `main`, and report no. 8 was built on top of it. The test server of 19–22 Nov ran the chain; the cloud treasury runs `main`. This branch joins the chain, report no. 8 and #22 into `main`: «ثبت انتقال (خرج چک)», the transfers between the company's bank accounts, «واریز به کارت بانک», the new look and the permission holders are all there again. Databases made by either side upgrade on start.

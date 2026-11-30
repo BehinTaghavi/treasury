@@ -1,25 +1,28 @@
 <script setup lang="ts">
 /**
  * Two optional parts at the bottom of a payment form (owner's answers to QE7 and QE8, 29 Nov 2026):
- * - «ثبت پرداختهای جمعی»: when the request says «ذینفعان اصلی دارد», what its beneficiary passed on to each main beneficiary; the rows add
- *   up to what the sheet debits, and each debits its purpose group with its main beneficiary.
+ * - «ثبت پرداختهای جمعی»: what the beneficiary passes on to each main beneficiary; the rows add up to what the sheet debits, and each
+ *   debits its purpose group with its main beneficiary. The tick «پرداخت جمعی دارد» is the sheet's own: it starts as the request says
+ *   and can be changed on each payment, and the main beneficiaries are chosen from the beneficiaries of Basic Information (owner's
+ *   report no. 2 on the cloud treasury, items 10 and 11).
  * - «کسورات و اضافات»: extra voucher lines (e.g. 9 % VAT debited, 3 % withholding tax credited); the purpose group's debit takes the rest.
  * The parent sends both with the sheet; the voucher under the form shows the result.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 import { formatAmount, parseAmount, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
-import type { Detail, LedgerAccount, PurposeGroup } from '@treasury/cashflow-ui/lookups'
+import type { LedgerAccount, Party, PurposeGroup } from '@treasury/cashflow-ui/lookups'
 
-export interface CollectiveRow { key: number; detailCode: string; groupId: string; purpose: string; amount: string; ref1: string; ref2: string; found: Detail[] }
+export interface CollectiveRow { key: number; detailCode: string; groupId: string; purpose: string; amount: string; ref1: string; ref2: string }
 export interface AdjustmentRow { key: number; isDebit: boolean; accountCode: string; detailCode: string; amount: string; description: string }
 
 const props = withDefaults(defineProps<{
-  locale?: Locale; hasMainBeneficiaries: boolean; total: number; groups: PurposeGroup[]; ledger: LedgerAccount[]
-  searchDetails: (text: string, keep?: string) => Promise<Detail[]>
+  locale?: Locale; total: number; groups: PurposeGroup[]; ledger: LedgerAccount[]; beneficiaries: Party[]
 }>(), { locale: 'fa' })
 const collective = defineModel<CollectiveRow[]>('collective', { required: true })
+/** «پرداخت جمعی دارد» on this sheet; the parent starts it from the request's tick. */
+const hasCollective = defineModel<boolean>('hasCollective', { required: true })
 const adjustments = defineModel<AdjustmentRow[]>('adjustments', { required: true })
 const fa = computed(() => props.locale === 'fa')
 const t = (f: string, e: string) => (fa.value ? f : e)
@@ -32,32 +35,38 @@ const mainDebit = computed(() => props.total - adjustments.value.filter(a => a.i
 const collectiveTotal = computed(() => collective.value.reduce((s, c) => s + amount(c.amount), 0))
 const groupChoices = computed<Choice[]>(() => props.groups.filter(g => g.direction === 'Payment' && g.isActive).map(g => ({ value: g.id, label: g.name, hint: g.ledgerAccountCode ?? '' })))
 const accountChoices = computed<Choice[]>(() => props.ledger.map(a => ({ value: a.code, label: a.name, hint: a.code })))
-const detailChoices = (c: CollectiveRow): Choice[] => c.found.map(d => ({ value: d.code, label: d.name, hint: d.code, muted: !d.isActive }))
-const timers: Record<number, ReturnType<typeof setTimeout>> = {}
-function onSearch(c: CollectiveRow, text: string) {
-  clearTimeout(timers[c.key])
-  timers[c.key] = setTimeout(async () => { c.found = await props.searchDetails(text, c.detailCode || undefined) }, 250)
+/** The active beneficiaries of Basic Information, and one already chosen even if it was switched off since. */
+const detailChoices = (c: CollectiveRow): Choice[] => props.beneficiaries.filter(b => b.isActive || b.detailCode === c.detailCode)
+  .map(b => ({ value: b.detailCode, label: b.legalName, hint: b.detailCode, muted: !b.isActive }))
+function toggle(on: boolean) {
+  hasCollective.value = on
+  if (on && !collective.value.length) addCollective()
+  if (!on) collective.value = []
 }
 const open = ref(false)
 function addCollective() {
-  collective.value.push({ key: nextKey++, detailCode: '', groupId: collective.value[0]?.groupId ?? '', purpose: '', amount: String(Math.max(mainDebit.value - collectiveTotal.value, 0) || ''), ref1: '', ref2: '', found: [] })
+  collective.value.push({ key: nextKey++, detailCode: '', groupId: collective.value[0]?.groupId ?? '', purpose: '', amount: String(Math.max(mainDebit.value - collectiveTotal.value, 0) || ''), ref1: '', ref2: '' })
 }
+// With the tick on, the table has at least one row to fill in (also when the request proposes it).
+watchEffect(() => { if (hasCollective.value && collective.value.length === 0) addCollective() })
 function addAdjustment() { open.value = true; adjustments.value.push({ key: nextKey++, isDebit: false, accountCode: '', detailCode: '', amount: '', description: '' }) }
 </script>
 
 <template>
-  <fieldset v-if="hasMainBeneficiaries" class="tr-block">
+  <fieldset class="tr-block">
     <legend>{{ t('ثبت پرداخت‌های جمعی (ذینفعان اصلی)', 'Collective payments (main beneficiaries)') }}</legend>
-    <p class="muted small" style="margin: 0 0 .4rem">{{ t('این درخواست «ذینفعان اصلی دارد»: آنچه ذینفع به هر ذینفع اصلی پرداخت می‌کند را وارد کنید. جمع ردیف‌ها باید برابر مبلغ بدهکار سند باشد.',
-      'This request has main beneficiaries: enter what the beneficiary pays each of them. The rows must add up to what the voucher debits.') }}</p>
-    <div class="tr-scroll">
+    <label class="tr-check"><input type="checkbox" :checked="hasCollective" @change="toggle(($event.target as HTMLInputElement).checked)" />
+      {{ t('پرداخت جمعی دارد (ذینفعان اصلی دارد)', 'Paid on to main beneficiaries') }}</label>
+    <p v-if="hasCollective" class="muted small" style="margin: .25rem 0 .4rem">{{ t('آنچه ذینفع به هر ذینفع اصلی پرداخت می‌کند را وارد کنید؛ ذینفعان اصلی از «ذینفعان» اطلاعات پایه انتخاب می‌شوند. جمع ردیف‌ها باید برابر مبلغ بدهکار سند باشد.',
+      'Enter what the beneficiary pays each main beneficiary, chosen from the beneficiaries of Basic Information. The rows must add up to what the voucher debits.') }}</p>
+    <div v-if="hasCollective" class="tr-scroll">
       <table class="tr-table">
         <thead><tr><th>{{ t('ذینفع اصلی (تفصیل)', 'Main beneficiary') }}</th><th>{{ t('گروه بابت', 'Purpose group') }}</th><th>{{ t('بابت', 'Purpose') }}</th>
           <th>{{ t('مبلغ (ریال)', 'Amount') }}</th><th>{{ t('عطف ۱', 'Ref. 1') }}</th><th>{{ t('عطف ۲', 'Ref. 2') }}</th><th /></tr></thead>
         <tbody>
           <tr v-for="(c, i) in collective" :key="c.key">
-            <td style="min-width: 13rem" class="req"><SearchSelect :model-value="c.detailCode" :options="detailChoices(c)" remote required :aria-label="t(`ذینفع اصلی ردیف ${i + 1}`, `Main beneficiary ${i + 1}`)"
-                                                       :none-text="t('تفصیلی پیدا نشد', 'Not found')" @update:model-value="c.detailCode = $event" @search="onSearch(c, $event)" /></td>
+            <td style="min-width: 13rem" class="req"><SearchSelect v-model="c.detailCode" :options="detailChoices(c)" required :aria-label="t(`ذینفع اصلی ردیف ${i + 1}`, `Main beneficiary ${i + 1}`)"
+                                                       :none-text="t('در اطلاعات پایه ذینفعی تعریف نشده است', 'No beneficiary in Basic Information')" /></td>
             <td style="min-width: 11rem" class="req"><SearchSelect v-model="c.groupId" :options="groupChoices" required :aria-label="t(`گروه بابت ردیف ${i + 1}`, `Purpose group ${i + 1}`)" /></td>
             <td class="req"><input v-model="c.purpose" maxlength="300" :aria-label="t(`بابت پرداخت جمعی ${i + 1}`, `Purpose ${i + 1}`)" /></td>
             <td class="req"><AmountInput v-model="c.amount" :decimals="0" :aria-label="t(`مبلغ پرداخت جمعی ${i + 1}`, `Amount ${i + 1}`)" /></td>
@@ -68,7 +77,7 @@ function addAdjustment() { open.value = true; adjustments.value.push({ key: next
         </tbody>
       </table>
     </div>
-    <div class="tr-buttons" style="margin-top: .5rem">
+    <div v-if="hasCollective" class="tr-buttons" style="margin-top: .5rem">
       <button type="button" class="tr-secondary" @click="addCollective">{{ t('+ ذینفع اصلی', '+ Main beneficiary') }}</button>
       <span :class="['small', collectiveTotal === mainDebit ? 'muted' : 'tr-red']">{{ t(`جمع: ${money(collectiveTotal)} از ${money(mainDebit)} ریال`, `Total ${money(collectiveTotal)} of ${money(mainDebit)}`) }}</span>
     </div>

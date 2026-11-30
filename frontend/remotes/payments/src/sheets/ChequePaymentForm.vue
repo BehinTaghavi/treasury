@@ -86,12 +86,12 @@ function onAccount(l: Line, id: string) {
   l.accountId = id
   l.bookId = books.value.find(b => b.bankAccountId === id && b.isActive)?.id ?? ''
 }
-watch(request, r => { lines.value = r ? [blank(remainingOf(r))] : []; collective.value = []; adjustments.value = []; preview.value = null })
+watch(request, r => { lines.value = r ? [blank(remainingOf(r))] : []; collective.value = []; hasCollective.value = !!request.value?.hasMainBeneficiaries; adjustments.value = []; preview.value = null })
 
 // ---- request, preview, save ----
 function body(): { body: Record<string, unknown> } | { error: string } {
   if (!request.value) return { error: 'Payment.RequestRequired' }
-  if (request.value.hasMainBeneficiaries && !collective.value.length) return { error: 'Payment.CollectiveRequired' }
+  if (hasCollective.value && !collective.value.length) return { error: 'Payment.CollectiveRequired' }
   if (!normaliseJalali(date.value)) return { error: 'FiscalDate.Invalid' }
   if (!lines.value.length) return { error: 'Payment.NoCheques' }
   for (const l of lines.value) {
@@ -115,6 +115,8 @@ function body(): { body: Record<string, unknown> } | { error: string } {
 
 /** Declared before the watchers that read them. */
 const collective = ref<CollectiveRow[]>([])
+/** «پرداخت جمعی دارد» of this sheet: starts as the request says, changeable here (owner's report no. 2 on the cloud treasury, item 10). */
+const hasCollective = ref(false)
 const adjustments = ref<AdjustmentRow[]>([])
 const preview = ref<Voucher | null>(null)
 const previewHint = ref('')
@@ -230,8 +232,8 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
       </div>
     </fieldset>
 
-    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" :has-main-beneficiaries="request.hasMainBeneficiaries"
-                   :total="total" :groups="L.groups.value" :ledger="L.ledger.value" :search-details="(text, keep) => L.searchDetails(text, keep)" />
+    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" v-model:has-collective="hasCollective" :beneficiaries="L.beneficiaries.value"
+                   :total="total" :groups="L.groups.value" :ledger="L.ledger.value" />
     <fieldset class="tr-block">
       <legend>{{ t('امضا و توضیحات', 'Signatures and remarks') }}</legend>
       <SignerPicker v-model="signerIds" :api="api" operation="ChequePayment" :title="['پرداخت چک', 'cheque payments']" :locale="locale" />

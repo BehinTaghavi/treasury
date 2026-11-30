@@ -57,7 +57,7 @@ public sealed class PaymentPostgresTests : IDisposable
         var movements = new PostgresBalanceMovements();
         var moved = await new PostgresUnitOfWork(_dataSource).ExecuteAsync(ct => movements.SinceAsync(
             Treasury.Cashflow.Domain.Balances.BalanceAccountKind.BankAccount, account, Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali("1405/09/01"), Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali("1405/09/08"), ct), CancellationToken.None);
-        Assert.Equal(-7_000m, moved);
+        Assert.Equal(new Treasury.Cashflow.Domain.Balances.BalanceMovement(0, 7_000m), moved);
     }
 
     [Fact]

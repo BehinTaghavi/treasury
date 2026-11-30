@@ -107,7 +107,8 @@ public sealed class OrganizationUseCaseTests : IDisposable
     public async Task Beneficiaries_obligors_and_guarantors_share_one_list_and_each_list_box_takes_its_group_owner_19_nov()
     {
         // Three ticks at the top of the form; mobile and area code; the تفصیل is a person, not a bank account.
-        var supplier = await _useCases.AddBeneficiaryAsync(Key(), new("111078", null, null, null, null, "460120000000003123456789", "88888888",
+        var mellat = (await _catalogue.AddAsync(new(Key(), CatalogueKind.Bank, "بانک ملت"), CancellationToken.None)).Value;
+        var supplier = await _useCases.AddBeneficiaryAsync(Key(), new("111078", null, mellat, "بازار", "0101-55", "460120000000003123456789", "88888888",
             BeneficiaryKind.Legal, "10101010103", Mobile: "۰۹۱۲۱۲۳۴۵۶۷", PhoneAreaCode: "021"), CancellationToken.None);
         Assert.True(supplier.IsSuccess, supplier.ErrorCode);
         var guarantor = await _useCases.AddBeneficiaryAsync(Key(), new("600046", null, null, null, null, null, null,
@@ -128,7 +129,7 @@ public sealed class OrganizationUseCaseTests : IDisposable
         Assert.Equal([guarantor.Value], (await _useCases.ListBeneficiariesAsync(true, CancellationToken.None, PartyRoles.Guarantor)).Select(x => x.Id));
 
         // The guarantor also becomes a beneficiary: one person, three groups.
-        var edit = await _useCases.EditBeneficiaryAsync(Key(), guarantor.Value, new("600046", null, null, null, null, null, null,
+        var edit = await _useCases.EditBeneficiaryAsync(Key(), guarantor.Value, new("600046", null, mellat, "مرکزی", "0202-66", "IR460120000000003123456789", null,
             BeneficiaryKind.Natural, "0084575948", IsBeneficiary: true, IsObligor: true, IsGuarantor: true), 1, CancellationToken.None);
         Assert.True(edit.IsSuccess, edit.ErrorCode);
         Assert.Equal(2, (await _useCases.ListBeneficiariesAsync(true, CancellationToken.None, PartyRoles.Beneficiary)).Count);

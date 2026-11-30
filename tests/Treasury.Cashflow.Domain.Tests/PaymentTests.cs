@@ -1,4 +1,5 @@
 using Treasury.BuildingBlocks.Domain;
+using Treasury.Cashflow.Domain.Balances;
 using Treasury.Cashflow.Domain.Common;
 using Treasury.Cashflow.Domain.Instruments;
 using Treasury.Cashflow.Domain.Payments;
@@ -268,20 +269,31 @@ public sealed class PaymentTests
             new NotePaymentTerms(NoteForm.Paper, NoteMaturity.OnDemand), [Note(gid, InstrumentKind.GuaranteeNote, due: null, onDemand: true)], User, TickedAt, extras: extras)));
     }
 
+    // Owner's answer to QE7; report no. 2 on the cloud treasury, item 10: the request's «ذینفعان اصلی دارد» only proposes collective payments,
+    // the sheet decides — a sheet of such a request may be saved without them, and one of another request may have them.
     [Fact]
-    public void Collective_payments_are_entered_for_a_request_with_main_beneficiaries_and_add_up_to_the_payment_owner_answer_QE7()
+    public void Collective_payments_are_chosen_on_the_sheet_and_add_up_to_the_payment_owner_answer_QE7_cloud_report_2_item_10()
     {
         var request = Request("Cash", 100_000_000) with { HasMainBeneficiaries = true };
         CollectivePayment Row(string code, decimal amount) => new(code, "ذینفع " + code, Purchases.Id, Purchases.Name, "2101", "سهم از پرداخت", amount);
-        Assert.Equal("Payment.CollectiveRequired", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(request), Desk, Money.Rials(100_000_000), User, TickedAt)));
+        Assert.Empty(Payment.RecordCash(Guid.NewGuid(), 1, Header(request), Desk, Money.Rials(100_000_000), User, TickedAt).Extras.CollectiveList);
         Assert.Equal("Payment.CollectiveTotal", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(request), Desk, Money.Rials(100_000_000), User, TickedAt,
             new PaymentExtras([Row("300010", 60_000_000), Row("300011", 30_000_000)]))));
-        Assert.Equal("Payment.CollectiveNotExpected", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk, Money.Rials(1), User, TickedAt,
-            new PaymentExtras([Row("300010", 1)]))));
+        Assert.Single(Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk, Money.Rials(1), User, TickedAt,
+            new PaymentExtras([Row("300010", 1)])).Extras.CollectiveList);
 
         var p = Payment.RecordCash(Guid.NewGuid(), 1, Header(request), Desk, Money.Rials(100_000_000), User, TickedAt,
             new PaymentExtras([Row("300010", 60_000_000), Row("300011", 40_000_000)]));
         var v = PaymentVouchers.ForPayment(p, [], new LedgerSide("1101", "500001"), null, "2101", Template());
         Assert.Equal([(true, "300010", 60_000_000m), (true, "300011", 40_000_000m), (false, "500001", 100_000_000m)], v.Lines.Select(l => (l.IsDebit, l.DetailCode!, l.AmountRial)));
+    }
+
+    // Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 12: the balance bar shows the debit turnover with the opening balance,
+    // the credit turnover and the balance.
+    [Fact]
+    public void The_balance_has_its_debit_turnover_with_the_opening_balance_and_its_credit_turnover_cloud_report_2_item_12()
+    {
+        var b = AccountBalance.Of(BalanceAccountKind.BankAccount, Guid.NewGuid(), 1_000, FiscalDate.ParseJalali("1405/09/01"), new BalanceMovement(500, 300));
+        Assert.Equal((1_500m, 300m, 1_200m, 200m), (b.DebitTurnover, b.CreditTurnover, b.Amount, b.Movement));
     }
 }

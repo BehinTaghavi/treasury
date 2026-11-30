@@ -132,7 +132,7 @@ public sealed class OrganizationTests
     public void A_beneficiary_needs_its_national_code_or_id_and_a_ten_digit_postal_code_owner_report_2()
     {
         var detail = Facts["111078"];
-        Beneficiary Make(BeneficiaryIdentity? id) => Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, new(null, null, null, null), null, null, id);
+        Beneficiary Make(BeneficiaryIdentity? id) => Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, FullBank(), Mellat, null, id);
         Assert.Equal("Beneficiary.NationalCodeRequired", Code(() => Make(null)));
         Assert.Equal("Beneficiary.NationalCodeInvalid", Code(() => Make(Person with { NationalId = "0084575949" })));
         Assert.Equal("Beneficiary.LegalIdRequired", Code(() => Make(Company with { NationalId = " " })));
@@ -157,8 +157,35 @@ public sealed class OrganizationTests
 
     // ---- owner, 19 Nov 2026: «ذینفعان / متعهدین / ضامنین» ----
 
+    private static readonly CatalogueItem Mellat = CatalogueItem.Add(Guid.NewGuid(), CatalogueKind.Bank, "بانک ملت");
+
+    /// <summary>Bank details of a beneficiary, all filled in (required since report no. 2 on the cloud treasury, item 8).</summary>
+    private static BeneficiaryBank FullBank(string? sheba = null) => new(Mellat.Id, "شعبه بازار", "0101-55", sheba ?? "IR460120000000003123456789");
+
     private static Beneficiary Party(string code = "111078", PartyRoles roles = PartyRoles.Beneficiary, BeneficiaryContact? contact = null, string? phone = null, string? sheba = null) =>
-        Beneficiary.Register(Guid.NewGuid(), code, Facts.GetValueOrDefault(code), null, new(null, null, null, sheba), null, phone, Person, roles, contact);
+        Beneficiary.Register(Guid.NewGuid(), code, Facts.GetValueOrDefault(code), null, FullBank(sheba), Mellat, phone, Person, roles, contact);
+
+    // Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 8: national code or ID, bank, branch, account number and Sheba are
+    // required of a beneficiary; an obligor or guarantor only (not paid) may leave the bank details empty.
+    [Fact]
+    public void A_beneficiary_needs_bank_branch_account_number_and_sheba_cloud_report_2_item_8()
+    {
+        var detail = Facts["111078"];
+        string Missing(BeneficiaryBank bank) => Code(() => Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, bank, bank.BankId is null ? null : Mellat, null, Person));
+        Assert.Equal("Beneficiary.BankRequired", Missing(FullBank() with { BankId = null, AccountNumber = null }));
+        Assert.Equal("Beneficiary.BranchRequired", Missing(FullBank() with { BranchName = " " }));
+        Assert.Equal("Beneficiary.AccountNumberRequired", Missing(FullBank() with { AccountNumber = null }));
+        Assert.Equal("Beneficiary.ShebaRequired", Missing(FullBank() with { Sheba = "" }));
+        Assert.Equal("Beneficiary.NationalCodeRequired",
+            Code(() => Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, FullBank(), Mellat, null, null)));
+        var guarantor = Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, new(null, null, null, null), null, null, Person, PartyRoles.Guarantor);
+        Assert.Null(guarantor.Bank.BankId);
+        // A guarantor who becomes a beneficiary gives the bank details then.
+        Assert.Equal("Beneficiary.BankRequired",
+            Code(() => guarantor.Edit("111078", detail, null, guarantor.Bank, null, null, Person, PartyRoles.Guarantor | PartyRoles.Beneficiary)));
+        guarantor.Edit("111078", detail, null, FullBank(), Mellat, null, Person, PartyRoles.Guarantor | PartyRoles.Beneficiary);
+        Assert.True(guarantor.Is(PartyRoles.Beneficiary));
+    }
 
     [Fact]
     public void A_sheba_of_the_right_length_with_wrong_check_digits_gets_its_own_message_owner_19_nov()
@@ -185,10 +212,10 @@ public sealed class OrganizationTests
         }
 
         // One saved before the rule keeps its تفصیل when it is corrected; a newly chosen one is checked.
-        var old = Beneficiary.Restore(Guid.NewGuid(), "101001", "قدیمی", new(null, null, null, null), null, true, false, 1, Person);
-        old.Edit("101001", Facts["101001"], "قدیمی ۲", old.Bank, null, null, Person);
+        var old = Beneficiary.Restore(Guid.NewGuid(), "101001", "قدیمی", FullBank(), null, true, false, 1, Person);
+        old.Edit("101001", Facts["101001"], "قدیمی ۲", old.Bank, Mellat, null, Person);
         Assert.Equal("قدیمی ۲", old.LegalName);
-        Assert.Equal("Beneficiary.DetailNotPerson", Code(() => old.Edit("770100", Facts["770100"], null, old.Bank, null, null, Person)));
+        Assert.Equal("Beneficiary.DetailNotPerson", Code(() => old.Edit("770100", Facts["770100"], null, old.Bank, Mellat, null, Person)));
     }
 
     [Fact]
@@ -200,15 +227,15 @@ public sealed class OrganizationTests
         Assert.Equal("Beneficiary.RoleRequired", Code(() => Party(roles: PartyRoles.None)));
 
         // Correcting other fields keeps the groups; a group can be added.
-        both.Edit("111078", Facts["111078"], "نام تازه", both.Bank, null, null, Person);
+        both.Edit("111078", Facts["111078"], "نام تازه", both.Bank, Mellat, null, Person);
         Assert.Equal(PartyRoles.Obligor | PartyRoles.Guarantor, both.Roles);
-        both.Edit("111078", Facts["111078"], "نام تازه", both.Bank, null, null, Person, PartyRoles.Beneficiary | PartyRoles.Guarantor);
+        both.Edit("111078", Facts["111078"], "نام تازه", both.Bank, Mellat, null, Person, PartyRoles.Beneficiary | PartyRoles.Guarantor);
         Assert.Equal(PartyRoles.Beneficiary | PartyRoles.Guarantor, both.Roles);
 
         // Named by a payment request, it stays a beneficiary (it may gain the other groups).
         both.MarkInUse();
-        Assert.Equal("Beneficiary.RoleInUse", Code(() => both.Edit("111078", Facts["111078"], "نام تازه", both.Bank, null, null, Person, PartyRoles.Guarantor)));
-        both.Edit("111078", Facts["111078"], "نام تازه", both.Bank, null, null, Person, PartyRoles.Beneficiary | PartyRoles.Obligor);
+        Assert.Equal("Beneficiary.RoleInUse", Code(() => both.Edit("111078", Facts["111078"], "نام تازه", both.Bank, Mellat, null, Person, PartyRoles.Guarantor)));
+        both.Edit("111078", Facts["111078"], "نام تازه", both.Bank, Mellat, null, Person, PartyRoles.Beneficiary | PartyRoles.Obligor);
         Assert.True(both.Is(PartyRoles.Obligor));
     }
 
@@ -233,9 +260,9 @@ public sealed class OrganizationTests
         Assert.Null(Party(contact: new("021", null, null)).PhoneAreaCode); // no phone number: no area code
 
         // A correction that does not speak of the contact keeps it; one that does replaces it.
-        p.Edit("111078", Facts["111078"], null, p.Bank, null, "88776655", Person);
+        p.Edit("111078", Facts["111078"], null, p.Bank, Mellat, "88776655", Person);
         Assert.Equal("021", p.PhoneAreaCode);
-        p.Edit("111078", Facts["111078"], null, p.Bank, null, "88776655", Person, null, new("031", null, "09121234567"));
+        p.Edit("111078", Facts["111078"], null, p.Bank, Mellat, "88776655", Person, null, new("031", null, "09121234567"));
         Assert.Equal(("031", "09121234567"), (p.PhoneAreaCode, p.Mobile));
     }
 }

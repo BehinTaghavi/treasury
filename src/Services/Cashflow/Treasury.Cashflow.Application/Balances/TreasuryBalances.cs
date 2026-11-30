@@ -6,12 +6,15 @@ using Treasury.Cashflow.Domain.Balances;
 namespace Treasury.Cashflow.Application.Balances;
 
 /// <param name="OpeningSet">False: no opening balance was entered in Basic Information («موجودی اول دوره»), so the balance starts at zero.</param>
+/// <param name="DebitTurnover">«گردش بدهکار تاکنون», the opening balance included; <paramref name="CreditTurnover"/> «گردش بستانکار تاکنون»
+/// (owner's report no. 2 on the cloud treasury, item 12).</param>
 public sealed record AccountBalanceView(
     string Kind, Guid AccountId, decimal Opening, string? OpeningDate, bool OpeningSet, decimal Movement, decimal Balance, Guid? BackupAccountId = null,
-    decimal? BackupBalance = null)
+    decimal? BackupBalance = null, decimal DebitTurnover = 0, decimal CreditTurnover = 0)
 {
     public static AccountBalanceView From(AccountBalance b, AccountBalance? backup = null) => new(
-        b.Kind.ToString(), b.AccountId, b.Opening, b.OpeningDate?.ToJalaliString(), b.OpeningSet, b.Movement, b.Amount, backup?.AccountId, backup?.Amount);
+        b.Kind.ToString(), b.AccountId, b.Opening, b.OpeningDate?.ToJalaliString(), b.OpeningSet, b.Movement, b.Amount, backup?.AccountId, backup?.Amount,
+        b.DebitTurnover, b.CreditTurnover);
 }
 
 /// <summary>
@@ -28,7 +31,7 @@ public sealed class TreasuryBalances(IOpeningBalanceLookup openings, IBalanceMov
         var today = IranClock.Today(clock);
         var opening = await openings.FindAsync(kind, accountId, today.JalaliYear, ct).ConfigureAwait(false);
         var movement = await movements.SinceAsync(kind, accountId, opening?.Date ?? Beginning, today, ct).ConfigureAwait(false);
-        return new AccountBalance(kind, accountId, opening?.Amount ?? 0, opening?.Date, movement);
+        return AccountBalance.Of(kind, accountId, opening?.Amount ?? 0, opening?.Date, movement);
     }
 
     /// <summary>A bank account and, when it has one, its backup account.</summary>
