@@ -93,15 +93,17 @@ public sealed record PaymentView(
     decimal? RateToRial, int InstrumentCount, string State, string? Note, IReadOnlyList<ReceiptSigner> Signers, NotePaymentTermsView? NoteTerms,
     bool VoucherConfirmed, IReadOnlyList<InstrumentView>? Instruments = null, IReadOnlyList<CollectivePayment>? Collective = null,
     IReadOnlyList<VoucherAdjustment>? Adjustments = null, Guid? BankAccountId = null, string? TransferMethod = null, string? TrackingNumber = null,
-    string? DestinationAccount = null, string? SourceCardNumber = null)
+    string? DestinationAccount = null, string? SourceCardNumber = null, IReadOnlyList<Treasury.Cashflow.Application.Receipts.ChequeStatusView>? InstrumentStatuses = null)
 {
-    public static PaymentView From(Payment p, bool voucherConfirmed, IReadOnlyList<Instrument>? instruments = null) => new(
+    /// <param name="statuses">The latest state of each cheque or note of the sheet, for the lists (owner, 30 Nov 2026: «با آخرین وضعیت آنها»).</param>
+    public static PaymentView From(Payment p, bool voucherConfirmed, IReadOnlyList<Instrument>? instruments = null,
+        IReadOnlyList<Treasury.Cashflow.Application.Receipts.ChequeStatusView>? statuses = null) => new(
         p.Id, p.Kind.ToString(), p.FiscalYear, p.Number, p.Date.ToJalaliString(), p.RecordedAt, p.RecordedBy, p.RequestId, p.RequestNumber,
         p.RequestDate.ToJalaliString(), p.RequestMethod, p.Beneficiary.DetailCode ?? string.Empty, p.Beneficiary.DisplayName, p.PurposeGroupId, p.PurposeGroupName,
         p.Purpose, p.Reference1, p.Reference2, p.DepartmentId, p.RequesterName, p.Currency, p.Total, p.TotalRial, p.CashDeskId, p.Amount?.RateToRial,
         p.InstrumentIds.Count, p.State.ToString(), p.Note, p.Signers, NotePaymentTermsView.From(p.NoteTerms), voucherConfirmed,
         instruments?.Select(i => InstrumentView.From(i)).ToList(), p.Extras.CollectiveList, p.Extras.AdjustmentList, p.BankAccountId, p.Transfer?.Method.ToString(),
-        p.Transfer?.TrackingNumber, p.Transfer?.Destination, p.Transfer?.SourceCardNumber);
+        p.Transfer?.TrackingNumber, p.Transfer?.Destination, p.Transfer?.SourceCardNumber, statuses);
 }
 
 /// <summary>
@@ -287,15 +289,24 @@ public sealed class PaymentUseCases(
             return PaymentView.From(payment, confirmed, lines);
         }, cancellationToken);
 
-    /// <summary>Sheets of a year, newest first; of one kind or all. Open a sheet to see its cheques or notes.</summary>
+    /// <summary>
+    /// Sheets of a year, newest first (owner, 30 Nov 2026: «به ترتیب از جدیدترین تا قدیمی‌ترین در طول سال و با آخرین وضعیت آنها»); of one kind or
+    /// all; each with the latest state of its cheques or notes. Open a sheet to see them one by one.
+    /// </summary>
     public Task<IReadOnlyList<PaymentView>> ListAsync(int fiscalYear, PaymentKind? kind, CancellationToken cancellationToken) =>
         unitOfWork.ExecuteAsync<IReadOnlyList<PaymentView>>(async ct =>
         {
-            var list = await payments.ListAsync(fiscalYear, kind, ct).ConfigureAwait(false);
+            var list = (await payments.ListAsync(fiscalYear, kind, ct).ConfigureAwait(false))
+                .OrderByDescending(p => p.Date).ThenByDescending(p => p.RecordedAt).ToList();
+            var today = IranClock.Today(_clock);
             var views = new List<PaymentView>();
             foreach (var p in list)
             {
-                views.Add(PaymentView.From(p, await vouchers.FindAsync(VoucherSource.Payment, p.Id, 0, ct).ConfigureAwait(false) is not null));
+                var statuses = p.InstrumentIds.Count == 0 ? null
+                    : (await instruments.ListByPaymentAsync(p.Id, ct).ConfigureAwait(false))
+                        .Select(i => new Treasury.Cashflow.Application.Receipts.ChequeStatusView(i.State.ToString(), i.HasReachedDueDate(today), i.Id, i.Number, i.Kind.ToString()))
+                        .ToList();
+                views.Add(PaymentView.From(p, await vouchers.FindAsync(VoucherSource.Payment, p.Id, 0, ct).ConfigureAwait(false) is not null, null, statuses));
             }
 
             return views;

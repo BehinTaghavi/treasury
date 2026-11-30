@@ -88,6 +88,12 @@ public sealed class PaymentUseCaseTests : IDisposable
             CancellationToken.None);
         var second = (await _payments.GetAsync(next.Value, CancellationToken.None))!;
         Assert.Equal((2, "100101"), (second.Number, second.Instruments![0].Number));
+
+        // Owner, 30 Nov 2026: the list under the form, newest first, each sheet with the latest state of its cheques.
+        var list = await _payments.ListAsync(1405, PaymentKind.Cheques, CancellationToken.None);
+        Assert.Equal([next.Value, r.Value], list.Select(x => x.Id));
+        Assert.Equal(["Issued", "Issued"], list[1].InstrumentStatuses!.Select(x => x.State));
+        Assert.Equal([("100101", "Issued")], list[0].InstrumentStatuses!.Select(x => (x.Number!, x.State)));
     }
 
     [Fact]

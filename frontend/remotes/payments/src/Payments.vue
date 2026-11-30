@@ -34,6 +34,12 @@ const title = computed(() => { const x = menuItems(paymentsMenu).find(i => i.id 
 /** The request a payment form opens with, when the user comes from «پرداخت» on the list of requests ready for payment. */
 const requestId = ref('')
 const savedCount = ref(0)
+const sheetScreens: readonly PaymentScreen[] = ['Cheques', 'Cash', 'Notes', 'Transfer']
+const isSheet = computed(() => sheetScreens.includes(tab.value))
+const underTitles: Record<SheetScreen, [string, string]> = {
+  Cheques: ['فهرست برگ‌های پرداخت چک', 'Cheque payment sheets'], Cash: ['فهرست برگ‌های پرداخت نقدی', 'Cash payment sheets'],
+  Notes: ['فهرست برگ‌های پرداخت سفته', 'Note payment sheets'], Transfer: ['فهرست برگ‌های نقل و انتقال و کارت به کارت', 'Transfer and card-to-card sheets'],
+}
 function openScreen(id: PaymentScreen) { requestId.value = ''; tab.value = id }
 function pay(kind: SheetScreen, id: string) { requestId.value = id; tab.value = kind }
 const hints: Record<PaymentScreen, [string, string]> = {
@@ -79,11 +85,16 @@ const hints: Record<PaymentScreen, [string, string]> = {
                        :request-id="requestId" @saved="savedCount++" />
       <TransferPaymentForm v-else-if="tab === 'Transfer'" :key="'transfer' + locale + requestId" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear"
                            :request-id="requestId" @saved="savedCount++" />
-      <ChequeTransferPayment v-else-if="tab === 'chequeHandOn'" :key="'handOn' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
+      <!-- Owner, 30 Nov 2026: under each payment form, the list of its own kind of sheets («فهرست مربوطه»); the kind can still be changed. -->
+      <section v-if="isSheet" class="tr-under">
+        <h3>{{ fa ? underTitles[tab as SheetScreen][0] : underTitles[tab as SheetScreen][1] }}</h3>
+        <PaymentList :key="'under' + tab + locale" :kind="tab" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" :refresh-key="savedCount" />
+      </section>
+      <ChequeTransferPayment v-if="tab === 'chequeHandOn'" :key="'handOn' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
       <PaymentList v-else-if="tab === 'list'" :key="'list' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" :refresh-key="savedCount" />
       <TransferChequePay v-else-if="tab === 'transferCheque'" :key="'cheque' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
       <ElectronicTransfer v-else-if="tab === 'electronicTransfer'" :key="'electronic' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
-      <PettyCashForm v-else :key="'petty' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
+      <PettyCashForm v-else-if="tab === 'petty'" :key="'petty' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
     </template>
   </SectionMenu>
 </template>
@@ -96,4 +107,6 @@ const hints: Record<PaymentScreen, [string, string]> = {
 .tr-crumb { font-size: .78rem; color: #5b6779; }
 .tr-head h2 { margin: .1rem 0 .2rem; font-size: 1.5rem; line-height: 1.4; }
 .hint { color: #5b6779; font-size: .85rem; margin: 0; }
+.tr-under { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #dfe4ec; }
+.tr-under h3 { margin: 0 0 .6rem; font-size: 1.1rem; color: #1b2f55; }
 </style>

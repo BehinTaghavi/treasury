@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * «فهرست برگ‌های پرداخت»: the payment sheets of a year, newest first, of one kind or all. Opening a sheet shows its cheques or notes (the
+ * «فهرست برگ‌های پرداخت»: the payment sheets of a year, newest first, of one kind or all, each with its latest status (owner, 30 Nov 2026). Opening a sheet shows its cheques or notes (the
  * Sayad tick and the hand-over of each cheque), its voucher with the treasurer's «تایید سند», and prints the sheet again.
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -10,10 +10,11 @@ import { useLookups } from '@treasury/cashflow-ui/lookups'
 import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 import IssuedInstruments from './IssuedInstruments.vue'
 import PaymentPrint from './PaymentPrint.vue'
-import { sheetNames, type PaymentSheet } from './payments'
+import { issuedStateNames, sheetNames, type PaymentSheet } from './payments'
 
-const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; refreshKey?: number }>(),
-  { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, refreshKey: 0 })
+/** `kind`: the kind of sheet the list starts with — under a payment form, that form's kind (owner, 30 Nov 2026); empty: all. */
+const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; refreshKey?: number; kind?: string }>(),
+  { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, refreshKey: 0, kind: '' })
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const fa = computed(() => props.locale === 'fa')
 const t = (f: string, e: string) => (fa.value ? f : e)
@@ -23,7 +24,7 @@ const L = useLookups(api)
 const thisYear = Number(todayJalali().slice(0, 4))
 const year = ref(String(props.fiscalYear ?? thisYear))
 const yearChoices = computed<Choice[]>(() => Array.from({ length: 6 }, (_, i) => thisYear - 4 + i).map(y => ({ value: String(y), label: num(y) })))
-const kind = ref('')
+const kind = ref(props.kind)
 const kindChoices = computed<Choice[]>(() => Object.entries(sheetNames).map(([value, [f, e]]) => ({ value, label: fa.value ? f : e })))
 const search = ref('')
 const sheets = ref<PaymentSheet[]>([])
@@ -41,6 +42,19 @@ const shown = computed(() => {
   return key ? sheets.value.filter(s => searchKey(`${s.number} ${s.requestNumber} ${s.beneficiaryName} ${s.beneficiaryDetailCode} ${s.purpose}`).includes(key)) : sheets.value
 })
 
+/**
+ * «آخرین وضعیت» of a sheet (owner, 30 Nov 2026): its cheques or notes counted by their latest state («۲ تحویل شده به ذینفع، ۱ ابطال شده»);
+ * a cash or transfer sheet is paid when it is saved.
+ */
+function status(s: PaymentSheet): string {
+  if (!s.instrumentStatuses?.length) return t('پرداخت شده', 'Paid')
+  const counts = new Map<string, number>()
+  for (const x of s.instrumentStatuses) counts.set(x.state, (counts.get(x.state) ?? 0) + 1)
+  return [...counts].map(([state, n]) => {
+    const name = issuedStateNames[state] ? (fa.value ? issuedStateNames[state]![0] : issuedStateNames[state]![1]) : state
+    return s.instrumentStatuses!.length > 1 ? `${num(n)} ${name}` : name
+  }).join(fa.value ? '، ' : ', ')
+}
 async function load() {
   const q = new URLSearchParams({ year: year.value })
   if (kind.value) q.set('kind', kind.value)
@@ -93,16 +107,17 @@ onMounted(async () => { await Promise.all([L.load(), load()]) })
       <table class="tr-table">
         <thead>
           <tr><th>{{ t('نوع برگ', 'Kind') }}</th><th>{{ t('شماره', 'No.') }}</th><th>{{ t('تاریخ', 'Date') }}</th><th>{{ t('درخواست وجه', 'Request') }}</th>
-            <th>{{ t('ذینفع', 'Beneficiary') }}</th><th>{{ t('بابت', 'Purpose') }}</th><th>{{ t('مبلغ', 'Amount') }}</th><th>{{ t('فقره', 'Items') }}</th><th>{{ t('سند', 'Voucher') }}</th></tr>
+            <th>{{ t('ذینفع', 'Beneficiary') }}</th><th>{{ t('بابت', 'Purpose') }}</th><th>{{ t('مبلغ', 'Amount') }}</th><th>{{ t('فقره', 'Items') }}</th><th>{{ t('آخرین وضعیت', 'Latest status') }}</th><th>{{ t('سند', 'Voucher') }}</th></tr>
         </thead>
         <tbody>
           <tr v-for="s in shown" :key="s.id" :class="['clickable', { selected: open?.id === s.id }]" @click="show(s)">
             <td>{{ fa ? sheetNames[s.kind][0] : sheetNames[s.kind][1] }}</td><td class="num">{{ num(s.number) }}</td><td class="num">{{ s.date }}</td>
             <td class="num">{{ num(s.requestNumber) }}</td><td>{{ s.beneficiaryName }}</td><td class="small">{{ s.purpose }}</td>
             <td class="num">{{ money(s.total) }} {{ s.currency }}</td><td class="num">{{ s.kind === 'Cash' || s.kind === 'Transfer' ? '—' : num(s.instrumentCount) }}</td>
+            <td class="small">{{ status(s) }}</td>
             <td><span :class="['tr-tag', s.voucherConfirmed ? 'current' : 'later']">{{ s.voucherConfirmed ? t('تایید شده', 'Confirmed') : t('پیش‌نویس', 'Draft') }}</span></td>
           </tr>
-          <tr v-if="!shown.length"><td colspan="9" class="muted">{{ t('برگ پرداختی ثبت نشده است.', 'No payment sheet yet.') }}</td></tr>
+          <tr v-if="!shown.length"><td colspan="10" class="muted">{{ t('برگ پرداختی ثبت نشده است.', 'No payment sheet yet.') }}</td></tr>
         </tbody>
       </table>
     </div>

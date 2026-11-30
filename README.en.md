@@ -44,6 +44,7 @@ By 15 Nov 2026 eight pull requests were merged into `main`. The CI run of the la
 - **Item 8, beneficiaries:** bank, branch, account number and Sheba are required (with the national code or ID) for anyone ticked «ذینفع»; obligors and guarantors only may leave them empty.
 - **Items 10 and 11, collective payments:** each payment form has its own tick «پرداخت جمعی دارد» — it starts as the request says and can be changed — and the main beneficiaries are chosen from «ذینفعان» of Basic Information.
 - **Item 12, balance bar:** at its far left, the opening balance, «گردش بدهکار تاکنون» (with the opening balance), «گردش بستانکار تاکنون» and «مانده تاکنون»; electronic transfers between the company's accounts now count in both balances.
+- **Lists under the forms:** under every receipt and payment form, the list of that kind, newest first through the year, with the latest status of each (for payment sheets, the states of their cheques or notes).
 - **Microphone** beside the free-text fields of the payment forms too (remarks, purposes, descriptions, reasons), as on «درخواست وجه».
 - **Your answers QW1–QW9 are recorded;** items 2–7 (status «در دست تکمیل», approval of payment with «برداشتن تایید», blocked cheques, the home page with its lists, the warning) come next. **Item 9** did not happen when we tried it: question QW10.
 - **Try it:** step 15 of `docs/test-server-windows.md`.
