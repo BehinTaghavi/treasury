@@ -341,6 +341,16 @@ Numbered QJ (join).
 |---|---|---|---|
 | QJ1 | **Payment requests in two parts (#27) and the two newer kinds of payment.** In #27 the requester no longer fills in «نحوه پرداخت»; the treasurer does. Meanwhile «ثبت انتقال (خرج چک)» (the request names the received cheque to hand on) and «نقل و انتقال بین بانک‌های شرکت» (from one company bank account to another, with no beneficiary or purpose group) were added as kinds of payment on the request. (a) Are both chosen by the treasurer in «نحوه پرداخت», with the cheque or the receiving account? (b) Who registers a transfer between the company's own accounts, which has no beneficiary: the treasurer alone, both parts at once? | **Answered 30 Nov 2026: yes to both, as proposed; built.** (a) Both belong to «نحوه پرداخت» and are chosen by the treasurer. (b) Only the treasurer registers it, in one go (like the small company of #27); the requester's form does not offer it, and it is not returned to a requester. | #27 was built on `main`, before these two kinds existed; joining it needs this rule. |
 
+## New accounts on the voucher template (30 Nov 2026)
+
+Numbered QV. Asked after the owner's message of 30 Nov 2026 («حساب جدید»، «ویرایش» and «حذف» on «شابلون اسناد خزانه داری», edit and delete only without turnover).
+
+| # | Question | Proposal | Why it is asked |
+|---|---|---|---|
+| QV1 | **What is «حساب جدید»?** (a) A row whose title and account you set, used by no automatic voucher until you give its rule; (b) a row added only together with its rule, as «وجوه در راه» was; (c) a new account of the chart (which comes from the accounting system). | **Answered 30 Nov 2026, in part:** «حسابی که از قبل گردش دارد را نیز میتوان در شابلون باهمان شماره ثبت نمود (کنترل شرح تکراری)» — the same account may be on several rows, the title may not repeat. **Built as (a).** *Proposed:* (a). | Each built-in row is tied to a rule of the vouchers; a new row has none. |
+| QV2 | **What is «گردش»?** | **Built as proposed, to be confirmed:** the account is on a confirmed treasury voucher; proposed vouchers do not count. *Proposed:* As built. | Proposed vouchers have not gone to the accounting system. |
+| QV3 | **What is «حذف», and what if an account with turnover was wrong?** | **Built as proposed, to be confirmed:** «حذف» of a built-in row leaves it «تعیین نشده»; an added row is deleted. An account with turnover is not changed here; changing it with the financial manager's approval, for later vouchers only, comes with the login. *Proposed:* As built. | The vouchers need the built-in rows. |
+
 ## Types of detail account on the other forms (30 Nov 2026)
 
 Numbered QF. Asked after the owner's message of 30 Nov 2026: «نوع حساب تفصیل» now lists every type on the forms of beneficiaries, obligors, guarantors and requesters, and any type is accepted there.

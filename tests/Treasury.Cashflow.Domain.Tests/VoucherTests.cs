@@ -142,6 +142,45 @@ public sealed class VoucherTests
     }
 
     [Fact]
+    public void An_account_of_the_template_with_turnover_is_neither_changed_nor_removed_owner_30_nov()
+    {
+        // «کلید ویرایش و حذف زمانی قابل استفاده خواهد بود که حساب گردش نداشته باشد»
+        var t = new VoucherTemplate();
+        var a1201 = new LedgerAccountFact("1201", "اسناد دریافتنی", true, true);
+        var a1209 = new LedgerAccountFact("1209", "سایر اسناد", true, true);
+        t.Set(FixedAccount.ChequesInCashDesk, "1201", a1201, currentHasTurnover: true); // not set before: nothing to keep
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", Assert.Throws<DomainException>(() => t.Set(FixedAccount.ChequesInCashDesk, "1209", a1209, currentHasTurnover: true)).Code);
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", Assert.Throws<DomainException>(() => t.Set(FixedAccount.ChequesInCashDesk, null, null, currentHasTurnover: true)).Code);
+        t.Set(FixedAccount.ChequesInCashDesk, "1201", a1201, currentHasTurnover: true); // unchanged
+        t.Set(FixedAccount.ChequesInCashDesk, null, null); // «حذف» without turnover: «تعیین نشده»
+        Assert.Null(t.CodeOf(FixedAccount.ChequesInCashDesk));
+    }
+
+    [Fact]
+    public void A_row_added_to_the_template_has_its_own_title_and_may_share_an_account_owner_30_nov()
+    {
+        // «حسابی که از قبل گردش دارد را نیز میتوان در شابلون باهمان شماره ثبت نمود (کنترل شرح تکراری)»
+        var t = new VoucherTemplate(new Dictionary<FixedAccount, string> { [FixedAccount.ChequesInCashDesk] = "1201" });
+        var a1201 = new LedgerAccountFact("1201", "اسناد دریافتنی", true, true);
+        var row = t.AddRow(Guid.NewGuid(), "  اسناد دریافتنی  ارزی ", a1201);
+        Assert.Equal(("اسناد دریافتنی ارزی", "1201"), (row.Title, row.Code));
+        Assert.Equal("VoucherTemplate.TitleTaken", Assert.Throws<DomainException>(() => t.AddRow(Guid.NewGuid(), "اسناد دريافتني ارزي", a1201)).Code);
+        Assert.Equal("VoucherTemplate.TitleTaken", Assert.Throws<DomainException>(() => t.AddRow(Guid.NewGuid(), "وجوه در راه", a1201)).Code); // a fixed row's title
+        Assert.Equal("VoucherTemplate.TitleRequired", Assert.Throws<DomainException>(() => t.AddRow(Guid.NewGuid(), " ", a1201)).Code);
+        Assert.Equal("VoucherTemplate.AccountNotFound", Assert.Throws<DomainException>(() => t.AddRow(Guid.NewGuid(), "دیگر", null)).Code);
+        Assert.Equal("VoucherTemplate.AccountNotPostable", Assert.Throws<DomainException>(() => t.AddRow(Guid.NewGuid(), "دیگر", new LedgerAccountFact("12", "کل", false, true))).Code);
+
+        t.EditRow(row.Id, "اسناد دریافتنی ارزی", a1201, hasTurnover: true); // unchanged
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", Assert.Throws<DomainException>(() => t.EditRow(row.Id, "عنوان دیگر", a1201, hasTurnover: true)).Code);
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", Assert.Throws<DomainException>(() => t.RemoveRow(row.Id, hasTurnover: true)).Code);
+        t.EditRow(row.Id, "عنوان دیگر", a1201, hasTurnover: false);
+        Assert.Equal("عنوان دیگر", t.Rows.Single().Title);
+        t.RemoveRow(row.Id, hasTurnover: false);
+        Assert.Empty(t.Rows);
+        Assert.Equal("VoucherTemplate.RowNotFound", Assert.Throws<DomainException>(() => t.RemoveRow(row.Id, false)).Code);
+    }
+
+    [Fact]
     public void Only_a_complete_voucher_is_confirmed_by_a_user_owner_answer_3()
     {
         var complete = ReceiptVouchers.ForCleared(ReceivedCheque(), BankSide, D("1405/09/01"), FullTemplate());

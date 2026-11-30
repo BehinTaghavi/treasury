@@ -34,6 +34,9 @@ public sealed record SayadRegistrationRequest(bool Registered);
 
 public sealed record TemplateAccountRequest(string? Code);
 
+/// <summary>A row the company adds to the voucher template (owner, 30 Nov 2026): its title (شرح) and account.</summary>
+public sealed record TemplateRowRequest(string? Title, string? Code);
+
 /// <summary>Confirming a voucher; <see cref="Lines"/> replace its purpose-group lines (owner, 29 Nov 2026), null confirms it as proposed.</summary>
 public sealed record ConfirmVoucherRequest(IReadOnlyList<Treasury.Cashflow.Application.Vouchers.VoucherLineInput>? Lines);
 
@@ -300,6 +303,16 @@ public static class Endpoints
         api.MapPut("/voucher-template/{account}", async (Treasury.Cashflow.Domain.Vouchers.FixedAccount account, TemplateAccountRequest r, HttpRequest http,
             Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
             ToHttp(await u.SetTemplateAccountAsync(Key(http), account, r.Code, ct).ConfigureAwait(false), _ => "/api/cashflow/voucher-template"));
+
+        // «حساب جدید»، «ویرایش» and «حذف» of the rows the company adds (owner, 30 Nov 2026); refused once the account has turnover.
+        api.MapPost("/voucher-template/rows", async (TemplateRowRequest r, HttpRequest http, Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
+            ToHttp(await u.AddTemplateRowAsync(Key(http), r.Title, r.Code, ct).ConfigureAwait(false), _ => "/api/cashflow/voucher-template"));
+
+        api.MapPut("/voucher-template/rows/{id:guid}", async (Guid id, TemplateRowRequest r, HttpRequest http, Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
+            ToHttp(await u.EditTemplateRowAsync(Key(http), id, r.Title, r.Code, ct).ConfigureAwait(false), _ => "/api/cashflow/voucher-template"));
+
+        api.MapPost("/voucher-template/rows/{id:guid}/delete", async (Guid id, HttpRequest http, Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
+            ToHttp(await u.RemoveTemplateRowAsync(Key(http), id, ct).ConfigureAwait(false), _ => "/api/cashflow/voucher-template"));
 
         api.MapGet("/receipts/{id:guid}/voucher", async (Guid id, Treasury.Cashflow.Application.Vouchers.VoucherUseCases u, CancellationToken ct) =>
             await u.ReceiptVoucherAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());

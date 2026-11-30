@@ -151,6 +151,9 @@ public interface IConfirmedVoucherRepository
     Task<IReadOnlyList<Treasury.Cashflow.Domain.Vouchers.ConfirmedVoucher>> ListBySourceAsync(Guid sourceId, CancellationToken cancellationToken);
 
     Task AddAsync(Treasury.Cashflow.Domain.Vouchers.ConfirmedVoucher voucher, CancellationToken cancellationToken);
+
+    /// <summary>Which of these account codes have turnover: they are on a line of a confirmed voucher (owner, 30 Nov 2026).</summary>
+    Task<IReadOnlySet<string>> AccountsWithTurnoverAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
 }
 
 /// <summary>Answered by accounts-svc (ADR 0001): a cash desk or bank account a receipt is booked to; null when unknown.</summary>

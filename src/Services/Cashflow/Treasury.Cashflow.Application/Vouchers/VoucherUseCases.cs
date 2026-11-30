@@ -26,7 +26,9 @@ public sealed record VoucherView(
         v.TotalDebit, v.TotalCredit, v.IsComplete, confirmed?.ConfirmedBy, confirmed?.ConfirmedAt);
 }
 
-public sealed record TemplateAccountView(string Account, string? Code);
+/// <param name="Account">A fixed account's name, or «Row» for a row the company added (<paramref name="Id"/>, <paramref name="Title"/>).</param>
+/// <param name="HasTurnover">The account is on a confirmed voucher: «ویرایش» and «حذف» are refused (owner, 30 Nov 2026).</param>
+public sealed record TemplateAccountView(string Account, string? Code, Guid? Id = null, string? Title = null, bool HasTurnover = false);
 
 /// <summary>
 /// Treasury vouchers (owner's report no. 4, item 8, his template table and answers of 15 Nov 2026): the company's codes for the fixed
@@ -52,19 +54,62 @@ public sealed class VoucherUseCases(
         unitOfWork.ExecuteAsync<IReadOnlyList<TemplateAccountView>>(async ct =>
         {
             var t = await templates.GetAsync(ct).ConfigureAwait(false);
-            return Enum.GetValues<FixedAccount>().Select(a => new TemplateAccountView(a.ToString(), t.CodeOf(a))).ToList();
+            var used = await vouchers.AccountsWithTurnoverAsync(t.Accounts.Values.Concat(t.Rows.Select(r => r.Code)).Distinct().ToList(), ct).ConfigureAwait(false);
+            return Enum.GetValues<FixedAccount>()
+                .Select(a => new TemplateAccountView(a.ToString(), t.CodeOf(a), HasTurnover: t.CodeOf(a) is { } c && used.Contains(c)))
+                .Concat(t.Rows.Select(r => new TemplateAccountView("Row", r.Code, r.Id, r.Title, used.Contains(r.Code))))
+                .ToList();
         }, cancellationToken);
 
-    /// <summary>Sets one fixed account (an empty code clears it); the account is checked against the chart (reference-svc).</summary>
+    /// <summary>
+    /// Sets one fixed account (an empty code clears it: «حذف»); the account is checked against the chart (reference-svc). An account
+    /// with turnover is neither changed nor removed (owner, 30 Nov 2026).
+    /// </summary>
     public Task<Result<string>> SetTemplateAccountAsync(string idempotencyKey, FixedAccount account, string? code, CancellationToken cancellationToken) =>
         _runner.RunAsync(idempotencyKey, async ct =>
         {
             var t = await templates.GetAsync(ct).ConfigureAwait(false);
             var fact = string.IsNullOrWhiteSpace(code) ? null : await reference.LedgerAccountAsync(code.Trim(), ct).ConfigureAwait(false);
-            t.Set(account, code, fact);
+            t.Set(account, code, fact, await HasTurnoverAsync(t.CodeOf(account), ct).ConfigureAwait(false));
             await templates.SaveAsync(t, ct).ConfigureAwait(false);
             return Result<string>.Ok(account.ToString());
         }, s => s, s => s, cancellationToken);
+
+    /// <summary>«حساب جدید» of the template (owner, 30 Nov 2026): a title of its own and an account of the chart.</summary>
+    public Task<Result<Guid>> AddTemplateRowAsync(string idempotencyKey, string? title, string? code, CancellationToken cancellationToken) =>
+        _runner.RunAsync(idempotencyKey, async ct =>
+        {
+            var t = await templates.GetAsync(ct).ConfigureAwait(false);
+            var row = t.AddRow(Guid.NewGuid(), title, await LedgerAccountAsync(code, ct).ConfigureAwait(false));
+            await templates.SaveAsync(t, ct).ConfigureAwait(false);
+            return Result<Guid>.Ok(row.Id);
+        }, g => g.ToString(), Guid.Parse, cancellationToken);
+
+    /// <summary>«ویرایش» of a row the company added; refused once its account has turnover.</summary>
+    public Task<Result<Guid>> EditTemplateRowAsync(string idempotencyKey, Guid id, string? title, string? code, CancellationToken cancellationToken) =>
+        _runner.RunAsync(idempotencyKey, async ct =>
+        {
+            var t = await templates.GetAsync(ct).ConfigureAwait(false);
+            t.EditRow(id, title, await LedgerAccountAsync(code, ct).ConfigureAwait(false), await HasTurnoverAsync(t.Row(id)?.Code, ct).ConfigureAwait(false));
+            await templates.SaveAsync(t, ct).ConfigureAwait(false);
+            return Result<Guid>.Ok(id);
+        }, g => g.ToString(), Guid.Parse, cancellationToken);
+
+    /// <summary>«حذف» of a row the company added; refused once its account has turnover.</summary>
+    public Task<Result<Guid>> RemoveTemplateRowAsync(string idempotencyKey, Guid id, CancellationToken cancellationToken) =>
+        _runner.RunAsync(idempotencyKey, async ct =>
+        {
+            var t = await templates.GetAsync(ct).ConfigureAwait(false);
+            t.RemoveRow(id, await HasTurnoverAsync(t.Row(id)?.Code, ct).ConfigureAwait(false));
+            await templates.SaveAsync(t, ct).ConfigureAwait(false);
+            return Result<Guid>.Ok(id);
+        }, g => g.ToString(), Guid.Parse, cancellationToken);
+
+    private async Task<bool> HasTurnoverAsync(string? code, CancellationToken ct) =>
+        code is not null && (await vouchers.AccountsWithTurnoverAsync([code], ct).ConfigureAwait(false)).Contains(code);
+
+    private async Task<LedgerAccountFact?> LedgerAccountAsync(string? code, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(code) ? null : await reference.LedgerAccountAsync(code.Trim(), ct).ConfigureAwait(false);
 
     /// <summary>The receipt's voucher: as confirmed, or as the system proposes it now.</summary>
     public Task<VoucherView?> ReceiptVoucherAsync(Guid receiptId, CancellationToken cancellationToken) =>

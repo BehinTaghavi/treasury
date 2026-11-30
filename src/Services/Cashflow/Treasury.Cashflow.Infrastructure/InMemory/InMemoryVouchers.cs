@@ -12,6 +12,7 @@ public sealed class InMemoryVoucherStore
 {
     internal readonly object Gate = new();
     internal Dictionary<FixedAccount, string> Template { get; set; } = [];
+    internal List<TemplateRow> TemplateRows { get; set; } = [];
     internal readonly List<ConfirmedVoucher> Confirmed = [];
 }
 
@@ -21,7 +22,7 @@ public sealed class InMemoryVoucherTemplateRepository(InMemoryVoucherStore store
     {
         lock (store.Gate)
         {
-            return Task.FromResult(new VoucherTemplate(new Dictionary<FixedAccount, string>(store.Template)));
+            return Task.FromResult(new VoucherTemplate(new Dictionary<FixedAccount, string>(store.Template), store.TemplateRows));
         }
     }
 
@@ -31,6 +32,7 @@ public sealed class InMemoryVoucherTemplateRepository(InMemoryVoucherStore store
         lock (store.Gate)
         {
             store.Template = new Dictionary<FixedAccount, string>(voucherTemplate.Accounts);
+            store.TemplateRows = [.. voucherTemplate.Rows];
         }
 
         return Task.CompletedTask;
@@ -70,5 +72,16 @@ public sealed class InMemoryConfirmedVoucherRepository(InMemoryVoucherStore stor
 
         voucher.MarkSaved(1);
         return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlySet<string>> AccountsWithTurnoverAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        lock (store.Gate)
+        {
+            IReadOnlySet<string> found = store.Confirmed.SelectMany(v => v.Voucher.Lines).Select(l => l.AccountCode)
+                .OfType<string>().Where(codes.Contains).ToHashSet(StringComparer.Ordinal);
+            return Task.FromResult(found);
+        }
     }
 }

@@ -9,7 +9,7 @@ using Treasury.Cashflow.Domain.Vouchers;
 
 namespace Treasury.Cashflow.Infrastructure.Postgres;
 
-// Written against db/postgres/030_cashflow_vouchers.sql.
+// Written against db/postgres/030_cashflow_vouchers.sql and 058_cashflow_voucher_template_rows.sql.
 
 public sealed class PostgresVoucherTemplateRepository : IVoucherTemplateRepository
 {
@@ -23,7 +23,16 @@ public sealed class PostgresVoucherTemplateRepository : IVoucherTemplateReposito
             accounts[Enum.Parse<FixedAccount>(r.GetString(0))] = r.GetString(1);
         }
 
-        return new VoucherTemplate(accounts);
+        await r.DisposeAsync().ConfigureAwait(false);
+        var rows = new List<TemplateRow>();
+        await using var rc = PostgresUnitOfWork.Current.Command("SELECT id, title, ledger_account_code FROM cashflow.voucher_template_row ORDER BY created_at, id");
+        await using var rr = await rc.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await rr.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(new TemplateRow(rr.GetGuid(0), rr.GetString(1), rr.GetString(2)));
+        }
+
+        return new VoucherTemplate(accounts, rows);
     }
 
     public async Task SaveAsync(VoucherTemplate voucherTemplate, CancellationToken cancellationToken)
@@ -43,6 +52,24 @@ public sealed class PostgresVoucherTemplateRepository : IVoucherTemplateReposito
                 "ON CONFLICT (account_key) DO UPDATE SET ledger_account_code = excluded.ledger_account_code, updated_at = now()");
             up.Parameters.AddWithValue("key", key.ToString());
             up.Parameters.AddWithValue("code", code);
+            await up.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using (var del = tx.Command("DELETE FROM cashflow.voucher_template_row WHERE NOT (id = ANY(@ids))"))
+        {
+            del.Parameters.AddWithValue("ids", voucherTemplate.Rows.Select(x => x.Id).ToArray());
+            await del.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var row in voucherTemplate.Rows)
+        {
+            await using var up = tx.Command(
+                "INSERT INTO cashflow.voucher_template_row (id, title, title_key, ledger_account_code) VALUES (@id, @title, @key, @code) " +
+                "ON CONFLICT (id) DO UPDATE SET title = excluded.title, title_key = excluded.title_key, ledger_account_code = excluded.ledger_account_code, updated_at = now()");
+            up.Parameters.AddWithValue("id", row.Id);
+            up.Parameters.AddWithValue("title", row.Title);
+            up.Parameters.AddWithValue("key", PersianText.Key(row.Title));
+            up.Parameters.AddWithValue("code", row.Code);
             await up.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
     }
@@ -95,6 +122,28 @@ public sealed class PostgresConfirmedVoucherRepository : IConfirmedVoucherReposi
 
         await PostgresOutbox.WriteAsync(tx, voucher.PendingEvents, cancellationToken).ConfigureAwait(false);
         voucher.MarkSaved(1);
+    }
+
+    public async Task<IReadOnlySet<string>> AccountsWithTurnoverAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        if (codes.Count == 0)
+        {
+            return found;
+        }
+
+        // Lines are stored as JSON (System.Text.Json web defaults: "accountCode").
+        await using var cmd = PostgresUnitOfWork.Current.Command(
+            "SELECT DISTINCT l->>'accountCode' FROM cashflow.voucher v CROSS JOIN LATERAL jsonb_array_elements(v.lines) l WHERE l->>'accountCode' = ANY(@codes)");
+        cmd.Parameters.AddWithValue("codes", codes.ToArray());
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            found.Add(r.GetString(0));
+        }
+
+        return found;
     }
 
     private static async Task<IReadOnlyList<ConfirmedVoucher>> ReadAsync(NpgsqlCommand cmd, CancellationToken ct)
