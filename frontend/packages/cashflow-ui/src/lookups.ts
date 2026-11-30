@@ -27,7 +27,7 @@ interface PettyCashFund { id: string; holderName: string | null; isActive: boole
 interface CompanyCard { id: string; cardNumber: string; holderName: string; isActive: boolean }
 export const cardValue = (kind: string | null | undefined, id: string | null | undefined) => (kind && id ? `${kind}:${id}` : '')
 /** <c>detail1Types</c>: the types of تفصیل ۱ the account takes, from the chart of accounts (empty: any). */
-export interface LedgerAccount { code: string; name: string; detail1Types?: string[] }
+export interface LedgerAccount { code: string; name: string; isPostable?: boolean; isActive?: boolean; detail1Types?: string[] }
 /** A type of تفصیل account as the accounting system names it, with the role of its accounts (Customer, PersonOrCompany…). */
 export interface DetailType { type: string; activeCount: number; role: string | null }
 

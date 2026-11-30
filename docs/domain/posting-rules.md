@@ -146,3 +146,15 @@ the two together must cover it when it is written and the backup when it is deli
 is refused (`Payment.InsufficientBalance`, `Payment.CashDeskBalanceInsufficient`); a post-dated cheque is not checked when written.
 Without an opening balance the balance starts at zero, so for tests the opening balances are entered first.
 Next with their screens: the steps of issued cheques and the other operations of the table. Confirmed vouchers are sent to the accounting system in Phase F.
+
+### Editing a proposed voucher (owner, 29 Nov 2026)
+
+Before the treasurer confirms a voucher, the lines whose account comes from the purpose group («گروه بابت») — the purpose group of a
+receipt, of an endorsement and its return, and the account a returned cheque or handed-back note debits — may be changed: their
+account, تفصیل, amount and description; they may be split, and other debit and credit lines added. The treasury's own lines (bank
+account, cash desk, and the template's fixed accounts) stay as proposed, and no edited line may use a treasury account (the ledger
+accounts of the bank accounts with their collection and bounced accounts, cash desks, petty cash funds and the template). Every edited
+line needs an account of the lowest level, its تفصیل when the account lists تفصیل types (of an allowed type), an amount in whole Rials
+and a description; the voucher must balance (old program: `Form_Po_vouch`, «سند موازنه نيست»). A voucher with no purpose-group line
+(for example the deposit of a cheque at the bank) is confirmed as proposed. The edit is sent with «تایید سند»; the confirmed voucher
+keeps the edited lines (`Treasury.Cashflow.Domain.Vouchers.VoucherEditing`). Confirmed by the owner the same day (answers to Q48–Q50).

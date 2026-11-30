@@ -166,6 +166,10 @@ public interface IReceiptAccountLookup
     /// its own معین and تفصیل). Null when there is none, or when the petty cash is not kept on a bank card.
     /// </summary>
     Task<ReceiptAccountFact?> CardAsync(ReceiptAccountKind kind, Guid id, CancellationToken cancellationToken);
+    /// The ledger accounts of all the company's bank accounts (with their collection and bounced accounts), cash desks and petty cash
+    /// funds, active or not: the treasury's own accounts, which a treasurer's edited voucher line may not use (owner, 29 Nov 2026).
+    /// </summary>
+    Task<IReadOnlySet<string>> TreasuryLedgerCodesAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Answered by reference-svc (ADR 0001). Failure to reach it: DomainException "Reference.Unavailable".</summary>

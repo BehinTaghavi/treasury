@@ -24,7 +24,7 @@ import { createApi, dueMark, dueWaitsFor, formatAmount, groupChequeStatuses, ins
   type ChequeStatus, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups } from '@treasury/cashflow-ui/lookups'
-import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
+import VoucherTable, { type EditedLine, type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 import { depositMethodName } from './depositMethods'
 import ChequeCard from './ChequeCard.vue'
 import { stateNameOf } from './cheque'
@@ -156,11 +156,11 @@ const ticked = (c: NoteChecks | null | undefined) => checkNames.filter(([k]) => 
 const voucher = ref<Voucher | null>(null)
 const steps = reactive<Record<string, Voucher[]>>({})
 const confirming = ref(false)
-async function confirmReceiptVoucher() {
+async function confirmReceiptVoucher(lines: EditedLine[] | null = null) {
   const r0 = selected.value
   if (!r0 || confirming.value) return
   confirming.value = true
-  const r = await api.post<string>(`/api/cashflow/receipts/${r0.id}/voucher/confirm`, {})
+  const r = await api.post<string>(`/api/cashflow/receipts/${r0.id}/voucher/confirm`, lines ? { lines } : {})
   confirming.value = false
   if (!r.ok) return show('error', translate(r.code, props.locale))
   show('ok', t('سند رسید تایید شد.', 'The receipt\'s voucher is confirmed.'))
@@ -175,10 +175,10 @@ function toggleSteps(id: string) {
   if (steps[id]) delete steps[id]
   else void loadSteps(id)
 }
-async function confirmStep(id: string, step: number) {
+async function confirmStep(id: string, step: number, lines: EditedLine[] | null = null) {
   if (confirming.value) return
   confirming.value = true
-  const r = await api.post<string>(`/api/cashflow/instruments/${id}/vouchers/${step}/confirm`, {})
+  const r = await api.post<string>(`/api/cashflow/instruments/${id}/vouchers/${step}/confirm`, lines ? { lines } : {})
   confirming.value = false
   if (!r.ok) return show('error', translate(r.code, props.locale))
   show('ok', t('سند تایید شد.', 'Voucher confirmed.'))
@@ -429,16 +429,16 @@ onMounted(async () => {
             <h4>{{ t(`اسناد مراحل چک ${i.number}`, `Vouchers of the steps of cheque ${i.number}`) }}</h4>
             <p v-if="!steps[i.id]!.length" class="muted small">{{ t('هنوز مرحله‌ای که سند داشته باشد (واگذاری، وصول، عودت، برگشت …) ثبت نشده است.', 'No step with a voucher (deposit, collection, return, bounce…) recorded yet.') }}</p>
             <VoucherTable v-for="v in steps[i.id]" :key="v.step" :voucher="v" :locale="locale" :account-name="L.accountName" can-confirm :busy="confirming"
-                          @confirm="confirmStep(i.id, v.step)" />
+                          :ledger="L.ledger.value" :search-details="L.searchDetails" @confirm="lines => confirmStep(i.id, v.step, lines)" />
           </div>
         </template>
       </template>
 
       <VoucherTable v-if="voucher" :voucher="voucher" :locale="locale" :account-name="L.accountName" :can-confirm="selected.state === 'Recorded'" :busy="confirming"
-                    @confirm="confirmReceiptVoucher" />
+                    :ledger="L.ledger.value" :search-details="L.searchDetails" @confirm="confirmReceiptVoucher" />
 
       <!-- items 14 and 20: the cheque cards of this receipt, at the bottom of the screen; a click on a card closes it -->
-      <ChequeCard v-for="id in cards" :key="id" :cheque-id="id" :refresh-key="cardKey" close-on-click :api-base="apiBase" :locale="locale" :token="token"
+      <ChequeCard v-for="id in cards" :key="id" :cheque-id="id" :refresh-key="cardKey" close-on-click :api-base="apiBase" :locale="locale" :token="token" :ledger="L.ledger.value" :search-details="L.searchDetails"
                   :bank-account-name="bankAccountTitle" :ledger-account-name="L.accountName" @close="cards = cards.filter(x => x !== id)" />
     </section>
   </div>

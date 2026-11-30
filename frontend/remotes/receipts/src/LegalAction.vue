@@ -15,7 +15,7 @@ import { chequeStateName, createApi, formatAmount, instrumentKindName, normalise
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups } from '@treasury/cashflow-ui/lookups'
 import { ACCEPT, MAX_BYTES, openLegalFile, sizeText, uploadLegalFile, type LegalFile } from './legalFiles'
-import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
+import VoucherTable, { type EditedLine, type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 
@@ -174,10 +174,10 @@ async function open(id: string) {
   const step = c ? c.history.map(h => h.action).lastIndexOf('SendToLegal') + 1 : 0
   voucher.value = (v.ok ? v.value : []).find(x => x.step === step) ?? null
 }
-async function confirmVoucher() {
+async function confirmVoucher(lines: EditedLine[] | null = null) {
   if (!opened.value || !voucher.value || confirming.value) return
   confirming.value = true
-  const r = await api.post<string>(`/api/cashflow/instruments/${opened.value.id}/vouchers/${voucher.value.step}/confirm`, {})
+  const r = await api.post<string>(`/api/cashflow/instruments/${opened.value.id}/vouchers/${voucher.value.step}/confirm`, lines ? { lines } : {})
   confirming.value = false
   if (!r.ok) return show('error', translate(r.code, props.locale))
   show('ok', t('سند اقدام حقوقی تایید شد.', 'The voucher of the legal action is confirmed.'))
@@ -354,7 +354,8 @@ onMounted(async () => {
       <label style="max-width: 32rem">{{ t('افزودن فایل (PDF، JPG یا PNG، حداکثر ۵ مگابایت)', 'Add files (PDF, JPG or PNG, up to 5 MB)') }}
         <input type="file" :accept="ACCEPT" multiple :disabled="busy" @change="addFiles" />
       </label>
-      <VoucherTable v-if="voucher" :voucher="voucher" :locale="locale" :account-name="L.accountName" can-confirm :busy="confirming" @confirm="confirmVoucher" />
+      <VoucherTable v-if="voucher" :voucher="voucher" :locale="locale" :account-name="L.accountName" can-confirm :busy="confirming"
+                    :ledger="L.ledger.value" :search-details="L.searchDetails" @confirm="confirmVoucher" />
       <div class="tr-buttons" style="margin-top: .75rem">
         <button v-if="!handBack.open" type="button" class="tr-secondary" @click="handBack.open = true">{{ t('تحویل به صندوق (چک قابل وصول شد)', 'Back to the cash desk (collectable)') }}</button>
         <template v-else>

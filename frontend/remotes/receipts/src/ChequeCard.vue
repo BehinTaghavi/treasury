@@ -9,7 +9,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { createApi, dueMark, dueWaitsFor, formatAmount, instrumentKindName, translate, type Locale } from '@treasury/ui-kit'
-import VoucherTable, { type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
+import VoucherTable, { type DetailChoice, type EditedLine, type LedgerChoice, type Voucher } from '@treasury/cashflow-ui/VoucherTable.vue'
 import { actionNameOf, isNoteKind, isTransferCheque, noteWording, stateNameOf, transferChequeMark, type Cheque, type Step } from './cheque'
 
 const props = withDefaults(defineProps<{
@@ -21,7 +21,11 @@ const props = withDefaults(defineProps<{
   bankAccountName?: (id: string | null | undefined) => string
   /** The name of a ledger account, for the vouchers. */
   ledgerAccountName?: (code: string) => string | undefined
-}>(), { apiBase: '', locale: 'fa', token: undefined, refreshKey: 0, closeOnClick: false, bankAccountName: undefined, ledgerAccountName: undefined })
+  /** The chart of accounts and the تفصیل search: with them «ویرایش سند» edits the purpose-group lines before «تایید سند» (owner, 29 Nov 2026). */
+  ledger?: LedgerChoice[]
+  searchDetails?: (text: string, keep?: string) => Promise<DetailChoice[]>
+}>(), { apiBase: '', locale: 'fa', token: undefined, refreshKey: 0, closeOnClick: false, bankAccountName: undefined, ledgerAccountName: undefined,
+  ledger: undefined, searchDetails: undefined })
 const emit = defineEmits<{ close: []; confirmed: [] }>()
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const fa = computed(() => props.locale === 'fa')
@@ -47,10 +51,10 @@ onMounted(load)
 
 const confirming = ref(false)
 const message = ref('')
-async function confirmVoucher(step: number) {
+async function confirmVoucher(step: number, lines: EditedLine[] | null = null) {
   if (!cheque.value || confirming.value) return
   confirming.value = true
-  const r = await api.post<string>(`/api/cashflow/instruments/${cheque.value.id}/vouchers/${step}/confirm`, {})
+  const r = await api.post<string>(`/api/cashflow/instruments/${cheque.value.id}/vouchers/${step}/confirm`, lines ? { lines } : {})
   confirming.value = false
   if (!r.ok) { error.value = translate(r.code, props.locale); return }
   error.value = ''
@@ -121,7 +125,7 @@ function onCardClick(e: MouseEvent) {
       <p v-else-if="!vouchers.length" class="muted small">{{ t('سند دریافت این چک در فهرست دریافت‌ها (رسید آن) است؛ مرحله‌ای که سند حسابداری داشته باشد هنوز ثبت نشده است.',
         "This cheque's receipt voucher is on its receipt in the receipts list; no step with a voucher yet.") }}</p>
       <VoucherTable v-for="v in vouchers" :key="v.step" :voucher="v" :locale="locale" :account-name="ledgerAccountName" can-confirm :busy="confirming"
-                    @confirm="confirmVoucher(v.step)" />
+                    :ledger="ledger" :search-details="searchDetails" @confirm="lines => confirmVoucher(v.step, lines)" />
     </template>
     <p v-else-if="!error" class="muted small">{{ fa ? 'در حال خواندن کارت چک…' : 'Loading the cheque card…' }}</p>
   </section>

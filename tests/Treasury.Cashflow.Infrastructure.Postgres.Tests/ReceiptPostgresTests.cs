@@ -395,6 +395,7 @@ public sealed class ReceiptPostgresTests : IDisposable
 
         public Task<ReceiptAccountFact?> CardAsync(ReceiptAccountKind kind, Guid id, CancellationToken cancellationToken) =>
             Task.FromResult<ReceiptAccountFact?>(new(kind, id, "کارت", "IRR", true, "1104", "700002"));
+        public Task<IReadOnlySet<string>> TreasuryLedgerCodesAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
     }
 
     private sealed class BankAccounts : IBankAccountLookup
@@ -423,7 +424,7 @@ public sealed class ReceiptPostgresTests : IDisposable
 
 
         public Task<Treasury.Cashflow.Domain.Transfers.FeeDetailFact?> DetailAsync(string detailCode, CancellationToken cancellationToken) =>
-            Task.FromResult<Treasury.Cashflow.Domain.Transfers.FeeDetailFact?>(null);
+            Task.FromResult<Treasury.Cashflow.Domain.Transfers.FeeDetailFact?>(new(detailCode, "تفصیل " + detailCode, "مشتری", true));
 
         public Task<Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact?> LedgerAccountAsync(string code, CancellationToken cancellationToken) =>
             Task.FromResult<Treasury.Cashflow.Domain.Vouchers.LedgerAccountFact?>(new(code, "حساب " + code, true, true));

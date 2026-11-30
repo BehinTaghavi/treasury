@@ -296,7 +296,7 @@ defineExpose({ printHtml, load, inRange })
       </div>
       <!-- items 14 and 20: the cheque cards of the row clicked -->
       <div v-if="cards.length" ref="cardBox">
-        <ChequeCard v-for="id in cards" :key="id" :cheque-id="id" :refresh-key="cardKey" close-on-click :api-base="apiBase" :locale="locale" :token="token"
+        <ChequeCard v-for="id in cards" :key="id" :cheque-id="id" :refresh-key="cardKey" close-on-click :api-base="apiBase" :locale="locale" :token="token" :ledger="L.ledger.value" :search-details="L.searchDetails"
                     :bank-account-name="bankAccountTitle" :ledger-account-name="L.accountName" @close="closeCard(id)" @confirmed="load(true)" />
       </div>
     </div>

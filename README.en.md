@@ -33,6 +33,8 @@ The MVC version is not repaired. The system is rebuilt, and each part runs besid
 
 **30 Nov 2026 — guide for installing on a client's Linux server:** `docs/pilot-server-linux.fa.md` (Farsi) explains step by step how to install Ubuntu Server 24.04 LTS and Docker on the client's own server (for example Iran Nazho Co.: Core i7, 32 GB RAM, 2 TB SSD), run the system and reach it from other PCs, and take and restore a nightly backup. Three gaps of the deployment were fixed: the services come back by themselves after the server restarts; Keycloak no longer loses its users and settings; PostgreSQL's memory can be set for larger servers. New backup script `deploy/backup.sh`.
 
+**29 Nov 2026 — editing a treasury voucher before it is confirmed (owner):** «ویرایش سند» beside «تایید سند» opens the lines that come from the purpose group (گروه بابت): their account, تفصیل, amount and description can be changed, they can be split, and other debit and credit lines added. Bank, cash desk and template lines stay locked, and «تایید سند» works only when the voucher balances. Try it: Receipts → receipts list → open a receipt → «ویرایش سند». Q48–Q50 answered by the owner (as built).
+
 By 15 Nov 2026 eight pull requests were merged into `main`. The CI run of the latest one, #8, was green before it was merged.
 
 **30 Nov 2026, waiting for review (its own pull request, owner's answer to QW9) — pull requests #23 and #24 joined:**

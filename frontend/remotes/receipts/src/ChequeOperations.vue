@@ -538,7 +538,7 @@ onMounted(async () => { await L.load(); await load() })
     </fieldset>
 
     <!-- the cheque card -->
-    <ChequeCard v-if="cardId" :cheque-id="cardId" :refresh-key="cardKey" :api-base="apiBase" :locale="locale" :token="token"
+    <ChequeCard v-if="cardId" :cheque-id="cardId" :refresh-key="cardKey" :api-base="apiBase" :locale="locale" :token="token" :ledger="L.ledger.value" :search-details="L.searchDetails"
                 :bank-account-name="accountName" :ledger-account-name="L.accountName" @close="cardId = ''">
       <template #actions="{ cheque }">
         <button v-if="hasTransfer(cheque)" type="button" class="tr-secondary" @click="printTransfer(cheque)">{{ t('چاپ برگ پرداخت (رسید واگذاری چک)', 'Print the payment sheet') }}</button>
