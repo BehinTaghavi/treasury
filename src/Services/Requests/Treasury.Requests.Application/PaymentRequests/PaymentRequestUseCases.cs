@@ -46,7 +46,7 @@ public sealed record SetPaymentMethodCommand(string IdempotencyKey, Guid Id, Pay
 
 public sealed record EditPaymentRequestCommand(string IdempotencyKey, Guid Id, PaymentRequestInput Input, long ExpectedVersion);
 
-/// <param name="Change">"approve", "withdraw-approval" or "cancel" (with <paramref name="Reason"/>).</param>
+/// <param name="Change">"approve", "withdraw-approval", "cancel" or "return" (to the requester, QR4); the last two with <paramref name="Reason"/>.</param>
 public sealed record ChangePaymentRequestCommand(string IdempotencyKey, Guid Id, string Change, long ExpectedVersion, string? Reason = null);
 
 /// <summary>A payment recorded by treasury against an approved request (answer to Q36: an endorsed cheque).</summary>
@@ -62,7 +62,7 @@ public sealed record PaymentRequestView(
     string? PayFromKind, Guid? PayFromId, string? DueDate, Guid? DepartmentId, bool HasMainBeneficiaries, int Attachments, string? Note,
     string State, string RecordedBy, string? ApprovedBy, DateTimeOffset? ApprovedAt, string? CancelReason, long Version,
     IReadOnlyList<RequestAttachment>? Files = null, decimal PaidAmount = 0, IReadOnlyList<RequestPaymentView>? Payments = null,
-    string? PaymentSetBy = null, DateTimeOffset? PaymentSetAt = null)
+    string? PaymentSetBy = null, DateTimeOffset? PaymentSetAt = null, string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null)
 {
     public static PaymentRequestView From(PaymentRequest r) => new(
         r.Id, r.FiscalYear, r.Number, r.Date.ToJalaliString(), r.RequesterId, r.RequesterName, r.RequesterDepartmentId, r.CostCenterCode,
@@ -71,7 +71,7 @@ public sealed record PaymentRequestView(
         r.DueDate?.ToJalaliString(), r.DepartmentId, r.HasMainBeneficiaries, r.Attachments, r.Note, r.State.ToString(), r.RecordedBy, r.ApprovedBy,
         r.ApprovedAt, r.CancelReason, r.Version, r.Files, r.PaidAmount,
         r.Payments.Select(p => new RequestPaymentView(p.Key, p.Kind, p.InstrumentId, p.Reference, p.Amount, p.Date.ToJalaliString(), p.UserId)).ToList(),
-        r.PaymentSetBy, r.PaymentSetAt);
+        r.PaymentSetBy, r.PaymentSetAt, r.ReturnReason, r.ReturnedBy, r.ReturnedAt);
 }
 
 /// <summary>
@@ -142,6 +142,9 @@ public sealed class PaymentRequestUseCases(
                     break;
                 case "cancel":
                     request.Cancel(command.Reason ?? string.Empty, user);
+                    break;
+                case "return":
+                    request.ReturnToRequester(command.Reason ?? string.Empty, user, clock.GetUtcNow());
                     break;
                 default:
                     return Result<Guid>.Fail("Request.UnknownChange", $"Unknown change '{command.Change}'.");

@@ -107,6 +107,24 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
     }
 
     [Fact]
+    public async Task A_returned_request_is_corrected_and_waits_for_the_treasurer_again_QR4()
+    {
+        var id = await Register(Input(), Cheque);
+        _user.UserId = "treasurer";
+        Assert.Equal("PaymentRequest.ReturnReasonRequired", (await _requests.ChangeAsync(new(Key(), id, "return", 1), CancellationToken.None)).ErrorCode);
+        Assert.True((await _requests.ChangeAsync(new(Key(), id, "return", 1, "فاکتور ندارد"), CancellationToken.None)).IsSuccess);
+        var v = await View(id);
+        Assert.Equal(("Returned", "فاکتور ندارد", "treasurer", (string?)null), (v.State, v.ReturnReason, v.ReturnedBy, v.Method));
+        Assert.NotNull(v.ReturnedAt);
+        Assert.Single(await _requests.ListAsync(1405, PaymentRequestState.Returned, CancellationToken.None));
+
+        _user.UserId = "requester-1";
+        Assert.True((await _requests.EditAsync(new(Key(), id, Input(amount: 24_000_000), 2), CancellationToken.None)).IsSuccess);
+        Assert.Equal(("Registered", 24_000_000m), ((await View(id)).State, (await View(id)).Amount));
+        Assert.Single(await _requests.ListAsync(1405, PaymentRequestState.Registered, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task In_a_small_company_the_treasurer_registers_both_parts_at_once_owner_29_Nov_2026()
     {
         _user.UserId = "treasurer";

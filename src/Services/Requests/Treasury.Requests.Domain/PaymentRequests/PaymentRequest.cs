@@ -34,12 +34,14 @@ public sealed record RequestPayment(string Key, string Kind, Guid? InstrumentId,
 /// <summary>
 /// Owner, 29 Nov 2026: the requester registers the request without the payment method («ثبت درخواست وجه»: <see cref="Registered"/>,
 /// waiting for the treasurer); the treasurer completes «نحوه پرداخت» («ثبت نحوه پرداخت»: <see cref="PendingApproval"/>, «در حال تایید»);
-/// it is then approved for payment, paid by treasury (Phase E), or cancelled.
+/// it is then approved for payment, paid by treasury (Phase E), or cancelled. Answer to QR4 (30 Nov 2026): the treasurer may return it
+/// to the requester with a reason (<see cref="Returned"/>); the requester corrects it and registers it again.
 /// </summary>
 public enum PaymentRequestState
 {
     Registered,
     PendingApproval,
+    Returned,
     Approved,
     Paid,
     Cancelled,
@@ -193,6 +195,13 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
 
     public DateTimeOffset? PaymentSetAt { get; private set; }
 
+    /// <summary>Why the request was last returned to the requester (QR4), by whom and when.</summary>
+    public string? ReturnReason { get; private set; }
+
+    public string? ReturnedBy { get; private set; }
+
+    public DateTimeOffset? ReturnedAt { get; private set; }
+
     public int Attachments { get; private set; }
 
     public string? Note { get; private set; }
@@ -230,6 +239,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     /// <summary>
     /// The requester's part is corrected while the request is not yet approved; the date keeps the request in its fiscal year. When the
     /// treasurer has already set the payment method, the correction must still fit it (due date, currency of the account paid from).
+    /// A request returned to the requester (QR4) is registered again by its correction and waits for the treasurer once more.
     /// </summary>
     public void Edit(PaymentRequestForm form, string userId)
     {
@@ -241,6 +251,26 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         Require(DueDate is null || DueDate >= form.Date, "PaymentRequest.DueBeforeRequest", "The due date cannot be before the request date.");
         Apply(form);
         Raise(new PaymentRequestEdited(Id, userId));
+        if (State == PaymentRequestState.Returned)
+        {
+            State = PaymentRequestState.Registered;
+            Raise(new PaymentRequestResubmitted(Id, userId));
+        }
+    }
+
+    /// <summary>
+    /// «عودت به درخواست کننده» (answer to QR4, 30 Nov 2026): the treasurer sends a request that is not yet approved back to the requester
+    /// with the reason. What the treasurer entered in «نحوه پرداخت» is cleared: he sets it again once the request is registered again.
+    /// </summary>
+    public void ReturnToRequester(string reason, string userId, DateTimeOffset at)
+    {
+        Require(State is PaymentRequestState.Registered or PaymentRequestState.PendingApproval, "PaymentRequest.CannotReturn",
+            "Only a request that is not yet approved, and not already returned, can be returned to the requester.");
+        Require(!string.IsNullOrWhiteSpace(reason), "PaymentRequest.ReturnReasonRequired", "Give the reason for returning the request.");
+        Require(!string.IsNullOrWhiteSpace(userId), "PaymentRequest.UserRequired", "User is required.");
+        (Method, TransferAccount, CardNumber, PayFromKind, PayFromId, DueDate, PaymentSetBy, PaymentSetAt) = (null, null, null, null, null, null, null, null);
+        (State, ReturnReason, ReturnedBy, ReturnedAt) = (PaymentRequestState.Returned, reason.Trim(), userId, at);
+        Raise(new PaymentRequestReturned(Id, ReturnReason, userId));
     }
 
     /// <summary>
@@ -250,6 +280,8 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     public void SetPaymentMethod(PaymentInstruction payment, string userId, DateTimeOffset at)
     {
         ArgumentNullException.ThrowIfNull(payment);
+        Require(State != PaymentRequestState.Returned, "PaymentRequest.ReturnedToRequester",
+            "The request was returned to the requester; its payment method is set once it is registered again.");
         RequireNotApproved();
         Require(!string.IsNullOrWhiteSpace(userId), "PaymentRequest.UserRequired", "User is required.");
         Require(Enum.IsDefined(payment.Method), "PaymentRequest.MethodRequired", "Choose how it is to be paid.");
@@ -388,7 +420,8 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     /// <summary>«ابطال درخواست وجه»: refused or no longer needed. A paid request is never cancelled (Porder).</summary>
     public void Cancel(string reason, string userId)
     {
-        Require(State is PaymentRequestState.Registered or PaymentRequestState.PendingApproval or PaymentRequestState.Approved, "PaymentRequest.CannotCancel",
+        Require(State is PaymentRequestState.Registered or PaymentRequestState.PendingApproval or PaymentRequestState.Returned or PaymentRequestState.Approved,
+            "PaymentRequest.CannotCancel",
             "A paid or cancelled request cannot be cancelled.");
         Require(_payments.Count == 0, "PaymentRequest.HasPayments", "Part of the request is paid; it cannot be cancelled.");
         Require(!string.IsNullOrWhiteSpace(reason), "PaymentRequest.CancelReasonRequired", "Give the reason for cancelling.");
@@ -409,7 +442,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
             TransferAccount = d.TransferAccount, CardNumber = d.CardNumber, PayFromKind = d.PayFromKind, PayFromId = d.PayFromId, DueDate = d.DueDate,
             DepartmentId = d.DepartmentId, HasMainBeneficiaries = d.HasMainBeneficiaries, Attachments = d.Attachments, Note = d.Note,
             State = d.State, ApprovedBy = d.ApprovedBy, ApprovedAt = d.ApprovedAt, CancelReason = d.CancelReason,
-            PaymentSetBy = d.PaymentSetBy, PaymentSetAt = d.PaymentSetAt,
+            PaymentSetBy = d.PaymentSetBy, PaymentSetAt = d.PaymentSetAt, ReturnReason = d.ReturnReason, ReturnedBy = d.ReturnedBy, ReturnedAt = d.ReturnedAt,
         };
         r._files.AddRange(files ?? []);
         r._payments.AddRange(d.Payments ?? []);
@@ -421,7 +454,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         Date, RequesterId, RequesterName, RequesterDepartmentId, CostCenterCode, BeneficiaryId, BeneficiaryDetailCode, BeneficiaryName,
         PurposeGroupId, PurposeGroupName, Purpose, Reference1, Reference2, Amount, Currency, Method, Priority, TransferAccount, CardNumber,
         PayFromKind, PayFromId, DueDate, DepartmentId, HasMainBeneficiaries, Attachments, Note, State, ApprovedBy, ApprovedAt, CancelReason, [.. _payments],
-        PaymentSetBy, PaymentSetAt);
+        PaymentSetBy, PaymentSetAt, ReturnReason, ReturnedBy, ReturnedAt);
 
     private void Apply(PaymentRequestForm f)
     {
@@ -452,9 +485,9 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         (DepartmentId, HasMainBeneficiaries, Attachments) = (f.DepartmentId, f.HasMainBeneficiaries, f.Attachments);
     }
 
-    /// <summary>Corrections, scans and the payment method are allowed until the request is approved.</summary>
+    /// <summary>Corrections, scans and the payment method are allowed until the request is approved (also while it is returned).</summary>
     private void RequireNotApproved() =>
-        Require(State is PaymentRequestState.Registered or PaymentRequestState.PendingApproval, "PaymentRequest.NotEditable",
+        Require(State is PaymentRequestState.Registered or PaymentRequestState.PendingApproval or PaymentRequestState.Returned, "PaymentRequest.NotEditable",
             "Only a request that is not yet approved can be changed.");
 
     /// <summary>Iranian Sheba (IBAN): IR + 24 digits, mod 97 = 1.</summary>
@@ -520,7 +553,7 @@ public sealed record PaymentRequestSnapshotData(
     string? Reference2, decimal Amount, string Currency, PaymentMethod? Method, int Priority, string? TransferAccount, string? CardNumber,
     PayFromKind? PayFromKind, Guid? PayFromId, FiscalDate? DueDate, Guid? DepartmentId, bool HasMainBeneficiaries, int Attachments, string? Note,
     PaymentRequestState State, string? ApprovedBy, DateTimeOffset? ApprovedAt, string? CancelReason, IReadOnlyList<RequestPayment>? Payments = null,
-    string? PaymentSetBy = null, DateTimeOffset? PaymentSetAt = null);
+    string? PaymentSetBy = null, DateTimeOffset? PaymentSetAt = null, string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null);
 
 public sealed record PaymentRequestRegistered(
     Guid PaymentRequestId, int Number, int FiscalYear, string BeneficiaryDetailCode, decimal Amount, string Currency, string UserId) : DomainEvent;
@@ -529,6 +562,12 @@ public sealed record PaymentRequestRegistered(
 public sealed record PaymentRequestPaymentMethodSet(Guid PaymentRequestId, PaymentMethod Method, PayFromKind? PayFromKind, Guid? PayFromId, string UserId) : DomainEvent;
 
 public sealed record PaymentRequestEdited(Guid PaymentRequestId, string UserId) : DomainEvent;
+
+/// <summary>«عودت به درخواست کننده» with the reason (QR4).</summary>
+public sealed record PaymentRequestReturned(Guid PaymentRequestId, string Reason, string UserId) : DomainEvent;
+
+/// <summary>A returned request was corrected and registered again; it waits for the treasurer.</summary>
+public sealed record PaymentRequestResubmitted(Guid PaymentRequestId, string UserId) : DomainEvent;
 
 public sealed record PaymentRequestApproved(
     Guid PaymentRequestId, int Number, int FiscalYear, decimal Amount, string Currency, PaymentMethod Method, int Priority, string UserId) : DomainEvent;

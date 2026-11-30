@@ -77,6 +77,41 @@ public sealed class PaymentRequestTests
     }
 
     [Fact]
+    public void The_treasurer_returns_a_request_with_a_reason_and_the_requester_registers_it_again_QR4()
+    {
+        var r = Pending(payment: new PaymentInstruction(PaymentMethod.Cash, PayFrom: Desk));
+        Assert.Equal("PaymentRequest.ReturnReasonRequired", Code(() => r.ReturnToRequester(" ", "treasurer", DateTimeOffset.UnixEpoch)));
+        var at = new DateTimeOffset(2026, 11, 30, 8, 0, 0, TimeSpan.Zero);
+        r.ReturnToRequester(" فاکتور پیوست نشده است ", "treasurer", at);
+        Assert.Equal((PaymentRequestState.Returned, "فاکتور پیوست نشده است", "treasurer", (DateTimeOffset?)at), (r.State, r.ReturnReason, r.ReturnedBy, r.ReturnedAt));
+        Assert.Equal(((PaymentMethod?)null, (Guid?)null, (string?)null), (r.Method, r.PayFromId, r.PaymentSetBy)); // the treasurer sets it again
+        Assert.IsType<PaymentRequestReturned>(r.PendingEvents[^1]);
+        Assert.Equal("PaymentRequest.CannotReturn", Code(() => r.ReturnToRequester("again", "treasurer", at)));
+        Assert.Equal("PaymentRequest.ReturnedToRequester", Code(() => r.SetPaymentMethod(new PaymentInstruction(PaymentMethod.Cash), "treasurer", at)));
+        Assert.Equal("PaymentRequest.NotPendingApproval", Code(() => r.Approve("manager", at)));
+
+        // The requester attaches the missing scan and registers the corrected request again.
+        r.AttachFile(Guid.NewGuid(), "invoice.pdf", Pdf, User, at);
+        r.Edit(Form() with { Note = "فاکتور پیوست شد" }, User);
+        Assert.Equal((PaymentRequestState.Registered, "فاکتور پیوست نشده است"), (r.State, r.ReturnReason));
+        Assert.IsType<PaymentRequestResubmitted>(r.PendingEvents[^1]);
+        var copy = PaymentRequest.Restore(r.Id, r.Number, r.FiscalYear, r.RecordedBy, r.Data(), 5);
+        Assert.Equal(("فاکتور پیوست نشده است", "treasurer", (DateTimeOffset?)at), (copy.ReturnReason, copy.ReturnedBy, copy.ReturnedAt));
+    }
+
+    [Fact]
+    public void A_request_waiting_for_the_treasurer_can_be_returned_or_cancelled_but_not_an_approved_one()
+    {
+        var waiting = New();
+        waiting.ReturnToRequester("مبلغ اشتباه است", "treasurer", DateTimeOffset.UnixEpoch);
+        waiting.Cancel("منتفی شد", User);
+        Assert.Equal(PaymentRequestState.Cancelled, waiting.State);
+        var approved = Pending();
+        approved.Approve("manager", DateTimeOffset.UnixEpoch);
+        Assert.Equal("PaymentRequest.CannotReturn", Code(() => approved.ReturnToRequester("x", "treasurer", DateTimeOffset.UnixEpoch)));
+    }
+
+    [Fact]
     public void A_correction_after_the_payment_method_must_still_fit_it()
     {
         var r = Pending(payment: new PaymentInstruction(PaymentMethod.PostDatedCheque, PayFrom: Bank, DueDate: D("1405/09/10")));

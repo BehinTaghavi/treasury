@@ -31,7 +31,8 @@ public static class Endpoints
             api.RequireAuthorization();
         }
 
-        // ?state=Registered: waiting for the treasurer to set the payment method; ?state=PendingApproval: «در حال تایید».
+        // ?state=Registered: waiting for the treasurer to set the payment method; ?state=PendingApproval: «در حال تایید»;
+        // ?state=Returned: returned to the requester with a reason (QR4).
         // ?state=Approved gives «فهرست درخواست وجه های تایید شده جهت پرداخت», sorted by payment method and priority.
         api.MapGet("/", async (int year, PaymentRequestState? state, PaymentRequestUseCases u, CancellationToken ct) =>
             Results.Ok(await u.ListAsync(year, state, ct).ConfigureAwait(false)));
@@ -68,7 +69,7 @@ public static class Endpoints
         api.MapPost("/{id:guid}/files/{fileId:guid}/delete", async (Guid id, Guid fileId, ChangeRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
             ToHttp(await u.RemoveFileAsync(Key(http), id, fileId, r.Version, ct).ConfigureAwait(false)));
 
-        api.MapPost("/{id:guid}/{change:regex(^(approve|withdraw-approval|cancel)$)}", async (Guid id, string change, ChangeRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
+        api.MapPost("/{id:guid}/{change:regex(^(approve|withdraw-approval|cancel|return)$)}", async (Guid id, string change, ChangeRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
             ToHttp(await u.ChangeAsync(new(Key(http), id, change, r.Version, r.Reason), ct).ConfigureAwait(false)));
 
         // Payments against approved requests (answer to Q36): an endorsed cheque pays the request; a returned one takes the payment back.

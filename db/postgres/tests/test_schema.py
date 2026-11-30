@@ -967,10 +967,14 @@ def test_a_payment_request_waits_for_the_treasurer_without_a_payment_method(db):
             lambda: request(uuid.uuid4(), 9004, None, "PendingApproval"),                                # pending approval needs a method
             lambda: request(uuid.uuid4(), 9005, None, "Registered", transfer="IR460120000000003123456789"),  # nothing of a method without one
             lambda: request(uuid.uuid4(), 9006, "Cash", "Waiting"),                                      # known states only
+            lambda: request(uuid.uuid4(), 9007, None, "Returned"),                                      # returned (QR4) with its reason
         ):
             with pytest.raises(psycopg.errors.CheckViolation):
                 with c.transaction():
                     bad()
+        c.execute("""UPDATE requests.payment_request SET state = 'Returned', return_reason = 'فاکتور ندارد', returned_by = 'treasurer'
+                     WHERE id = %s""", (waiting,))
+        c.execute("UPDATE requests.payment_request SET state = 'Registered' WHERE id = %s", (waiting,))
         c.commit()
 
     # Every start applies the scripts again: the older request becomes pending approval, the new one keeps waiting for the treasurer.

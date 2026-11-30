@@ -8,7 +8,9 @@
  *    presses «ثبت نحوه پرداخت» once.
  * Fields marked * in the manual are required (red frame). The requester's department and cost centre come from Basic Information; the
  * amount is also written in words; the receiving account (transfer) or card number (card to card) appears only for its payment method.
- * Opened with `editId`, it corrects a request that is not yet approved. Ctrl+Enter presses the button of the part being typed in.
+ * Opened with `editId`, it corrects a request that is not yet approved; a request returned to the requester (QR4) shows the reason and
+ * is registered again with «ثبت دوباره درخواست وجه». A beneficiary not yet defined is added from here with «ذینفع جدید» or F2 (QR3).
+ * Ctrl+Enter presses the button of the part being typed in.
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { amountInWords, createApi, normaliseJalali, parseAmount, toLatinDigits, todayJalali, translate, type Locale } from '@treasury/ui-kit'
@@ -16,12 +18,14 @@ import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { methods, stateNames, useLookups, type Purpose } from './lookups'
 import { ACCEPT, openFile, sizeText, uploadFile, type RequestFile } from './files'
+import NewBeneficiary from './NewBeneficiary.vue'
 
 interface View {
   id: string; number: number; date: string; requesterId: string; beneficiaryId: string; purposeGroupId: string; purpose: string
   reference1: string | null; reference2: string | null; amount: number; currency: string; method: string | null; priority: number
   transferAccount: string | null; cardNumber: string | null; payFromId: string | null; dueDate: string | null; departmentId: string | null
   hasMainBeneficiaries: boolean; attachments: number; note: string | null; state: string; version: number; files: RequestFile[] | null
+  returnReason: string | null
 }
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; editId?: string | null; focusPayment?: boolean }>(),
@@ -39,7 +43,16 @@ const empty = () => ({
   dueDate: '', departmentId: '', attachments: '0', note: '',
 })
 const form = reactive(empty())
-const editing = ref<{ number: number; version: number; state: string } | null>(null)
+const editing = ref<{ number: number; version: number; state: string; returnReason: string | null } | null>(null)
+const returned = computed(() => editing.value?.state === 'Returned')
+/** «ذینفع جدید» (QR3): the beneficiary form opened over the request. */
+const addingBeneficiary = ref(false)
+async function beneficiaryAdded(id: string) {
+  addingBeneficiary.value = false
+  await L.load()
+  form.beneficiaryId = id
+  show('ok', t('ذینفع جدید ثبت و در درخواست انتخاب شد.', 'The new beneficiary is saved and chosen on the request.'))
+}
 /** The requester's part as loaded, to know whether «ثبت نحوه پرداخت» must save a correction first. */
 let loadedRequest = ''
 const paymentSection = ref<HTMLElement | null>(null)
@@ -135,7 +148,7 @@ async function load(id: string) {
     method: v.method ?? '', transferAccount: v.transferAccount ?? '', cardNumber: v.cardNumber ?? '', payFromId: v.payFromId ?? '', dueDate: v.dueDate ?? '',
     departmentId: v.departmentId ?? '', attachments: String(v.attachments), note: v.note ?? '',
   })
-  editing.value = { number: v.number, version: v.version, state: v.state }
+  editing.value = { number: v.number, version: v.version, state: v.state, returnReason: v.returnReason }
   storedFiles.value = v.files ?? []
   loadedRequest = JSON.stringify(requestInput(true))
 }
@@ -208,7 +221,10 @@ async function saveRequest() {
     if (!editing.value || !props.editId) return await registerNew(input, null)
     const r = await api.put<string>(`/api/requests/payment-requests/${props.editId}`, { input, version: editing.value.version })
     if (!r.ok) return show('error', translate(r.code, props.locale))
-    show('ok', t(`درخواست شمارهٔ ${num(editing.value.number)} اصلاح شد.`, `Request no. ${editing.value.number} corrected.`))
+    show('ok', returned.value
+      ? t(`درخواست شمارهٔ ${num(editing.value.number)} اصلاح و دوباره ثبت شد و در فهرست «تعیین نحوه پرداخت» در اختیار خزانه‌دار قرار گرفت.`,
+        `Request no. ${editing.value.number} corrected and registered again; it waits for the treasurer.`)
+      : t(`درخواست شمارهٔ ${num(editing.value.number)} اصلاح شد.`, `Request no. ${editing.value.number} corrected.`))
     await load(r.value)
     emit('saved', r.value)
   } finally {
@@ -229,7 +245,8 @@ async function savePayment() {
   try {
     if (!(await addPurposeIfNew())) return
     if (!editing.value || !props.editId) return await registerNew(input, payment)
-    if (JSON.stringify(input) !== loadedRequest) {
+    // A returned request is registered again first (its correction), then its payment method is set.
+    if (returned.value || JSON.stringify(input) !== loadedRequest) {
       const c = await api.put<string>(`/api/requests/payment-requests/${props.editId}`, { input, version: editing.value.version })
       if (!c.ok) return show('error', translate(c.code, props.locale), 'payment')
       await load(props.editId)
@@ -246,6 +263,7 @@ async function savePayment() {
 }
 
 function onKey(e: KeyboardEvent) {
+  if (e.key === 'F2') { e.preventDefault(); addingBeneficiary.value = true; return }
   if (e.key !== 'Enter' || !e.ctrlKey) return
   e.preventDefault()
   if (paymentSection.value?.contains(e.target as Node)) void savePayment()
@@ -265,6 +283,10 @@ onMounted(async () => {
 <template>
   <form class="tr-form" @keydown="onKey" @submit.prevent="saveRequest">
     <p v-if="editing" class="tr-msg ok">{{ t(`اصلاح درخواست شمارهٔ ${num(editing.number)}`, `Correcting request no. ${editing.number}`) }} – {{ stateName(editing.state) }}</p>
+    <p v-if="returned" class="tr-msg warning" role="alert">
+      {{ t('خزانه‌دار این درخواست را عودت داده است. علت:', 'The treasurer returned this request. Reason:') }} <strong>{{ editing?.returnReason }}</strong>
+      {{ t('پس از اصلاح، «ثبت دوباره درخواست وجه» را بزنید.', 'Correct it and press "Register the request again".') }}
+    </p>
     <fieldset>
       <legend>{{ t('درخواست کننده', 'Requester') }}</legend>
       <label class="wide">{{ t('نام درخواست کننده', 'Requester') }}
@@ -281,10 +303,14 @@ onMounted(async () => {
 
     <fieldset>
       <legend>{{ t('ذینفع و مبلغ', 'Beneficiary and amount') }}</legend>
-      <label class="wide">{{ t('ذینفع', 'Beneficiary') }}
-        <SearchSelect v-model="form.beneficiaryId" :options="beneficiaryChoices" required :aria-label="t('ذینفع', 'Beneficiary')"
-                      :none-text="t('ذینفعی پیدا نشد؛ ابتدا در اطلاعات پایه تعریف کنید', 'Not found; define it in Basic Information first')" />
-      </label>
+      <div class="wide tr-with-button">
+        <label>{{ t('ذینفع', 'Beneficiary') }}
+          <SearchSelect v-model="form.beneficiaryId" :options="beneficiaryChoices" required :aria-label="t('ذینفع', 'Beneficiary')"
+                        :none-text="t('ذینفعی پیدا نشد؛ با «ذینفع جدید» یا کلید F2 تعریف کنید', 'Not found; add it with New beneficiary or F2')" />
+        </label>
+        <button type="button" class="tr-secondary" :title="t('تعریف ذینفعی که هنوز در اطلاعات پایه نیست (کلید F2)', 'Define a beneficiary not yet in Basic Information (F2)')"
+                @click="addingBeneficiary = true">{{ t('ذینفع جدید (F2)', 'New beneficiary (F2)') }}</button>
+      </div>
       <label class="tr-check"><input v-model="form.hasMainBeneficiaries" type="checkbox" /> {{ t('پرداخت جمعی دارد (ذینفعان اصلی دارد)', 'Paid on to main beneficiaries') }}</label>
       <label class="req">{{ t('مبلغ', 'Amount') }} <AmountInput v-model="form.amount" :decimals="form.currency === 'IRR' ? 0 : 2" /></label>
       <label>{{ t('ارز', 'Currency') }}
@@ -338,7 +364,8 @@ onMounted(async () => {
 
     <!-- «دگمه ثبت درخواست وجه در بالای نوار نحوه پرداخت» (owner, 29 Nov 2026). -->
     <div class="tr-buttons">
-      <button type="submit" :disabled="saving">{{ editing ? t('ذخیرهٔ اصلاح (Ctrl+Enter)', 'Save correction (Ctrl+Enter)') : t('ثبت درخواست وجه (Ctrl+Enter)', 'Save payment request (Ctrl+Enter)') }}</button>
+      <button type="submit" :disabled="saving">{{ returned ? t('ثبت دوباره درخواست وجه (Ctrl+Enter)', 'Register the request again (Ctrl+Enter)')
+        : editing ? t('ذخیرهٔ اصلاح (Ctrl+Enter)', 'Save correction (Ctrl+Enter)') : t('ثبت درخواست وجه (Ctrl+Enter)', 'Save payment request (Ctrl+Enter)') }}</button>
       <button v-if="editing" type="button" class="tr-secondary" @click="emit('closed')">{{ t('بازگشت به فهرست', 'Back to the list') }}</button>
     </div>
     <p v-if="message?.at === 'request'" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
@@ -367,6 +394,8 @@ onMounted(async () => {
       </div>
       <p v-if="message?.at === 'payment'" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
     </section>
+    <NewBeneficiary v-if="addingBeneficiary" :api-base="apiBase" :locale="locale" :token="token" :banks="L.banks.value"
+                    @saved="beneficiaryAdded" @close="addingBeneficiary = false" />
   </form>
 </template>
 
@@ -375,6 +404,8 @@ onMounted(async () => {
 .full { grid-column: 1 / -1; }
 .tr-files { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
 .tr-files li { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.tr-with-button { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }
+.tr-with-button > label { flex: 1 1 14rem; }
 .tr-payment { display: grid; gap: .5rem; margin-top: .75rem; padding-top: .75rem; border-top: 2px dashed #cbd2d9; }
 .tr-treasurer { margin: 0; color: #7a5200; font-weight: 600; font-size: .9rem; }
 .tr-bar { margin: 0; padding: .45rem .75rem; border-radius: 6px; background: #1d4ed8; color: #fff; font-size: 1rem; }

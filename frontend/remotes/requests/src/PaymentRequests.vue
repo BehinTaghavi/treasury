@@ -21,6 +21,7 @@ const tabs = [
   { id: 'method', title: ['تعیین نحوهٔ پرداخت (خزانه‌دار)', 'Payment method (treasurer)'] },
   { id: 'pending', title: ['در حال تایید', 'Pending approval'] },
   { id: 'approved', title: ['تایید شده جهت پرداخت', 'Approved for payment'] },
+  { id: 'returned', title: ['عودت‌شده به درخواست کننده', 'Returned to requesters'] },
   { id: 'all', title: ['همهٔ درخواست‌ها', 'All requests'] },
 ] as const
 type ListTab = Exclude<(typeof tabs)[number]['id'], 'new'>
@@ -45,7 +46,10 @@ function backToList() { editId.value = null; tab.value = from.value }
     <p v-if="tab === 'new'" class="hint">{{ t('درخواست کننده همهٔ قسمت‌ها به جز «نحوهٔ پرداخت» را تکمیل می‌کند و «ثبت درخواست وجه» را می‌زند؛ درخواست در فهرست «تعیین نحوهٔ پرداخت» در اختیار خزانه‌دار قرار می‌گیرد. هر درخواست یک ذینفع و یک نوع پرداخت دارد؛ برای پرداخت به یک ذینفع به چند روش درخواست‌های جدا ثبت کنید. اگر خزانه‌دار هر دو قسمت را تکمیل می‌کند، «ثبت نحوه پرداخت» را بزند تا درخواست یک‌جا ثبت شود.',
       'The requester fills in every part except "How to pay" and presses "Save payment request"; the request then waits in the treasurer\'s list "Payment method". One beneficiary and one payment method per request. When the treasurer fills in both parts, "Save payment method" registers the request in one go.') }}</p>
     <p v-else-if="tab === 'method'" class="hint">{{ t('درخواست‌هایی که درخواست کنندگان ثبت کرده‌اند و منتظر تعیین نحوهٔ پرداخت توسط خزانه‌دار هستند. با «تعیین نحوه پرداخت» درخواست باز می‌شود؛ پس از «ثبت نحوه پرداخت» به فهرست «در حال تایید» می‌رود.',
-      'Requests registered by requesters, waiting for the treasurer. "Set payment method" opens the request; after "Save payment method" it moves to "Pending approval".') }}</p>
+      'Requests registered by requesters, waiting for the treasurer. "Set payment method" opens the request; after "Save payment method" it moves to "Pending approval".') }}
+      {{ t('درخواست ناقص را با «عودت به درخواست کننده» و ذکر علت برگردانید.', 'Send an incomplete request back with "Return to the requester" and the reason.') }}</p>
+    <p v-else-if="tab === 'returned'" class="hint">{{ t('درخواست‌هایی که خزانه‌دار با ذکر علت عودت داده است. درخواست کننده آن را اصلاح می‌کند و «ثبت دوباره درخواست وجه» را می‌زند.',
+      'Requests the treasurer returned with a reason. The requester corrects the request and registers it again.') }}</p>
     <RequestForm v-if="tab === 'new'" :key="'new' + locale" :api-base="apiBase" :locale="locale" :token="token" />
     <RequestForm v-else-if="tab === 'edit'" :key="'edit' + editId + locale" :edit-id="editId" :focus-payment="focusPayment" :api-base="apiBase" :locale="locale" :token="token" @closed="backToList" />
     <RequestList v-else :key="tab + locale" :mode="tab as ListTab" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" @edit="(id, payment) => edit(tab as ListTab, id, payment)" />

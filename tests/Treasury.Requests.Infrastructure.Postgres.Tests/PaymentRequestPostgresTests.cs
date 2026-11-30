@@ -52,12 +52,20 @@ public sealed class PaymentRequestPostgresTests : IDisposable
         Assert.Equal(("PendingApproval", "Transfer", "IR460120000000003123456789", "1405/09/10", "treasurer"), (v.State, v.Method, v.TransferAccount, v.DueDate, v.PaymentSetBy));
         Assert.NotNull(v.PaymentSetAt);
 
-        Assert.True((await _requests.EditAsync(new(Key(), r.Value, Input() with { Currency = "IRR", Amount = 9_000_000 }, 2), CancellationToken.None)).IsSuccess);
-        Assert.True((await _requests.SetPaymentMethodAsync(new(Key(), r.Value, new(PaymentMethod.Cash, PayFromId: FakeAccounts.Desk), 3), CancellationToken.None)).IsSuccess);
-        _user.UserId = "manager";
-        Assert.True((await _requests.ChangeAsync(new(Key(), r.Value, "approve", 4), CancellationToken.None)).IsSuccess);
+        // Returned to the requester with the reason (QR4): the payment part is cleared.
+        Assert.True((await _requests.ChangeAsync(new(Key(), r.Value, "return", 2, "ارز اشتباه است"), CancellationToken.None)).IsSuccess);
         v = (await _requests.GetAsync(r.Value, CancellationToken.None))!;
-        Assert.Equal(("Approved", "manager", "Cash", (string?)null, "CashDesk", 5L), (v.State, v.ApprovedBy, v.Method, v.TransferAccount, v.PayFromKind, v.Version));
+        Assert.Equal(("Returned", "ارز اشتباه است", "treasurer", (string?)null, (string?)null), (v.State, v.ReturnReason, v.ReturnedBy, v.Method, v.TransferAccount));
+        Assert.NotNull(v.ReturnedAt);
+        Assert.Contains(await _requests.ListAsync(1405, PaymentRequestState.Returned, CancellationToken.None), x => x.Id == r.Value);
+
+        Assert.True((await _requests.EditAsync(new(Key(), r.Value, Input() with { Currency = "IRR", Amount = 9_000_000 }, 3), CancellationToken.None)).IsSuccess);
+        Assert.Equal("Registered", (await _requests.GetAsync(r.Value, CancellationToken.None))!.State);
+        Assert.True((await _requests.SetPaymentMethodAsync(new(Key(), r.Value, new(PaymentMethod.Cash, PayFromId: FakeAccounts.Desk), 4), CancellationToken.None)).IsSuccess);
+        _user.UserId = "manager";
+        Assert.True((await _requests.ChangeAsync(new(Key(), r.Value, "approve", 5), CancellationToken.None)).IsSuccess);
+        v = (await _requests.GetAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal(("Approved", "manager", "Cash", (string?)null, "CashDesk", 6L), (v.State, v.ApprovedBy, v.Method, v.TransferAccount, v.PayFromKind, v.Version));
         Assert.Contains(await _requests.ListAsync(1405, PaymentRequestState.Approved, CancellationToken.None), x => x.Id == r.Value);
         Assert.Equal("Concurrency.Conflict", (await _requests.ChangeAsync(new(Key(), r.Value, "cancel", 2, "x"), CancellationToken.None)).ErrorCode);
     }
