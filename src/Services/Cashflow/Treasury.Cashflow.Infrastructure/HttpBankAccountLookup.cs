@@ -11,7 +11,8 @@ namespace Treasury.Cashflow.Infrastructure;
 /// </summary>
 public sealed class HttpBankAccountLookup(HttpClient http) : IBankAccountLookup
 {
-    private sealed record Account(Guid Id, string AccountNumber, bool IsActive, bool? HasCheques, string? CurrencyCode, string? LedgerAccountCode, string? Detail1Code);
+    private sealed record Account(Guid Id, string AccountNumber, bool IsActive, bool? HasCheques, string? CurrencyCode, string? LedgerAccountCode, string? Detail1Code,
+        Guid? BankId = null, string? BranchName = null, string? BranchCode = null);
 
     public async Task<BankAccountFact?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -26,12 +27,22 @@ public sealed class HttpBankAccountLookup(HttpClient http) : IBankAccountLookup
 
             response.EnsureSuccessStatusCode();
             var a = await response.Content.ReadFromJsonAsync<Account>(cancellationToken).ConfigureAwait(false);
-            return a is null ? null : new BankAccountFact(a.Id, a.AccountNumber, a.IsActive, a.HasCheques ?? true, a.CurrencyCode ?? "IRR", a.LedgerAccountCode, a.Detail1Code);
+            return a is null ? null : new BankAccountFact(a.Id, a.AccountNumber, a.IsActive, a.HasCheques ?? true, a.CurrencyCode ?? "IRR", a.LedgerAccountCode, a.Detail1Code,
+                a.BankId, a.BranchName, a.BranchCode);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
             throw new DomainException("Accounts.Unavailable", $"accounts-svc could not answer ({path}): {ex.Message}");
         }
+    }
+
+    private sealed record Listed(Guid Id, Guid? MainAccountId, bool IsActive);
+
+    /// <summary>accounts-svc keeps the main account on the backup («حساب پشتیبان»); the list is read to find it (a handful of accounts).</summary>
+    public async Task<Guid?> BackupOfAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var list = await ServiceHttp.GetAsync<Listed[]>(http, "api/accounts/bank-accounts?includeInactive=true", "Accounts.Unavailable", cancellationToken).ConfigureAwait(false) ?? [];
+        return list.FirstOrDefault(a => a.MainAccountId == id && a.IsActive)?.Id;
     }
 
     public async Task MarkInUseAsync(Guid id, CancellationToken cancellationToken)

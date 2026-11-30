@@ -1,7 +1,11 @@
 <script setup lang="ts">
-const { t } = useShell()
+const { locale, fiscalYear } = useShell()
+const { $apiBase } = useNuxtApp()
 </script>
 
 <template>
-  <p class="muted">{{ t('این صفحه در فازهای بعدی به‌صورت یک micro-frontend جداگانه اضافه می‌شود.', 'This area will be added as a separate micro-frontend in a later phase.') }}</p>
+  <!-- The payments area is a separate micro-frontend (frontend/remotes/payments, owner 29 Nov 2026), loaded at run time: the requests
+       ready for payment and the payment sheets (cheques, cash, notes, transfers, petty cash), «ثبت انتقال (خرج چک)» and the transfers
+       between the company's bank accounts (report no. 7). -->
+  <RemoteArea module="payments/Payments" :component-props="{ locale, apiBase: $apiBase, fiscalYear }" :key="locale + fiscalYear" />
 </template>

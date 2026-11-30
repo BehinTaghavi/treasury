@@ -1,5 +1,7 @@
 /** Formatting shared by the shell and every micro-frontend. Dates travel as ISO (yyyy-MM-dd) or Jalali text "1405/08/18". */
 
+import { monthLength } from './jalali'
+
 const persianDigits = '۰۱۲۳۴۵۶۷۸۹'
 
 export type Locale = 'fa' | 'en'
@@ -19,13 +21,18 @@ export function parseAmount(text: string): number | null {
   return Number(western)
 }
 
-/** Normalises user input "۱۴۰۵/۸/۱۸" or "14050818" to "1405/08/18"; returns null when it is not a plausible Jalali date. */
+/**
+ * Normalises user input "۱۴۰۵/۸/۱۸" or "14050818" to "1405/08/18"; returns null when it is not a plausible Jalali date. Persian and
+ * Arabic digits, and the separators a Persian keyboard may give («/», «-», «.», «٫», «،», a space), are all accepted; invisible
+ * direction marks are dropped (owner's report of 28 Nov 2026, item 7: "فیلد تاریخ ارقام فارسی را نمیپذیرد").
+ */
 export function normaliseJalali(text: string): string | null {
-  const western = text.replace(/[۰-۹]/g, d => String(persianDigits.indexOf(d))).trim()
-  const m = /^(\d{4})[/-]?(\d{1,2})[/-]?(\d{1,2})$/.exec(western)
+  const western = toLatinDigits(text ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()
+    .replace(/\s*[/\\\-.٫،,÷\s]\s*/g, '/')
+  const m = /^(\d{4})\/?(\d{1,2})\/?(\d{1,2})$/.exec(western)
   if (!m) return null
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-  if (y < 1300 || y > 1500 || mo < 1 || mo > 12 || d < 1 || d > (mo <= 6 ? 31 : 30)) return null
+  if (y < 1300 || y > 1500 || mo < 1 || mo > 12 || d < 1 || d > monthLength(y, mo)) return null
   return `${y}/${String(mo).padStart(2, '0')}/${String(d).padStart(2, '0')}`
 }
 
@@ -90,4 +97,64 @@ export function groupAmount(text: string, decimals = 2, allowNegative = false): 
   const frac = dot < 0 || decimals === 0 ? null : kept.slice(dot + 1).replace(/\./g, '').slice(0, decimals)
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return (negative ? '-' : '') + grouped + (frac === null ? '' : `.${frac}`)
+}
+
+/**
+ * A receipt number as typed into the «شماره رسید» box of the receipts lists (owner's report no. 6, item 9): Persian or Arabic digits and
+ * spaces allowed. Returns the number, null for an empty box (no filter), or NaN for text that is not a number (which matches nothing).
+ */
+export function receiptNumber(text: string): number | null {
+  const digits = toLatinDigits(text ?? '').replace(/[\s,٬]/g, '')
+  if (!digits) return null
+  return /^\d+$/.test(digits) ? Number(digits) : Number.NaN
+}
+
+/**
+ * The digits of a Sheba number as typed or pasted: «IR», spaces and dashes are dropped, Persian digits are read, at most 24 digits are
+ * kept. «IR» is fixed in front of every Sheba box (owner's report no. 6, item 16), so only the digits are typed.
+ */
+export function shebaDigits(text: string | null | undefined): string {
+  return toLatinDigits(text ?? '').replace(/^\s*ir/i, '').replace(/\D/g, '').slice(0, 24)
+}
+
+/** The 24 digits as banks print them after «IR»: "06 2960 0000 0010 0324 2000 01". */
+export function groupSheba(digits: string): string {
+  const parts = [digits.slice(0, 2)]
+  for (let i = 2; i < digits.length; i += 4) parts.push(digits.slice(i, i + 4))
+  return parts.filter(Boolean).join(' ')
+}
+
+/** The IBAN check of a complete Sheba (the same as the servers'): "IRkk" moved to the end, I = 18 and R = 27, the number mod 97 is 1. */
+export function shebaCheckDigitsFit(digits24: string): boolean {
+  if (!/^\d{24}$/.test(digits24)) return false
+  let remainder = 0
+  for (const c of digits24.slice(2) + '1827' + digits24.slice(0, 2)) remainder = (remainder * 10 + Number(c)) % 97
+  return remainder === 1
+}
+
+/** The check digit of a 16-digit bank card number (Luhn, the same as the servers'). */
+export function cardCheckDigitFits(digits16: string): boolean {
+  if (!/^\d{16}$/.test(digits16)) return false
+  let sum = 0
+  for (let i = 0; i < 16; i++) {
+    let d = Number(digits16[15 - i])
+    if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9 }
+    sum += d
+  }
+  return sum % 10 === 0
+}
+
+/**
+ * What to say under a bank card box while it is typed (owner's report no. 6, item 17): how many of the 16 digits are in, and — once
+ * all 16 are — whether the check digit fits, so a mistyped digit is not mistaken for a wrong length. Null for an empty box.
+ */
+export function cardNumberHint(text: string | null | undefined, locale: Locale = 'fa'): { bad: boolean; text: string } | null {
+  const digits = toLatinDigits(text ?? '').replace(/\D/g, '')
+  if (!digits) return null
+  const fa = locale === 'fa'
+  if (digits.length !== 16) return { bad: true, text: fa ? `${digits.length.toLocaleString('fa-IR')} رقم از ۱۶ رقم` : `${digits.length} of 16 digits` }
+  return cardCheckDigitFits(digits)
+    ? { bad: false, text: fa ? '۱۶ رقم – رقم کنترل درست است' : '16 digits – the check digit fits' }
+    : { bad: true, text: fa ? '۱۶ رقم وارد شده است ولی رقم کنترل کارت جور نیست: یکی از رقم‌ها اشتباه است یا این شماره، کارت واقعی نیست.'
+        : '16 digits are entered but the check digit does not fit: a digit is wrong, or this is not a real card number.' }
 }

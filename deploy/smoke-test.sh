@@ -20,6 +20,8 @@ location="$(curl -s -o /dev/null -w '%{redirect_url}' "$base/receipts")"
 [[ "$(status "$base/remotes/receipts/remoteEntry.js")" == 200 ]] || fail "receipts micro-frontend entry missing"
 [[ "$(status "$base/remotes/basic-info/mf-manifest.json")" == 200 ]] || fail "basic information micro-frontend manifest missing"
 [[ "$(status "$base/remotes/requests/mf-manifest.json")" == 200 ]] || fail "payment requests micro-frontend manifest missing"
+[[ "$(status "$base/remotes/payments/mf-manifest.json")" == 200 ]] || fail "payments micro-frontend manifest missing"
+[[ "$(status "$base/remotes/payments/remoteEntry.js")" == 200 ]] || fail "payments micro-frontend entry missing"
 
 # Basic Information (reference-svc -> PostgreSQL as reference_svc): the default lists are there on a new database.
 for _ in $(seq 1 60); do
@@ -31,6 +33,10 @@ curl -sf "$base/api/reference/currencies" | grep -q '"code":"IRR"' || fail "curr
 # «مشخصات شرکت»: the company's name and logo for the top bar of every screen, and its city for «خارج از مرکز» (schemas 037, 038).
 company="$(curl -sf "$base/api/reference/company")" || fail "company particulars (reference-svc) are not served"
 grep -q '"nationalId"' <<<"$company" && grep -q '"cityName"' <<<"$company" || fail "company particulars lack the official details or the city"
+# Owner's report no. 8 (schema 051): the two lists of persons with a signature, and the forms' question "who holds a permission here?".
+[[ "$(status "$base/api/reference/signatories?includeInactive=true")" == 200 ]] || fail "authorised signatories (reference-svc) are not served"
+curl -sf "$base/api/reference/permission-holders/operations" | grep -q '"NoteReceipt"' || fail "the list of treasury operations (reference-svc) is not served"
+[[ "$(status "$base/api/reference/permission-holders/for/NoteReceipt")" == 200 ]] || fail "permission holders of an operation (reference-svc) are not served"
 
 # Bank accounts (accounts-svc -> PostgreSQL as accounts_svc).
 for _ in $(seq 1 60); do
@@ -68,4 +74,9 @@ curl -sf "$base$path" | grep -q '"state":"SayadRegistered"' || fail "state after
 [[ "$(status -X POST "$base$path/actions/DepositForCollection" -H 'Content-Type: application/json' -H "Idempotency-Key: $key-deposit" -d '{"date":"1405/08/20","destination":"Smoke account"}')" == 201 ]] || fail "depositing the cheque"
 curl -sf "$base$path" | grep -q '"state":"DepositedForCollection"' || fail "state after deposit"
 
-echo "OK: shell, receipts, basic information and payment requests micro-frontends, Keycloak, and the cashflow, reference, accounts and requests APIs with PostgreSQL work at $base"
+# Transfers between the company's own bank accounts (owner's report no. 7; schema 049): the limits start with the owner's figures
+# and the year's transfers can be listed.
+curl -sf "$base/api/cashflow/transfer-limits" | grep -q '"method":"Satna","bankId":null,"minPerOrder":2000000000' || fail "transfer limits (schema 049) are not served with the starting figures"
+[[ "$(status "$base/api/cashflow/transfers?year=1405")" == 200 ]] || fail "the list of transfers between bank accounts does not answer"
+
+echo "OK: shell, receipts, basic information, payment requests and payments micro-frontends, Keycloak, and the cashflow, reference, accounts and requests APIs with PostgreSQL work at $base"
