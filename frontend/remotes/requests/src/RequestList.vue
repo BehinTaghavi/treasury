@@ -5,7 +5,7 @@
  * - `pending`: «فهرست درخواستهای وجه در حال تایید», where a person allowed to approve presses «تایید»;
  * - `approved`: «فهرست درخواست وجه های تایید شده جهت پرداخت», the requests treasury is to pay, sorted by payment method and then
  *   priority (manual), or by priority alone; the approval can be taken back while nothing is paid;
- * - `returned`: returned by the treasurer to the requester with the reason (QR4), to be corrected and registered again;
+ * - `returned`: returned by the treasurer to the requester with the reason (QD4), to be corrected and registered again;
  * - `all`: every request, with a choice of state.
  * A request that is not paid is cancelled («ابطال») with a reason; one not yet approved is returned («عودت») with a reason.
  * `refreshKey` reloads the list (a request saved on the form above it); `highlightId` marks that request's row.
@@ -113,7 +113,7 @@ async function load() {
   } else show('error', translate(r.code, props.locale))
 }
 
-/** Cancelling («ابطال») or returning to the requester («عودت», QR4) asks for the reason first. */
+/** Cancelling («ابطال») or returning to the requester («عودت», QD4) asks for the reason first. */
 const cancel = reactive({ open: false, reason: '', what: 'cancel' as 'cancel' | 'return' })
 function ask(what: 'cancel' | 'return') { Object.assign(cancel, { open: true, reason: '', what }) }
 async function change(r: Request, what: 'approve' | 'withdraw-approval' | 'cancel' | 'return') {

@@ -52,7 +52,7 @@ public sealed class PaymentRequestPostgresTests : IDisposable
         Assert.Equal(("PendingApproval", "Transfer", "IR460120000000003123456789", "1405/09/10", "treasurer"), (v.State, v.Method, v.TransferAccount, v.DueDate, v.PaymentSetBy));
         Assert.NotNull(v.PaymentSetAt);
 
-        // Returned to the requester with the reason (QR4): the payment part is cleared.
+        // Returned to the requester with the reason (QD4): the payment part is cleared.
         Assert.True((await _requests.ChangeAsync(new(Key(), r.Value, "return", 2, "ارز اشتباه است"), CancellationToken.None)).IsSuccess);
         v = (await _requests.GetAsync(r.Value, CancellationToken.None))!;
         Assert.Equal(("Returned", "ارز اشتباه است", "treasurer", (string?)null, (string?)null), (v.State, v.ReturnReason, v.ReturnedBy, v.Method, v.TransferAccount));

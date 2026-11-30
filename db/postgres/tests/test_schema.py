@@ -1534,7 +1534,7 @@ def test_a_payment_request_waits_for_the_treasurer_without_a_payment_method(db):
             lambda: request(uuid.uuid4(), 9004, None, "PendingApproval"),                                # pending approval needs a method
             lambda: request(uuid.uuid4(), 9005, None, "Registered", transfer="IR460120000000003123456789"),  # nothing of a method without one
             lambda: request(uuid.uuid4(), 9006, "Cash", "Waiting"),                                      # known states only
-            lambda: request(uuid.uuid4(), 9007, None, "Returned"),                                      # returned (QR4) with its reason
+            lambda: request(uuid.uuid4(), 9007, None, "Returned"),                                      # returned (QD4) with its reason
         ):
             with pytest.raises(psycopg.errors.CheckViolation):
                 with c.transaction():

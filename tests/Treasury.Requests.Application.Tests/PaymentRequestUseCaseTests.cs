@@ -119,7 +119,7 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
     }
 
     [Fact]
-    public async Task A_returned_request_is_corrected_and_waits_for_the_treasurer_again_QR4()
+    public async Task A_returned_request_is_corrected_and_waits_for_the_treasurer_again_QD4()
     {
         var id = await Register(Input(), Pay());
         _user.UserId = "treasurer";
@@ -315,7 +315,7 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
     }
 
     [Fact]
-    public async Task Returning_a_cheque_transfer_request_frees_its_cheque_QR4_and_QJ1()
+    public async Task Returning_a_cheque_transfer_request_frees_its_cheque_QD4_and_QJ1()
     {
         var first = await Register(ChequeInput(), Transfer(FakeCheques.Registered));
         Assert.True((await _requests.ChangeAsync(new(Key(), first, "return", 1, "مبلغ قرارداد تغییر کرد"), CancellationToken.None)).IsSuccess);

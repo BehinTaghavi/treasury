@@ -1,7 +1,7 @@
 -- Payment requests in two stages (owner, 29 Nov 2026): the requester registers the request without «نحوه پرداخت» (state 'Registered',
 -- waiting for the treasurer); the treasurer completes the payment method with «ثبت نحوه پرداخت» and the request is then pending approval
 -- (new state 'PendingApproval', «در حال تایید»), then approved, paid or cancelled. docs/decisions.md, 29 Nov 2026.
--- Answer to QR4 (30 Nov 2026): the treasurer may return a request to the requester with the reason (new state 'Returned'); the
+-- Answer to QD4 (30 Nov 2026): the treasurer may return a request to the requester with the reason (new state 'Returned'); the
 -- requester corrects it and registers it again.
 -- Numbered 057 when pull request #27 was joined with #26 (whose scripts reach 056); it was 043 on its own branch.
 

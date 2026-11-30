@@ -58,7 +58,7 @@ public sealed record RequestPayment(string Key, string Kind, Guid? InstrumentId,
 /// <summary>
 /// Owner, 29 Nov 2026: the requester registers the request without the payment method («ثبت درخواست وجه»: <see cref="Registered"/>,
 /// waiting for the treasurer); the treasurer completes «نحوه پرداخت» («ثبت نحوه پرداخت»: <see cref="PendingApproval"/>, «در حال تایید»);
-/// it is then approved for payment, paid by treasury (Phase E), or cancelled. Answer to QR4 (30 Nov 2026): the treasurer may return it
+/// it is then approved for payment, paid by treasury (Phase E), or cancelled. Answer to QD4 (30 Nov 2026): the treasurer may return it
 /// to the requester with a reason (<see cref="Returned"/>); the requester corrects it and registers it again.
 /// </summary>
 public enum PaymentRequestState
@@ -318,7 +318,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
 
     public DateTimeOffset? PaymentSetAt { get; private set; }
 
-    /// <summary>Why the request was last returned to the requester (QR4), by whom and when.</summary>
+    /// <summary>Why the request was last returned to the requester (QD4), by whom and when.</summary>
     public string? ReturnReason { get; private set; }
 
     public string? ReturnedBy { get; private set; }
@@ -382,7 +382,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     /// <summary>
     /// The requester's part is corrected while the request is not yet approved; the date keeps the request in its fiscal year. When the
     /// treasurer has already set the payment method, the correction must still fit it (due date, currency of the accounts, amount of the
-    /// cheque handed on). A request returned to the requester (QR4) is registered again by its correction and waits for the treasurer once more.
+    /// cheque handed on). A request returned to the requester (QD4) is registered again by its correction and waits for the treasurer once more.
     /// </summary>
     public void Edit(PaymentRequestForm form, string userId, RequestDateLimits? dates = null)
     {
@@ -410,7 +410,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// «عودت به درخواست کننده» (answer to QR4, 30 Nov 2026): the treasurer sends a request that is not yet approved back to the requester
+    /// «عودت به درخواست کننده» (answer to QD4, 30 Nov 2026): the treasurer sends a request that is not yet approved back to the requester
     /// with the reason. What the treasurer entered in «نحوه پرداخت» is cleared: he sets it again once the request is registered again.
     /// A transfer between the company's own accounts has no requester of its own to return to (answer to QJ1).
     /// </summary>
@@ -811,7 +811,7 @@ public sealed record PaymentRequestEdited(Guid PaymentRequestId, string UserId) 
 /// <summary>«ثبت نحوه پرداخت»: the treasurer set how the request is paid; it is now pending approval.</summary>
 public sealed record PaymentRequestPaymentMethodSet(Guid PaymentRequestId, PaymentMethod Method, PayFromKind? PayFromKind, Guid? PayFromId, string UserId) : DomainEvent;
 
-/// <summary>«عودت به درخواست کننده» with the reason (QR4).</summary>
+/// <summary>«عودت به درخواست کننده» with the reason (QD4).</summary>
 public sealed record PaymentRequestReturned(Guid PaymentRequestId, string Reason, string UserId) : DomainEvent;
 
 /// <summary>A returned request was corrected and registered again; it waits for the treasurer.</summary>

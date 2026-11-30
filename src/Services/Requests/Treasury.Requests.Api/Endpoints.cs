@@ -33,7 +33,7 @@ public static class Endpoints
         }
 
         // ?state=Registered: waiting for the treasurer to set the payment method; ?state=PendingApproval: «در حال تایید»;
-        // ?state=Returned: returned to the requester with a reason (QR4).
+        // ?state=Returned: returned to the requester with a reason (QD4).
         // ?state=Approved gives «فهرست درخواست وجه های تایید شده جهت پرداخت», sorted by payment method and priority.
         api.MapGet("/", async (int year, PaymentRequestState? state, PaymentRequestUseCases u, CancellationToken ct) =>
             Results.Ok(await u.ListAsync(year, state, ct).ConfigureAwait(false)));

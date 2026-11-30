@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * «ذینفع جدید» from inside the payment request (owner's answer to QR3, 30 Nov 2026): when the beneficiary is not yet defined, the
+ * «ذینفع جدید» from inside the payment request (owner's answer to QD3, 30 Nov 2026): when the beneficiary is not yet defined, the
  * requester opens this form with the button beside the beneficiary or with F2, enters the beneficiary's particulars, bank account and
  * Sheba, and the beneficiary is saved in Basic Information → «ذینفعان» (reference-svc, same rules as there: new-version manual item 14,
  * owner's report no. 2 item 7). The fields are those of the Basic Information form (frontend/remotes/basic-info/src/organization/Beneficiaries.vue).

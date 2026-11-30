@@ -9,8 +9,8 @@
  * Fields marked * in the manual are required (red frame). The requester's department and cost centre come from Basic Information; the
  * amount is also written in words; the receiving account (transfer) or card number (card to card) appears only for its payment method.
  * Opened with `editId` (or moved to with the arrows), it corrects a request that is not yet approved; a request returned to the requester
- * (QR4) shows the reason and is registered again with «ثبت دوباره درخواست وجه». A beneficiary not yet defined is added from here with
- * «ذینفع جدید» or F2 (QR3). Ctrl+Enter presses the button of the part being typed in.
+ * (QD4) shows the reason and is registered again with «ثبت دوباره درخواست وجه». A beneficiary not yet defined is added from here with
+ * «ذینفع جدید» or F2 (QD3). Ctrl+Enter presses the button of the part being typed in.
  * Owner, 19 Nov 2026: with the payment method «ثبت انتقال (خرج چک)» the received cheque is chosen in place of «پرداخت از حساب بانکی» —
  * only cheques whose latest status is «ثبت صیادی شد» are offered — and its number, due date and the name of who gave it to the company
  * are shown; the amount of the request is the amount of the cheque.
@@ -69,7 +69,7 @@ const readOnly = computed(() => !!editing.value && !correctable(editing.value.st
 const returned = computed(() => editing.value?.state === 'Returned')
 /** The request on the form is a transfer between the company's own accounts (registered as one; it keeps its kind, QJ1). */
 const ownRequest = ref(false)
-/** «ذینفع جدید» (QR3): the beneficiary form opened over the request. */
+/** «ذینفع جدید» (QD3): the beneficiary form opened over the request. */
 const addingBeneficiary = ref(false)
 async function beneficiaryAdded(id: string) {
   addingBeneficiary.value = false

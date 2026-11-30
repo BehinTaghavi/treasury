@@ -51,7 +51,7 @@ public sealed class PaymentRequestTests
         Assert.IsType<PaymentRequestRegistered>(Assert.Single(r.PendingEvents));
     }
 
-    // ----- two parts (owner, 29 Nov 2026) and return to the requester (QR4, 30 Nov 2026) -------------------------------------------------
+    // ----- two parts (owner, 29 Nov 2026) and return to the requester (QD4, 30 Nov 2026) -------------------------------------------------
 
     [Fact]
     public void The_requester_registers_without_the_payment_method_the_treasurer_sets_it_owner_29_Nov_2026()
@@ -98,7 +98,7 @@ public sealed class PaymentRequestTests
     }
 
     [Fact]
-    public void The_treasurer_returns_a_request_with_a_reason_and_the_requester_registers_it_again_QR4()
+    public void The_treasurer_returns_a_request_with_a_reason_and_the_requester_registers_it_again_QD4()
     {
         var r = Pending(payment: new PaymentInstruction(PaymentMethod.Cash, PayFrom: Desk));
         Assert.Equal("PaymentRequest.ReturnReasonRequired", Code(() => r.ReturnToRequester(" ", "treasurer", DateTimeOffset.UnixEpoch)));
@@ -489,7 +489,7 @@ public sealed class PaymentRequestTests
     }
 
     [Fact]
-    public void Returning_a_cheque_transfer_request_takes_the_cheque_off_it_QR4_and_QJ1()
+    public void Returning_a_cheque_transfer_request_takes_the_cheque_off_it_QD4_and_QJ1()
     {
         var r = Pending(Form(80_000_000m), ChequeTransfer(Cheque));
         r.ReturnToRequester("مبلغ قرارداد تغییر کرد", "treasurer", DateTimeOffset.UnixEpoch);

@@ -57,7 +57,7 @@ public sealed record SetPaymentMethodCommand(string IdempotencyKey, Guid Id, Pay
 
 public sealed record EditPaymentRequestCommand(string IdempotencyKey, Guid Id, PaymentRequestInput Input, long ExpectedVersion);
 
-/// <param name="Change">"approve", "withdraw-approval", "cancel" or "return" (to the requester, QR4), the last two with <paramref name="Reason"/>.</param>
+/// <param name="Change">"approve", "withdraw-approval", "cancel" or "return" (to the requester, QD4), the last two with <paramref name="Reason"/>.</param>
 public sealed record ChangePaymentRequestCommand(string IdempotencyKey, Guid Id, string Change, long ExpectedVersion, string? Reason = null);
 
 /// <summary>A payment recorded by treasury against an approved request (answer to Q36: an endorsed cheque).</summary>
