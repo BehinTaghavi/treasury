@@ -8,17 +8,22 @@
   "exports": {
     ".": "./src/index.ts",
     "./SearchSelect.vue": "./src/SearchSelect.vue",
-    "./AmountInput.vue": "./src/AmountInput.vue"
+    "./AmountInput.vue": "./src/AmountInput.vue",
+    "./fonts.css": "./src/fonts.css",
+    "./typography.css": "./src/typography.css"
   },
   "scripts": {
     "test": "vitest run"
   },
   "devDependencies": {
-    "vitest": "^4.0.0",
     "typescript": "~5.9.3",
+    "vitest": "^4.0.0",
     "vue": "3.5.45"
   },
   "peerDependencies": {
     "vue": "3.5.45"
+  },
+  "dependencies": {
+    "@fontsource-variable/vazirmatn": "5.3.0"
   }
 }

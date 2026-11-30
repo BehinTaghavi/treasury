@@ -1,0 +1,52 @@
+/*
+ * One set of font sizes for every screen of the system (owner, 30 Nov 2026; docs/decisions.md).
+ * Font: Vazirmatn, bundled with the shell (@fontsource-variable/vazirmatn, OFL-1.1), so it shows the same on every computer and phone.
+ *
+ *   role                         size   weight
+ *   page title    (عنوان صفحه)   22px   600     h1, h2: the name of the screen (اطلاعات پایه، دریافت‌ها، …)
+ *   form title    (عنوان فرم)    20px   600     h3: the name of a form or list inside the screen (حساب‌های بانکی، …)
+ *   table text    (متن جدول)     15px   400     cells of .tr-table; also the body text of the screens
+ *   field label   (عنوان فیلد)   14px   500     label, legend (600), column headings of tables
+ *   input text    (متن ورودی)    15px   400     input, select, textarea, the options of a list box
+ *   buttons       (دکمه‌ها)      14px   500     button, tabs
+ *   descriptions  (توضیحات)      13px   400     small, .small, .hint, tags, the help text under a field
+ *
+ * Screens use the tokens below (var(--tr-fs-…)) instead of their own sizes; a test (typography.test.ts) fails when a screen
+ * sets a size of its own. Printed sheets (A4, in points) keep their own sizes and are left out of the rules below.
+ */
+:root {
+  --tr-font-family: 'Vazirmatn Variable', Vazirmatn, Tahoma, sans-serif;
+
+  --tr-fs-page-title: 22px;
+  --tr-fw-page-title: 600;
+  --tr-fs-form-title: 20px;
+  --tr-fw-form-title: 600;
+  --tr-fs-table: 15px;
+  --tr-fw-table: 400;
+  --tr-fs-label: 14px;
+  --tr-fw-label: 500;
+  --tr-fs-input: 15px;
+  --tr-fw-input: 400;
+  --tr-fs-button: 14px;
+  --tr-fw-button: 500;
+  --tr-fs-note: 13px;
+  --tr-fw-note: 400;
+  /* Weight of headings inside a form (legend) and of emphasised text. */
+  --tr-fw-strong: 600;
+
+  /* Shorthands for the controls, which do not inherit the font of the page by themselves. */
+  --tr-font-input: var(--tr-fw-input) var(--tr-fs-input) var(--tr-font-family);
+  --tr-font-button: var(--tr-fw-button) var(--tr-fs-button) var(--tr-font-family);
+}
+
+/* Defaults for every screen. :where() keeps them weaker than any rule of a screen; printed sheets are left out. */
+:where(body) { font-family: var(--tr-font-family); font-size: var(--tr-fs-table); font-weight: var(--tr-fw-table); }
+:where(h1, h2):not(:where(.tr-print-sheet *)) { font-size: var(--tr-fs-page-title); font-weight: var(--tr-fw-page-title); }
+:where(h3):not(:where(.tr-print-sheet *)) { font-size: var(--tr-fs-form-title); font-weight: var(--tr-fw-form-title); }
+:where(label):not(:where(.tr-print-sheet *)) { font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
+:where(legend):not(:where(.tr-print-sheet *)) { font-size: var(--tr-fs-label); font-weight: var(--tr-fw-strong); }
+:where(input, select, textarea, option) { font: var(--tr-font-input); }
+:where(button) { font: var(--tr-font-button); }
+:where(.tr-table td) { font-size: var(--tr-fs-table); font-weight: var(--tr-fw-table); }
+:where(.tr-table th) { font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
+:where(small, .small, .hint):not(:where(.tr-print-sheet *)) { font-size: var(--tr-fs-note); font-weight: var(--tr-fw-note); }

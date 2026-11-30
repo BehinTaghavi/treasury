@@ -108,11 +108,11 @@ const current = computed(() => lists.find(l => l.list === selected.value))
 </template>
 
 <style scoped>
-.tr-basic { font-family: Vazirmatn, Tahoma, sans-serif; color: #1f2933; }
+.tr-basic { font-family: var(--tr-font-family); color: #1f2933; }
 .tr-layout { display: grid; grid-template-columns: 13rem 1fr; gap: 1.25rem; align-items: start; }
 .tr-sections { display: flex; flex-direction: column; gap: .25rem; }
-.tr-sections button { text-align: start; padding: .5rem .75rem; border: 0; border-radius: 6px; background: transparent; color: #1f2933; font: inherit; cursor: pointer; }
-.tr-sections button.active { background: #e8effc; color: #1d4ed8; font-weight: 600; }
+.tr-sections button { text-align: start; padding: .5rem .75rem; border: 0; border-radius: 6px; background: transparent; color: #1f2933; font: var(--tr-font-button); cursor: pointer; }
+.tr-sections button.active { background: #e8effc; color: #1d4ed8; font-weight: var(--tr-fw-strong); }
 .tr-sections button:hover { background: #f0f3f8; }
 @media (max-width: 720px) { .tr-layout { grid-template-columns: 1fr; } }
 </style>

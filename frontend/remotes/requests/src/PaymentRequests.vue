@@ -44,9 +44,9 @@ function backToList() { editId.value = null; tab.value = 'list' }
 </template>
 
 <style scoped>
-.tr-requests { font-family: Vazirmatn, Tahoma, sans-serif; color: #1f2933; }
+.tr-requests { font-family: var(--tr-font-family); color: #1f2933; }
 .tr-tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid #e4e7eb; margin-bottom: .75rem; }
-.tr-tabs button { padding: .55rem .9rem; border: 0; border-bottom: 3px solid transparent; background: transparent; color: #1f2933; font: inherit; cursor: pointer; }
-.tr-tabs button.active { border-bottom-color: #2563eb; color: #1d4ed8; font-weight: 600; }
-.hint { color: #52606d; font-size: .85rem; margin: .25rem 0 0; }
+.tr-tabs button { padding: .55rem .9rem; border: 0; border-bottom: 3px solid transparent; background: transparent; color: #1f2933; font: var(--tr-font-button); cursor: pointer; }
+.tr-tabs button.active { border-bottom-color: #2563eb; color: #1d4ed8; font-weight: var(--tr-fw-strong); }
+.hint { color: #52606d; font-size: var(--tr-fs-note); margin: .25rem 0 0; }
 </style>

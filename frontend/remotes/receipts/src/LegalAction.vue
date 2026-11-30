@@ -360,8 +360,8 @@ onMounted(async () => {
 .full { grid-column: 1 / -1; }
 .tr-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .35rem 1.25rem; margin: 0; padding: .6rem .75rem; background: #f8fafc; border-radius: 6px; }
 .tr-facts div { display: flex; gap: .5rem; align-items: baseline; }
-.tr-facts dt { color: #52606d; font-size: .8rem; min-width: 6.5rem; }
-.tr-facts dd { margin: 0; font-weight: 600; }
+.tr-facts dt { color: #52606d; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); min-width: 6.5rem; }
+.tr-facts dd { margin: 0; font-weight: var(--tr-fw-strong); }
 .tr-files { list-style: none; margin: 0 0 .5rem; padding: 0; display: grid; gap: .25rem; }
 .tr-files li { display: flex; gap: .5rem; align-items: center; }
 .tr-card { margin-top: 1.25rem; padding: .75rem; border: 1px solid #d9e2ec; border-radius: 8px; }

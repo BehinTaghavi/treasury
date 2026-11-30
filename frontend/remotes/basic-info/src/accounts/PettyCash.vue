@@ -252,7 +252,7 @@ onMounted(async () => {
 
 <style scoped src="../organization/organization.css"></style>
 <style scoped>
-.lbl { display: block; font-size: .85rem; margin-bottom: .25rem; }
+.lbl { display: block; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); margin-bottom: .25rem; }
 .keeping { display: grid; gap: .5rem; }
 .keep-row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: end; }
 .keep-row .tr-check { min-width: 7rem; }

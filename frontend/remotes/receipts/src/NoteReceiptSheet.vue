@@ -155,7 +155,7 @@ const checked = (key: string) => notes.value.length > 0 && notes.value.every(n =
 
 <style scoped>
 .tr-print-sheet { box-sizing: border-box; width: 210mm; max-width: 100%; min-height: 297mm; margin: 1rem auto; padding: 11mm 12mm; background: #fff; color: #111;
-  border: 1px solid #cbd2d9; font-family: Vazirmatn, Tahoma, sans-serif; font-size: 9.5pt; line-height: 1.4; display: flex; flex-direction: column; gap: 2.2mm; }
+  border: 1px solid #cbd2d9; font-family: var(--tr-font-family, Vazirmatn, Tahoma, sans-serif); font-size: 9.5pt; line-height: 1.4; display: flex; flex-direction: column; gap: 2.2mm; }
 .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 4mm; padding-bottom: 2mm; border-bottom: 2px solid #111; }
 .side { display: flex; flex-direction: column; gap: .5mm; flex: 1; }
 .side.end { align-items: flex-end; }

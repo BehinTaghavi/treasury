@@ -215,13 +215,13 @@ onMounted(async () => {
 h3 { margin-top: 0; }
 .tr-form { display: grid; gap: .75rem; margin: 1rem 0; }
 fieldset { border: 1px solid #e4e7eb; border-radius: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .75rem; align-items: start; padding: .75rem; }
-legend { font-weight: 600; padding: 0 .25rem; }
-label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+legend { font-weight: var(--tr-fw-strong); padding: 0 .25rem; }
+label { display: flex; flex-direction: column; gap: .25rem; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
 .tr-check { flex-direction: row; align-items: center; align-self: center; }
-input:not([type=checkbox]), select { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; background: #fff; }
+input:not([type=checkbox]), select { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: var(--tr-font-input); background: #fff; }
 .req > input, .req > select { border-color: #d64545; box-shadow: inset 0 0 0 1px #f5c2c2; }
-.star { color: #d64545; font-weight: 700; }
-button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
+.star { color: #d64545; font-weight: var(--tr-fw-strong); }
+button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: var(--tr-font-button); cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 .tr-secondary { background: #fff; color: #1d4ed8; }
 .tr-link { background: transparent; color: #1d4ed8; border-color: transparent; padding: .2rem .4rem; }
@@ -236,5 +236,5 @@ button:disabled { opacity: .5; cursor: default; }
 .tr-table tr.inactive td { color: #9aa5b1; }
 .tr-actions { white-space: nowrap; }
 .muted { color: #7b8794; }
-.small { font-size: .8rem; }
+.small { font-size: var(--tr-fs-note); }
 </style>

@@ -170,15 +170,15 @@ function scrollToActive() {
 
 <style scoped>
 .ss { position: relative; display: flex; }
-.ss input { flex: 1; min-width: 0; padding: .45rem .5rem; padding-inline-end: 1.8rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; background: #fff; }
+.ss input { flex: 1; min-width: 0; padding: .45rem .5rem; padding-inline-end: 1.8rem; border: 1px solid #cbd2d9; border-radius: 6px; font: var(--tr-font-input); background: #fff; }
 .ss.required input { border-color: #d64545; box-shadow: inset 0 0 0 1px #f5c2c2; }
 .ss input:focus { outline: 2px solid #2563eb; outline-offset: 1px; }
 .ss-arrow { position: absolute; inset-inline-end: 2px; top: 2px; bottom: 2px; width: 1.6rem; border: 0; background: transparent; color: #52606d; cursor: pointer; padding: 0; }
-.ss-list { position: absolute; z-index: 20; inset-inline: 0; top: calc(100% + 2px); max-height: 18rem; overflow-y: auto; margin: 0; padding: .25rem 0; list-style: none; background: #fff; border: 1px solid #cbd2d9; border-radius: 6px; box-shadow: 0 6px 18px rgba(31, 41, 51, .15); }
+.ss-list { font: var(--tr-font-input); position: absolute; z-index: 20; inset-inline: 0; top: calc(100% + 2px); max-height: 18rem; overflow-y: auto; margin: 0; padding: .25rem 0; list-style: none; background: #fff; border: 1px solid #cbd2d9; border-radius: 6px; box-shadow: 0 6px 18px rgba(31, 41, 51, .15); }
 .ss-list li { display: flex; justify-content: space-between; gap: .75rem; padding: .35rem .6rem; cursor: pointer; }
 .ss-list li small { color: #7b8794; font-family: ui-monospace, monospace; }
 .ss-list li.active { background: #e8effc; }
-.ss-list li[aria-selected="true"] { font-weight: 600; }
+.ss-list li[aria-selected="true"] { font-weight: var(--tr-fw-strong); }
 .ss-list li.muted { color: #9aa5b1; }
 .ss-list li.empty { color: #52606d; border-bottom: 1px solid #eef1f4; }
 .ss-none { color: #9aa5b1; cursor: default; }

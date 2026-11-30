@@ -112,15 +112,15 @@ onMounted(loadAll)
 <style scoped>
 h3 { margin-top: 0; }
 .tr-filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin: .5rem 0; }
-.tr-filters label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+.tr-filters label { display: flex; flex-direction: column; gap: .25rem; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
 .tr-check { flex-direction: row !important; align-items: center; }
-input, select { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; }
+input, select { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: var(--tr-font-input); }
 .tr-table { width: 100%; border-collapse: collapse; }
 .tr-table th, .tr-table td { padding: .35rem .5rem; border-bottom: 1px solid #e4e7eb; text-align: start; }
 .tr-table tr.inactive td { color: #9aa5b1; }
 .code { font-family: ui-monospace, monospace; }
 .muted { color: #7b8794; }
 .tr-pager { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .75rem; }
-.tr-pager button { padding: .35rem .75rem; border: 1px solid #1d4ed8; border-radius: 6px; background: #fff; color: #1d4ed8; font: inherit; cursor: pointer; }
+.tr-pager button { padding: .35rem .75rem; border: 1px solid #1d4ed8; border-radius: 6px; background: #fff; color: #1d4ed8; font: var(--tr-font-button); cursor: pointer; }
 .tr-pager button:disabled { opacity: .45; cursor: default; }
 </style>

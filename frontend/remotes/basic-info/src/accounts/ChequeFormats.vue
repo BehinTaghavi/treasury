@@ -200,6 +200,6 @@ onBeforeUnmount(() => Object.values(images.value).forEach(u => URL.revokeObjectU
 .scan { min-height: 8rem; display: flex; align-items: center; justify-content: center; background: #f5f7fa; border-radius: 6px; overflow: hidden; }
 .scan img { max-width: 100%; max-height: 14rem; }
 .tr-card footer { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-.tr-upload { flex-direction: row; cursor: pointer; color: #1d4ed8; font-weight: 600; }
+.tr-upload { flex-direction: row; cursor: pointer; color: #1d4ed8; font-weight: var(--tr-fw-strong); }
 .tr-upload input { display: none; }
 </style>

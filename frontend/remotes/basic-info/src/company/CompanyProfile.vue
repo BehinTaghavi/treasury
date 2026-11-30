@@ -246,26 +246,26 @@ onBeforeUnmount(() => { forget(storedLogo.value); forget(chosenPreview.value) })
 .tr-company { display: grid; gap: .75rem; max-width: 46rem; }
 h3 { margin: 0; }
 .muted { color: #7b8794; margin: 0; }
-label { display: grid; gap: .25rem; font-size: .9rem; }
+label { display: grid; gap: .25rem; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
 label.req::after { content: none; }
-input, textarea { padding: .45rem .6rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; min-width: 0; }
+input, textarea { padding: .45rem .6rem; border: 1px solid #cbd2d9; border-radius: 6px; font: var(--tr-font-input); min-width: 0; }
 label.req input { border-color: #d92d20; }
 fieldset { border: 1px solid #e4e7eb; border-radius: 8px; padding: .75rem; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .75rem; min-width: 0; }
 fieldset .full { grid-column: 1 / -1; }
-legend { font-weight: 600; padding: 0 .4rem; }
+legend { font-weight: var(--tr-fw-strong); padding: 0 .4rem; }
 .tr-msg { padding: .5rem .75rem; border-radius: 6px; margin: 0; }
 .tr-msg.error { background: #fdecea; color: #8a1c1c; }
 .tr-msg.ok { background: #e6f4ea; color: #1e5631; }
 .tr-msg.warn { background: #fff4e5; color: #8a5300; }
-button[type=submit] { justify-self: start; padding: .45rem 1.2rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
+button[type=submit] { justify-self: start; padding: .45rem 1.2rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: var(--tr-font-button); cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
-.tr-logo { display: flex; flex-direction: column; gap: .4rem; font-size: .9rem; }
+.tr-logo { display: flex; flex-direction: column; gap: .4rem; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
 .tr-logo-box { width: 16rem; max-width: 100%; height: 9rem; display: flex; align-items: center; justify-content: center; background: #f5f7fa; border: 1px dashed #cbd2d9; border-radius: 8px; overflow: hidden; }
 .tr-logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .tr-logo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-.tr-upload { display: inline-flex; cursor: pointer; color: #1d4ed8; font-weight: 600; }
+.tr-upload { display: inline-flex; cursor: pointer; color: #1d4ed8; font-weight: var(--tr-fw-strong); }
 .tr-upload input { display: none; }
-.tr-link { background: transparent; color: #1d4ed8; border: 0; padding: .2rem .4rem; font: inherit; cursor: pointer; }
+.tr-link { background: transparent; color: #1d4ed8; border: 0; padding: .2rem .4rem; font: var(--tr-font-button); cursor: pointer; }
 .tr-link.danger { color: #b42318; }
 .tr-warn { color: #b42318; }
 /* Phones (ADR 0006): one column. */

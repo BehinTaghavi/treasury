@@ -199,7 +199,7 @@ h4 { margin: 1.25rem 0 .25rem; color: #1f3a5c; }
 input.date { width: 7.5rem; }
 input.amount { width: 11rem; text-align: left; }
 .tr-tag.ok { background: #e6f4ea; color: #1e5631; }
-tfoot td { font-weight: 600; border-top: 2px solid #cbd2d9; }
+tfoot td { font-weight: var(--tr-fw-strong); border-top: 2px solid #cbd2d9; }
 .total { text-align: left; direction: ltr; }
-.grand { margin-top: 1rem; font-size: 1rem; }
+.grand { margin-top: 1rem; font-size: var(--tr-fs-table); }
 </style>

@@ -129,13 +129,13 @@ onMounted(load)
 <style scoped>
 h3 { margin: 0 0 .5rem; }
 .muted { color: #7b8794; }
-.small { font-size: .8rem; }
+.small { font-size: var(--tr-fs-note); }
 .tr-missing { color: #b42318; }
 .tr-msg { padding: .5rem .75rem; border-radius: 6px; margin: .5rem 0; }
 .tr-msg.error { background: #fdecea; color: #8a1c1c; }
 .tr-msg.ok { background: #e6f4ea; color: #1e5631; }
 .tr-table { width: 100%; border-collapse: collapse; margin-top: .75rem; }
 .tr-table th, .tr-table td { padding: .45rem .5rem; border-bottom: 1px solid #e4e7eb; text-align: start; vertical-align: middle; }
-button { padding: .45rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
+button { padding: .45rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: var(--tr-font-button); cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 </style>

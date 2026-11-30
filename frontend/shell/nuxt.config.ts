@@ -11,7 +11,8 @@ export default defineNuxtConfig({
       meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
     },
   },
-  css: ['~/assets/shell.css'],
+  // The font and the one set of font sizes of every screen (owner, 30 Nov 2026), then the shell's own look.
+  css: ['@treasury/ui-kit/fonts.css', '@treasury/ui-kit/typography.css', '~/assets/shell.css'],
   runtimeConfig: {
     public: {
       // Where each remote's manifest lives. Overridden per deployment: NUXT_PUBLIC_REMOTES_RECEIPTS=https://...

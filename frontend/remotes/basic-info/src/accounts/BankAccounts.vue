@@ -432,8 +432,8 @@ onMounted(async () => {
 h3 { margin-top: 0; }
 .tr-form { display: grid; gap: 1rem; margin: 1rem 0; }
 fieldset { border: 1px solid #e4e7eb; border-radius: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .75rem; align-items: start; padding: .75rem; }
-legend { font-weight: 600; padding: 0 .25rem; }
-label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+legend { font-weight: var(--tr-fw-strong); padding: 0 .25rem; }
+label { display: flex; flex-direction: column; gap: .25rem; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
 .tr-check { flex-direction: row; align-items: center; align-self: center; }
 /* Owner's report no. 2, item 3: «ارزی» and «پشتیبان» first, under the form title, on the left. */
 .tr-kind { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: end; justify-content: flex-end; }
@@ -441,19 +441,19 @@ label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
 .tr-kind .wide { flex-basis: 100%; margin: 0; }
 fieldset:disabled { opacity: .55; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-input, select { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; background: #fff; }
+input, select { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: var(--tr-font-input); background: #fff; }
 /* Owner, item 12: required fields have a red frame. */
 .req > input, .req > select { border-color: #d64545; box-shadow: inset 0 0 0 1px #f5c2c2; }
-.star { color: #d64545; font-weight: 700; }
+.star { color: #d64545; font-weight: var(--tr-fw-strong); }
 small { color: #52606d; min-height: 1em; }
-.small { font-size: .8rem; margin: 0; }
-.tr-warn { color: #b42318; font-weight: 600; }
-button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
+.small { font-size: var(--tr-fs-note); margin: 0; }
+.tr-warn { color: #b42318; font-weight: var(--tr-fw-strong); }
+button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: var(--tr-font-button); cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 .tr-secondary { background: #fff; color: #1d4ed8; }
 .tr-link { background: transparent; color: #1d4ed8; border-color: transparent; padding: .2rem .4rem; }
 .tr-buttons { display: flex; gap: .5rem; }
-.tr-priority { position: relative; display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+.tr-priority { position: relative; display: flex; flex-direction: column; gap: .25rem; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
 .tr-pop { position: absolute; z-index: 20; top: 100%; inset-inline-start: 0; width: 17rem; margin-top: .25rem; padding: .6rem; background: #fff; border: 1px solid #cbd2d9; border-radius: 8px; box-shadow: 0 6px 18px rgba(31, 41, 51, .15); }
 .tr-pop-buttons { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
 .tr-pop-buttons button:not(.tr-link) { min-width: 2.4rem; background: #fff; color: #1d4ed8; }
@@ -469,7 +469,7 @@ button:disabled { opacity: .5; cursor: default; }
 .tr-table tr.inactive td { color: #9aa5b1; }
 .tr-actions { white-space: nowrap; }
 .tr-link.danger { color: #b42318; }
-.tr-tag { background: #eef2f6; color: #52606d; border-radius: 4px; padding: 0 .3rem; font-size: .75rem; }
+.tr-tag { background: #eef2f6; color: #52606d; border-radius: 4px; padding: 0 .3rem; font-size: var(--tr-fs-note); }
 .muted { color: #7b8794; }
 .tr-cards { display: grid; gap: .5rem; margin-top: .75rem; }
 .tr-card { display: grid; grid-template-columns: minmax(12rem, 16rem) minmax(12rem, 1fr) auto; gap: .75rem; align-items: end; }

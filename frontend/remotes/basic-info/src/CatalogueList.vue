@@ -296,10 +296,10 @@ onMounted(async () => {
 <style scoped>
 h3 { margin-top: 0; }
 .tr-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .75rem; align-items: end; }
-label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
-input, select { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: inherit; }
+label { display: flex; flex-direction: column; gap: .25rem; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
+input, select { padding: .45rem .5rem; border: 1px solid #cbd2d9; border-radius: 6px; font: var(--tr-font-input); }
 input:focus, select:focus { outline: 2px solid #2563eb; outline-offset: 1px; }
-button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
+button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: var(--tr-font-button); cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 .tr-secondary { background: #fff; color: #1d4ed8; }
 .tr-link { background: transparent; color: #1d4ed8; border-color: transparent; padding: .2rem .4rem; }
@@ -309,14 +309,14 @@ button:disabled { opacity: .5; cursor: default; }
 .tr-msg.ok { background: #e6f4ea; color: #1e5631; }
 .tr-search { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-top: 1rem; }
 .tr-search label { width: 18rem; max-width: 100%; }
-.tr-count { color: #52606d; font-size: .85rem; padding-bottom: .5rem; }
+.tr-count { color: #52606d; font-size: var(--tr-fs-note); padding-bottom: .5rem; }
 .tr-scroll { overflow-x: auto; }
 .tr-table { width: 100%; border-collapse: collapse; margin-top: .75rem; }
 .tr-table th, .tr-table td { padding: .45rem .5rem; border-bottom: 1px solid #e4e7eb; text-align: start; vertical-align: middle; }
 .tr-table tr.inactive td { color: #9aa5b1; }
 .tr-table tr.fresh td { background: #fff7d6; transition: background 2s; }
 .tr-table td input { width: 100%; box-sizing: border-box; }
-.tr-tag { display: inline-block; margin-inline-start: .4rem; padding: 0 .4rem; border-radius: 4px; background: #eef2f7; color: #52606d; font-size: .75rem; }
+.tr-tag { display: inline-block; margin-inline-start: .4rem; padding: 0 .4rem; border-radius: 4px; background: #eef2f7; color: #52606d; font-size: var(--tr-fs-note); }
 .tr-actions { white-space: nowrap; }
 .code { font-family: ui-monospace, monospace; }
 .muted { color: #7b8794; }

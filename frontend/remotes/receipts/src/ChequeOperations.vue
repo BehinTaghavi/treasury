@@ -426,7 +426,7 @@ onMounted(async () => { await L.load(); await load() })
 .tr-actions { white-space: nowrap; }
 .tr-subtabs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
 .tr-subtabs button { background: #fff; color: #1f2933; border: 1px solid #cbd2d9; border-radius: 999px; padding: .35rem .85rem; }
-.tr-subtabs button.active { background: #e8effc; color: #1d4ed8; border-color: #93b4f5; font-weight: 600; }
+.tr-subtabs button.active { background: #e8effc; color: #1d4ed8; border-color: #93b4f5; font-weight: var(--tr-fw-strong); }
 .tr-step { margin: .75rem 0; background: #f8fafc; }
 .tr-card { margin-top: 1.25rem; padding: .75rem; border: 1px solid #d9e2ec; border-radius: 8px; }
 </style>

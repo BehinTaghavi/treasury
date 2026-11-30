@@ -84,11 +84,11 @@ async function confirmImport() {
 
 <style scoped>
 .tr-import { padding: .75rem; background: #f5f7fa; border-radius: 8px; margin-bottom: 1rem; }
-label { display: flex; flex-direction: column; gap: .35rem; font-size: .85rem; }
+label { display: flex; flex-direction: column; gap: .35rem; font-size: var(--tr-fs-label); font-weight: var(--tr-fw-label); }
 small { color: #7b8794; }
 .tr-preview ul { margin: .5rem 0; padding-inline-start: 1.25rem; }
-.warn { color: #8a4b00; font-weight: 600; }
-button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: inherit; cursor: pointer; }
+.warn { color: #8a4b00; font-weight: var(--tr-fw-strong); }
+button { padding: .5rem .9rem; border-radius: 6px; border: 1px solid #1d4ed8; background: #2563eb; color: #fff; font: var(--tr-font-button); cursor: pointer; }
 button:disabled { opacity: .6; }
 .tr-msg { padding: .5rem .75rem; border-radius: 6px; }
 .tr-msg.error { background: #fdecea; color: #8a1c1c; }
