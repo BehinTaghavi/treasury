@@ -1,0 +1,57 @@
+using Treasury.BuildingBlocks.Application;
+using Treasury.BuildingBlocks.Domain;
+using Treasury.Cashflow.Application.Abstractions;
+using Treasury.Cashflow.Domain.Balances;
+
+namespace Treasury.Cashflow.Application.Balances;
+
+/// <param name="OpeningSet">False: no opening balance was entered in Basic Information («موجودی اول دوره»), so the balance starts at zero.</param>
+public sealed record AccountBalanceView(
+    string Kind, Guid AccountId, decimal Opening, string? OpeningDate, bool OpeningSet, decimal Movement, decimal Balance, Guid? BackupAccountId = null,
+    decimal? BackupBalance = null)
+{
+    public static AccountBalanceView From(AccountBalance b, AccountBalance? backup = null) => new(
+        b.Kind.ToString(), b.AccountId, b.Opening, b.OpeningDate?.ToJalaliString(), b.OpeningSet, b.Movement, b.Amount, backup?.AccountId, backup?.Amount);
+}
+
+/// <summary>
+/// The balance of a bank account or cash desk now (owner's answers to QE2 and QE3, 29 Nov 2026: shown live on every payment form, and a
+/// payment that would make it negative is refused): the opening balance from accounts-svc and the movements cashflow-svc recorded since.
+/// </summary>
+public sealed class TreasuryBalances(IOpeningBalanceLookup openings, IBalanceMovements movements, IBankAccountLookup bankAccounts, TimeProvider? clock = null)
+{
+    /// <summary>Counted from here when no opening balance was ever entered: every movement the system holds.</summary>
+    private static readonly FiscalDate Beginning = new(new DateOnly(2000, 3, 21));
+
+    public async Task<AccountBalance> OfAsync(BalanceAccountKind kind, Guid accountId, CancellationToken ct)
+    {
+        var today = IranClock.Today(clock);
+        var opening = await openings.FindAsync(kind, accountId, today.JalaliYear, ct).ConfigureAwait(false);
+        var movement = await movements.SinceAsync(kind, accountId, opening?.Date ?? Beginning, today, ct).ConfigureAwait(false);
+        return new AccountBalance(kind, accountId, opening?.Amount ?? 0, opening?.Date, movement);
+    }
+
+    /// <summary>A bank account and, when it has one, its backup account.</summary>
+    public async Task<(AccountBalance Account, AccountBalance? Backup)> WithBackupAsync(Guid bankAccountId, CancellationToken ct)
+    {
+        var account = await OfAsync(BalanceAccountKind.BankAccount, bankAccountId, ct).ConfigureAwait(false);
+        var backupId = await bankAccounts.BackupOfAsync(bankAccountId, ct).ConfigureAwait(false);
+        return (account, backupId is { } b ? await OfAsync(BalanceAccountKind.BankAccount, b, ct).ConfigureAwait(false) : null);
+    }
+}
+
+/// <summary>The balance bar of the payment forms: read-only.</summary>
+public sealed class BalanceUseCases(IUnitOfWork unitOfWork, TreasuryBalances balances)
+{
+    public Task<AccountBalanceView> GetAsync(BalanceAccountKind kind, Guid accountId, CancellationToken cancellationToken) =>
+        unitOfWork.ExecuteAsync(async ct =>
+        {
+            if (kind == BalanceAccountKind.BankAccount)
+            {
+                var (account, backup) = await balances.WithBackupAsync(accountId, ct).ConfigureAwait(false);
+                return AccountBalanceView.From(account, backup);
+            }
+
+            return AccountBalanceView.From(await balances.OfAsync(kind, accountId, ct).ConfigureAwait(false));
+        }, cancellationToken);
+}

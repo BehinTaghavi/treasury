@@ -57,3 +57,15 @@ cancelled — as the endorsement of a received cheque has paid its request since
 leaves a payment on the request without its transfer; the key names the transfer, so it is found and taken back by hand until the
 outbox-driven reconciliation of Phase F exists. A refusal by requests-svc (not approved, over-paid) fails the command before anything
 is saved.
+
+Amendment (29 Nov 2026, payment sheets): a payment sheet («برگ پرداخت», `PaymentUseCases`) is saved in one transaction with the new cheques
+or notes it issues and the cheque books whose sheets it takes (each loaded `FOR UPDATE` and saved with its version check; a sheet may take
+cheques from several books). Only the books are existing aggregates, and they are locked, so two sheets never take the same cheque. The
+payment is then recorded on the request in requests-svc over its API, as for an endorsed cheque (answer to Q36); its key is
+`payment:{sheet id}` and the sheet's id is derived from the command's idempotency key, so a command retried after requests-svc answered
+records the same payment, which requests-svc does not count twice. If requests-svc refuses, the local transaction is rolled back and nothing
+is left: no sheet, no cheque, no sheet taken from a book.
+
+Amendment (29 Nov 2026, petty cash top-up): the top-up request of a recorded petty cash statement is registered in requests-svc over its API
+inside the command that links it to the statement (`PettyCashUseCases.RequestReplenishmentAsync`). The call carries the idempotency key
+`cashflow-replenish:{statement id}`, so a command retried after requests-svc answered gets the same request back instead of a second one.

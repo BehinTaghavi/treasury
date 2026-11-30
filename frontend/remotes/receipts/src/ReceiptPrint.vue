@@ -10,7 +10,7 @@ import { COMPANY_LOGO_PATH, COMPANY_PATH, createApi, translate, type CompanyProf
 import { useLookups } from '@treasury/cashflow-ui/lookups'
 import ReceiptSheet, { type PrintedReceipt } from './ReceiptSheet.vue'
 import NoteReceiptSheet from './NoteReceiptSheet.vue'
-import type { NoteReceipt } from './notes'
+import type { NoteReceipt } from '@treasury/cashflow-ui/notes'
 
 const props = withDefaults(defineProps<{ receiptId: string; apiBase?: string; locale?: Locale; token?: () => string | undefined }>(),
   { apiBase: '', locale: 'fa', token: undefined })

@@ -30,7 +30,7 @@ import ChequeCard from './ChequeCard.vue'
 import { stateNameOf } from './cheque'
 import PrintRange from './PrintRange.vue'
 import { listPage, printPage, rangeText } from './printing'
-import { attachmentNames, checkNames, formNames, maturityNames, reasonNames, type NoteChecks, type NoteTerms } from './notes'
+import { attachmentNames, checkNames, formNames, maturityNames, reasonNames, type NoteChecks, type NoteTerms } from '@treasury/cashflow-ui/notes'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 

@@ -119,4 +119,30 @@ Since 20 Nov 2026 (owner's report no. 7, «نقل و انتقال بین بان�
 - Each voucher of a transfer is confirmed by the treasurer («تایید سند») like a receipt's; until then an electronic transfer is corrected
   or deleted and the voucher follows it.
 
-Next with their screens: payments, petty cash and the other operations of the table. Confirmed vouchers are sent to the accounting system in Phase F.
+Payments (29 Nov 2026, `Treasury.Cashflow.Domain.Vouchers.PaymentVouchers`), one voucher per payment sheet, a pair of lines for each
+cheque or note: «پرداخت نقدی» Dr purpose group (beneficiary) / Cr the cash desk's معین (its holder); «پرداخت چک نقدی» Dr purpose group
+(beneficiary) / Cr the bank account's معین (its تفصیل); «پرداخت چک مدت دار» and «پرداخت سفته عادی» Dr purpose group (beneficiary) / Cr
+«اسناد پرداختنی» (beneficiary); «پرداخت چک انتظامی» and «پرداخت سفته انتظامی» Dr «طرف حساب انتظامی» / Cr «چک انتظامی به عهده شرکت» or
+«سفته انتظامی به عهده شرکت» (beneficiary on both). Three fixed accounts are new on the template: «اسناد پرداختنی», «چک انتظامی به عهده شرکت»,
+«سفته انتظامی به عهده شرکت». Not yet: the backup-account rows, the second تفصیل (bank) of «اسناد پرداختنی», collective payments and
+deductions (questions QE4, QE5, QE7, QE8).
+Petty cash statements (`PettyCashVouchers`): «پرداخت تنخواه گردان» Dr each approved payment's account (the purpose group's unless
+another is typed) with its تفصیل ۱ / Cr the petty cash's معین with the holder, for the approved total; payments not approved («واخواهی»)
+are not booked. The top-up («دریافت تنخواه گردان (ترمیم)») is the voucher of the payment that pays its request: Dr the purpose group's
+معین — the petty cash account — with the holder / Cr bank or cash desk.
+**Collective payments and adjustments** (owner's answers to QE7 and QE8, 29 Nov 2026): when the request says «ذینفعان اصلی دارد», the
+sheet lists what its beneficiary passed on to each main beneficiary («ثبت پرداختهای جمعی»), and each row debits its purpose group with
+its main beneficiary instead of one debit of the request's beneficiary. Deductions and additions («کسورات و اضافات», e.g. 9 % VAT
+debited, 3 % withholding tax credited) are lines of their own; the purpose group's debit (or the collective rows' total) is the payment
+less the debit adjustments plus the credit ones, so the voucher balances. Neither applies to a guarantee; both are in Rial.
+
+**Balances** (owner's answers to QE2–QE4, 29 Nov 2026; `Treasury.Cashflow.Domain.Balances.AccountBalance`): the balance of a bank account
+or cash desk is its opening balance in Basic Information («موجودی اول دوره»: this year's, or the latest earlier one carried) plus what
+was recorded since its date — new-version manual «نحوه محاسبه مانده لحظه ای بانک ها»: bank deposits received and cheques or notes
+collected into the account add; current cheques leave the account when written, post-dated cheques on their due date, cash and bank
+payment sheets when saved; a cancelled cheque or receipt does not count. A current cheque on an account with a backup account is
+drawn from the backup when it is delivered (voucher of the delivery: Dr the cheque's account / Cr the backup, each with its تفصیل), so
+the two together must cover it when it is written and the backup when it is delivered. A payment that would make the balance negative
+is refused (`Payment.InsufficientBalance`, `Payment.CashDeskBalanceInsufficient`); a post-dated cheque is not checked when written.
+Without an opening balance the balance starts at zero, so for tests the opening balances are entered first.
+Next with their screens: the steps of issued cheques and the other operations of the table. Confirmed vouchers are sent to the accounting system in Phase F.

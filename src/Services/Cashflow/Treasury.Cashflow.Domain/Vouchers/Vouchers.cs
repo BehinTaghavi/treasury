@@ -61,10 +61,16 @@ public enum FixedAccount
     BankFees,
 
     /// <summary>
-    /// «اسناد پرداختنی»: post-dated cheques the company issued, until their due date (owner, 21 Nov 2026, answer to Q81: «حساب اسناد
-    /// پرداختنی بستانکار تا سررسید چک»; his voucher table, «پرداخت چک مدت دار»).
+    /// «اسناد پرداختنی»: post-dated cheques and ordinary notes the company issued, with the beneficiary's تفصیل, until their due date
+    /// (owner, 21 Nov 2026, answer to Q81: «حساب اسناد پرداختنی بستانکار تا سررسید چک»; his tables «پرداخت چک مدت دار» and «پرداخت سفته عادی»).
     /// </summary>
     NotesPayable,
+
+    /// <summary>«چک انتظامی به عهده شرکت»: guarantee cheques the company issued (owner's table «پرداخت چک انتظامی»).</summary>
+    GuaranteeChequesByCompany,
+
+    /// <summary>«سفته انتظامی به عهده شرکت»: guarantee notes the company issued (owner's table «پرداخت سفته انتظامی»).</summary>
+    GuaranteeNotesByCompany,
 }
 
 /// <summary>
@@ -443,6 +449,12 @@ public enum VoucherSource
     /// cheque; steps 3 and 4 the payer's and the receiver's side of a cancelled cheque.
     /// </summary>
     Transfer,
+
+    /// <summary>A payment sheet («برگ پرداخت»): cheques, cash or notes paid on an approved payment request; step 0.</summary>
+    Payment,
+
+    /// <summary>A petty cash statement («ثبت پرداخت های تنخواه گردان»); step 0.</summary>
+    PettyCash,
 }
 
 /// <summary>

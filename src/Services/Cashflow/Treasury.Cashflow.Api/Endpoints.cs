@@ -45,6 +45,10 @@ public sealed record ChequeFormatChange(Treasury.Cashflow.Domain.ChequeBooks.Che
 
 public sealed record ChequeBookVersion(long Version);
 
+public sealed record BlankNoteBookRequest(long FirstSerial, long LastSerial, decimal Ceiling, string PurchasedOn, string? PurchasedFrom = null, int? SerialDigits = null, long Version = 0);
+
+public sealed record BlankNoteVoid(long Serial, string Reason, long Version);
+
 public sealed record IssueRequest(Guid PaymentId, Guid BankAccountId, Guid ChequeBookId, long? SheetNumber, InstrumentKind Kind, MoneyInput Amount, string IssueDate, string? DueDate, Guid PayeeId, string PayeeName, string Purpose);
 
 public sealed record CashReceiptRequest(ReceiptHeaderInput Header, Guid CashDeskId, decimal Amount, decimal? RateToRial);
@@ -106,6 +110,41 @@ public sealed record ReceiveTransferChequeRequest(long Version, string? Date = n
 /// <summary>The limits of one electronic way of transfer, for every bank or (with <paramref name="BankId"/>) for one bank; empty: no limit.</summary>
 public sealed record TransferLimitRequest(
     Guid? BankId, decimal? MinPerOrder, decimal? MaxPerOrderInPerson, decimal? MaxPerOrderRemote, decimal? MaxPerDayInPerson, decimal? MaxPerDayRemote, int? MaxCountPerDay);
+
+/// <summary>The petty cash form («ثبت پرداخت های تنخواه گردان»): a new draft, or the draft <paramref name="Id"/> at <paramref name="Version"/>.</summary>
+public sealed record PettyCashRequest(Guid? Id, Guid FundId, string? Date, IReadOnlyList<Treasury.Cashflow.Application.PettyCash.PettyCashLineInput> Lines, string? Note = null,
+    long? Version = null);
+
+public sealed record DeliverIssuedChequeRequest(string? Date, string? ReceivedBy);
+
+public sealed record ReplenishRequest(Guid RequesterId, Guid BeneficiaryId, Guid PurposeGroupId, int Priority = 1);
+
+/// <summary>The cheque payment form («پرداخت از طریق چک»).</summary>
+public sealed record ChequePaymentRequest(Guid PaymentRequestId, string? Date, IReadOnlyList<Treasury.Cashflow.Application.Payments.ChequeLineInput> Cheques,
+    IReadOnlyList<Guid>? SignerIds = null, string? Note = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null);
+
+/// <summary>The cash payment form («پرداخت نقدی از صندوق»).</summary>
+public sealed record TransferPaymentRequest(
+    Guid PaymentRequestId, string? Date, Guid BankAccountId, Treasury.Cashflow.Domain.Payments.TransferMethod Method, string TrackingNumber, decimal? Amount = null,
+    decimal? RateToRial = null, string? Destination = null, string? SourceCardNumber = null, string? Note = null,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null)
+{
+    public Treasury.Cashflow.Application.Payments.PayTransferCommand Command(string key) =>
+        new(key, PaymentRequestId, Date, BankAccountId, Method, TrackingNumber, Amount, RateToRial, Destination, SourceCardNumber, Note, Collective, Adjustments);
+}
+
+public sealed record PettyCashReopenRequest(long Version, string Reason);
+
+public sealed record CancelIssuedRequest(string? Date, string Reason);
+
+public sealed record CashPaymentRequest(Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null);
+
+/// <summary>The note payment form («پرداخت سفته»), the reverse of the note receipt.</summary>
+public sealed record NotePaymentRequest(Guid PaymentRequestId, string? Date, Treasury.Cashflow.Application.Payments.NotePaymentTermsInput Terms,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.NotePaymentLineInput> Notes, IReadOnlyList<Guid>? SignerIds = null, string? Note = null,
+    IReadOnlyList<Treasury.Cashflow.Application.Payments.CollectiveInput>? Collective = null, IReadOnlyList<Treasury.Cashflow.Application.Payments.AdjustmentInput>? Adjustments = null);
 
 public static class Endpoints
 {
@@ -283,6 +322,107 @@ public static class Endpoints
         api.MapPost("/receipts/instruments/voucher-preview", async (InstrumentReceiptRequest r, ReceiptUseCases u, CancellationToken ct) =>
             Preview(await u.PreviewInstrumentsAsync(new RecordInstrumentReceiptCommand("preview", r.Header, r.Instruments), ct).ConfigureAwait(false)));
 
+        // Payments (29 Nov 2026): payment sheets for approved payment requests — cheques, cash from a cash desk and promissory notes, with the
+        // voucher shown under each form and the treasurer's confirmation.
+        api.MapGet("/payments", async (int year, Treasury.Cashflow.Domain.Payments.PaymentKind? kind, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Results.Ok(await u.ListAsync(year, kind, ct).ConfigureAwait(false)));
+
+        api.MapGet("/payments/{id:guid}", async (Guid id, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            await u.GetAsync(id, ct).ConfigureAwait(false) is { } view ? Results.Ok(view) : Results.NotFound());
+
+        api.MapPost("/payments/cheques", async (ChequePaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.PayChequesAsync(new(Key(http), r.PaymentRequestId, r.Date, r.Cheques, r.SignerIds, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false), id => $"/api/cashflow/payments/{id}"));
+
+        api.MapPost("/payments/cheques/voucher-preview", async (ChequePaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewChequesAsync(new("preview", r.PaymentRequestId, r.Date, r.Cheques, r.SignerIds, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false)));
+
+        api.MapPost("/payments/cash", async (CashPaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.PayCashAsync(new(Key(http), r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false),
+                id => $"/api/cashflow/payments/{id}"));
+
+        api.MapPost("/payments/cash/voucher-preview", async (CashPaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewCashAsync(new("preview", r.PaymentRequestId, r.Date, r.CashDeskId, r.Amount, r.RateToRial, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false)));
+
+        // «ابطال و تعویض» of a cheque or note of a payment sheet (owner's answer to QE12).
+        api.MapPost("/payments/instruments/{id:guid}/cancel", async (Guid id, CancelIssuedRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.CancelIssuedAsync(new(Key(http), id, r.Date, r.Reason), ct).ConfigureAwait(false), _ => $"/api/cashflow/instruments/{id}"));
+
+        // «نقل و انتقال» and «کارت به کارت» (owner's answer to QE11).
+        api.MapPost("/payments/transfer", async (TransferPaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.PayTransferAsync(r.Command(Key(http)), ct).ConfigureAwait(false), id => $"/api/cashflow/payments/{id}"));
+
+        api.MapPost("/payments/transfer/voucher-preview", async (TransferPaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewTransferAsync(r.Command("preview"), ct).ConfigureAwait(false)));
+
+        api.MapPost("/payments/notes", async (NotePaymentRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.PayNotesAsync(new(Key(http), r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false),
+                id => $"/api/cashflow/payments/{id}"));
+
+        api.MapPost("/payments/notes/voucher-preview", async (NotePaymentRequest r, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewNotesAsync(new("preview", r.PaymentRequestId, r.Date, r.Terms, r.Notes, r.SignerIds, r.Note, r.Collective, r.Adjustments), ct).ConfigureAwait(false)));
+
+        // The balance bar of the payment forms (owner's answers to QE2 and QE3): a bank account (with its backup) or a cash desk.
+        api.MapGet("/balances/{kind}/{id:guid}", async (Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid id, Treasury.Cashflow.Application.Balances.BalanceUseCases u, CancellationToken ct) =>
+            Results.Ok(await u.GetAsync(kind, id, ct).ConfigureAwait(false)));
+
+        // «تحویل چک به ذینفع» of a cheque issued on a payment sheet, drawing a current cheque from the backup account (answer to QE4).
+        api.MapPost("/payments/cheques/{id:guid}/deliver", async (Guid id, DeliverIssuedChequeRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.DeliverChequeAsync(new(Key(http), id, r.Date, r.ReceivedBy), ct).ConfigureAwait(false), _ => $"/api/cashflow/instruments/{id}"));
+
+        api.MapGet("/payments/{id:guid}/voucher", async (Guid id, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            await u.VoucherAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());
+
+        api.MapPost("/payments/{id:guid}/voucher/confirm", async (Guid id, HttpRequest http, Treasury.Cashflow.Application.Payments.PaymentUseCases u, CancellationToken ct) =>
+            ToHttp(await u.ConfirmVoucherAsync(Key(http), id, ct).ConfigureAwait(false), _ => $"/api/cashflow/payments/{id}/voucher"));
+
+        // Petty cash statements («ثبت پرداخت های تنخواه گردان»): draft, record, voucher, top-up request.
+        api.MapGet("/petty-cash", async (int year, Guid? fundId, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            Results.Ok(await u.ListAsync(year, fundId, ct).ConfigureAwait(false)));
+
+        api.MapGet("/petty-cash/{id:guid}", async (Guid id, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            await u.GetAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());
+
+        api.MapPost("/petty-cash", async (PettyCashRequest r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.SaveAsync(new(Key(http), r.Id, r.FundId, r.Date, r.Lines, r.Note, r.Version), ct).ConfigureAwait(false), id => $"/api/cashflow/petty-cash/{id}"));
+
+        api.MapPost("/petty-cash/voucher-preview", async (PettyCashRequest r, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            Preview(await u.PreviewAsync(new("preview", r.Id, r.FundId, r.Date, r.Lines, r.Note, r.Version), ct).ConfigureAwait(false)));
+
+        api.MapPost("/petty-cash/{id:guid}/record", async (Guid id, ChequeBookVersion r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.RecordAsync(new(Key(http), id, r.Version), ct).ConfigureAwait(false), _ => $"/api/cashflow/petty-cash/{id}"));
+
+        api.MapPost("/petty-cash/{id:guid}/reopen", async (Guid id, PettyCashReopenRequest r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.ReopenAsync(new(Key(http), id, r.Version, r.Reason), ct).ConfigureAwait(false), _ => $"/api/cashflow/petty-cash/{id}"));
+
+        api.MapPost("/petty-cash/{id:guid}/replenishment", async (Guid id, ReplenishRequest r, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.RequestReplenishmentAsync(new(Key(http), id, r.RequesterId, r.BeneficiaryId, r.PurposeGroupId, r.Priority), ct).ConfigureAwait(false),
+                _ => $"/api/cashflow/petty-cash/{id}"));
+
+        api.MapGet("/petty-cash/{id:guid}/voucher", async (Guid id, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            await u.VoucherAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());
+
+        api.MapPost("/petty-cash/{id:guid}/voucher/confirm", async (Guid id, HttpRequest http, Treasury.Cashflow.Application.PettyCash.PettyCashUseCases u, CancellationToken ct) =>
+            ToHttp(await u.ConfirmVoucherAsync(Key(http), id, ct).ConfigureAwait(false), _ => $"/api/cashflow/petty-cash/{id}/voucher"));
+
+        // «دفتر سفته‌های سفید» (Basic Information; owner's answer to QE10).
+        api.MapGet("/blank-notes", async (bool? includeInactive, Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            Results.Ok(await u.ListAsync(includeInactive ?? false, ct).ConfigureAwait(false)));
+
+        api.MapPost("/blank-notes", async (BlankNoteBookRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            ToHttp(await u.RegisterAsync(new(Key(http), r.FirstSerial, r.LastSerial, r.Ceiling, r.PurchasedOn, r.PurchasedFrom, r.SerialDigits), ct).ConfigureAwait(false),
+                id => $"/api/cashflow/blank-notes/{id}"));
+
+        api.MapPut("/blank-notes/{id:guid}", async (Guid id, BlankNoteBookRequest r, HttpRequest http, Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            ToHttp(await u.CorrectAsync(new(Key(http), id, r.FirstSerial, r.LastSerial, r.Ceiling, r.PurchasedOn, r.Version, r.PurchasedFrom, r.SerialDigits), ct).ConfigureAwait(false),
+                _ => $"/api/cashflow/blank-notes/{id}"));
+
+        api.MapPost("/blank-notes/{id:guid}/void", async (Guid id, BlankNoteVoid r, HttpRequest http, Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            ToHttp(await u.VoidAsync(new(Key(http), id, r.Serial, r.Reason, r.Version), ct).ConfigureAwait(false), _ => $"/api/cashflow/blank-notes/{id}"));
+
+        api.MapPost("/blank-notes/{id:guid}/{change:regex(^(activate|deactivate|delete)$)}", async (Guid id, string change, ChequeBookVersion r, HttpRequest http,
+            Treasury.Cashflow.Application.Payments.BlankNoteBookUseCases u, CancellationToken ct) =>
+            ToHttp(await u.ChangeStateAsync(new(Key(http), id, change, r.Version), ct).ConfigureAwait(false), _ => $"/api/cashflow/blank-notes/{id}"));
+
         // Cheque books screen (Basic Information, manual item 6).
         api.MapGet("/cheque-books", async (Guid? bankAccountId, bool? includeInactive, ChequeBookUseCases useCases, CancellationToken ct) =>
             Results.Ok(await useCases.ListAsync(bankAccountId, includeInactive ?? false, ct).ConfigureAwait(false)));
@@ -436,10 +576,9 @@ public static class Endpoints
         {
             "Request.IdempotencyKeyRequired" or "Request.UnknownChange" => StatusCodes.Status400BadRequest,
             "Instrument.NotFound" or "ChequeBook.NotFound" or "ChequeFormat.NotFound" or "Receipt.NotFound" or "Instrument.AttachmentNotFound" or "Transfer.NotFound"
-                => StatusCodes.Status404NotFound,
-            "Requests.Unavailable" => StatusCodes.Status503ServiceUnavailable,
+                or "Payment.NotFound" or "PettyCash.StatementNotFound" or "BlankNotes.NotFound" => StatusCodes.Status404NotFound,
             "Concurrency.Conflict" => StatusCodes.Status409Conflict,
-            "Accounts.Unavailable" or "Reference.Unavailable" => StatusCodes.Status503ServiceUnavailable,
+            "Accounts.Unavailable" or "Reference.Unavailable" or "Requests.Unavailable" => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status422UnprocessableEntity,
         };
         return Results.Problem(

@@ -8,7 +8,7 @@
  */
 import { computed } from 'vue'
 import { amountInWords, formatAmount, toPersianDigits, type Locale } from '@treasury/ui-kit'
-import { attachmentNames, checkNames, confirmationText, formNames, maturityNames, reasonNames, type NoteGuarantor, type NoteReceipt } from './notes'
+import { attachmentNames, checkNames, confirmationText, formNames, maturityNames, reasonNames, type NoteGuarantor, type NoteReceipt } from '@treasury/cashflow-ui/notes'
 
 const props = withDefaults(defineProps<{
   receipt: NoteReceipt; locale?: Locale; departmentName?: string; ledgerAccount?: string; reference1Title?: string; reference2Title?: string

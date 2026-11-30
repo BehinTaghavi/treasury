@@ -22,7 +22,7 @@ import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import { useLookups, type Purpose } from '@treasury/cashflow-ui/lookups'
 import NoteReceiptPrint from './NoteReceiptPrint.vue'
-import { attachmentNames, checkNames, confirmationText, formNames, maturityNames, reasonNames, type NoteAttachments, type NoteChecks, type NoteReceipt } from './notes'
+import { attachmentNames, checkNames, confirmationText, formNames, maturityNames, reasonNames, type NoteAttachments, type NoteChecks, type NoteReceipt } from '@treasury/cashflow-ui/notes'
 
 /** A holder of a permission in the receipt of notes (Basic Information → «دارندگان مجوزها»), with its roles and job title in `position`. */
 interface OperationHolder { id: string; fullName: string; position: string }

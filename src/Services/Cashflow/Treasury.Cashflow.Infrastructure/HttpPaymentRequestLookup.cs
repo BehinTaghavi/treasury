@@ -16,14 +16,19 @@ public sealed class HttpPaymentRequestLookup(HttpClient http) : IPaymentRequestL
     private sealed record Cheque(Guid InstrumentId);
 
     private sealed record Request(Guid Id, int Number, string State, string BeneficiaryDetailCode, string BeneficiaryName, Guid PurposeGroupId, string Purpose,
-        decimal Amount, string Currency, decimal PaidAmount, string? Method = null, Cheque? Cheque = null, Guid? PayFromId = null, Guid? TransferToAccountId = null);
+        decimal Amount, string Currency, decimal PaidAmount, string? Date = null, string? Method = null, string? Reference1 = null, string? Reference2 = null,
+        Guid? DepartmentId = null, string? RequesterName = null, Guid? RequesterDepartmentId = null, bool HasMainBeneficiaries = false,
+        string? TransferAccount = null, string? CardNumber = null, Cheque? Cheque = null, Guid? PayFromId = null, Guid? TransferToAccountId = null);
 
     private sealed record Problem(string? Code, string? Title);
 
     public async Task<PaymentRequestFact?> GetAsync(Guid id, CancellationToken cancellationToken) =>
         await ServiceHttp.GetAsync<Request>(http, $"api/requests/payment-requests/{id}", Unavailable, cancellationToken).ConfigureAwait(false) is { } r
             ? new PaymentRequestFact(r.Id, r.Number, r.State, r.BeneficiaryDetailCode, r.BeneficiaryName, r.PurposeGroupId, r.Purpose, r.Amount, r.Currency, r.PaidAmount,
-                r.Method == "ChequeTransfer" ? r.Cheque?.InstrumentId : null, r.Method, r.PayFromId, r.TransferToAccountId)
+                TransferChequeId: r.Method == "ChequeTransfer" ? r.Cheque?.InstrumentId : null, Method: r.Method, PayFromId: r.PayFromId,
+                TransferToAccountId: r.TransferToAccountId, Date: r.Date, Reference1: r.Reference1, Reference2: r.Reference2,
+                DepartmentId: r.DepartmentId ?? r.RequesterDepartmentId, RequesterName: r.RequesterName, HasMainBeneficiaries: r.HasMainBeneficiaries,
+                TransferAccount: r.TransferAccount, CardNumber: r.CardNumber)
             : null;
 
     public Task RecordPaymentAsync(Guid requestId, RequestPaymentInput payment, CancellationToken cancellationToken)
@@ -35,6 +40,9 @@ public sealed class HttpPaymentRequestLookup(HttpClient http) : IPaymentRequestL
 
     public Task ReversePaymentAsync(Guid requestId, string paymentKey, CancellationToken cancellationToken) =>
         PostAsync($"api/requests/payment-requests/{requestId}/payments/reverse", $"cashflow-reverse:{paymentKey}", new { Key = paymentKey }, cancellationToken);
+
+    public Task ReversePartAsync(Guid requestId, string paymentKey, decimal amount, string reversalKey, CancellationToken cancellationToken) =>
+        PostAsync($"api/requests/payment-requests/{requestId}/payments/reverse", $"cashflow-reverse:{reversalKey}", new { Key = paymentKey, Amount = amount }, cancellationToken);
 
     private async Task PostAsync(string path, string idempotencyKey, object body, CancellationToken ct)
     {

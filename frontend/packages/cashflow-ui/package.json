@@ -6,6 +6,7 @@
   "description": "Screens and helpers shared by the two micro-frontends of cashflow-svc: «دریافت‌ها» (remotes/receipts) and «پرداخت‌ها» (remotes/payments).",
   "exports": {
     "./lookups": "./src/lookups.ts",
+    "./notes": "./src/notes.ts",
     "./amount": "./src/amount.ts",
     "./transfers": "./src/transfers.ts",
     "./transferSheet": "./src/transferSheet.ts",

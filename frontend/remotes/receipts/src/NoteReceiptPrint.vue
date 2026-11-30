@@ -5,7 +5,7 @@
  */
 import type { Locale } from '@treasury/ui-kit'
 import NoteReceiptSheet from './NoteReceiptSheet.vue'
-import type { NoteReceipt } from './notes'
+import type { NoteReceipt } from '@treasury/cashflow-ui/notes'
 
 withDefaults(defineProps<{
   receipt: NoteReceipt; locale?: Locale; departmentName?: string; ledgerAccount?: string; reference1Title?: string; reference2Title?: string

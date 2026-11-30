@@ -112,12 +112,13 @@ ON CONFLICT (method, bank_key) DO NOTHING;
 
 -- The voucher template gets «وجوه در راه» (FundsInTransit): debited when a transfer cheque is issued, credited when it is received;
 -- «هزینه کارمزد خدمات بانکی» (BankFees, answer to Q77) and «اسناد پرداختنی» (NotesPayable, answer to Q81).
--- The list is the whole list as it is now (041) plus the new accounts; this is the last script that defines it and it checks every row; it matches the enum FixedAccount of the .NET domain.
+-- The list is the whole list as it is now (041) plus the new accounts. NOT VALID: 053 (payments) widens it and is the last script that
+-- defines it; every start runs all scripts again, and rows that already use the later values must not stop this one.
 ALTER TABLE cashflow.voucher_account DROP CONSTRAINT IF EXISTS voucher_account_key_known;
 ALTER TABLE cashflow.voucher_account ADD CONSTRAINT voucher_account_key_known CHECK (account_key IN (
     'ChequesInCashDesk', 'ChequesInCollection', 'ProtestedCheques', 'GuaranteeChequesForCompany', 'GuaranteeCounterpart', 'BadDebts',
     'ProtestedChequesInLegal', 'GuaranteeChequesInLegal', 'GuaranteeNotesForCompany', 'NotesInCollection', 'FundsInTransit', 'BankFees',
-    'NotesPayable'));
+    'NotesPayable')) NOT VALID;
 
 -- Confirmed vouchers of a transfer: source 'Transfer', step 0 for an electronic transfer or the payer's side of a cheque transfer
 -- («انتقال دهنده»), step 1 for the receiver's side («انتقال گیرنده»), step 2 for the maturity of a post-dated cheque («سررسید»: Dr
@@ -136,12 +137,13 @@ BEGIN
     END LOOP;
 END $$;
 ALTER TABLE cashflow.voucher DROP CONSTRAINT IF EXISTS voucher_source_known;
-ALTER TABLE cashflow.voucher ADD CONSTRAINT voucher_source_known CHECK (source IN ('Receipt', 'ChequeStep', 'Transfer'));
+-- NOT VALID: 053 and 054 widen these (payment sheets, petty cash statements); 054 is the last script that defines them.
+ALTER TABLE cashflow.voucher ADD CONSTRAINT voucher_source_known CHECK (source IN ('Receipt', 'ChequeStep', 'Transfer')) NOT VALID;
 ALTER TABLE cashflow.voucher DROP CONSTRAINT IF EXISTS voucher_step_of_source;
 ALTER TABLE cashflow.voucher ADD CONSTRAINT voucher_step_of_source CHECK (
-    source = 'Receipt' AND step = 0 OR source = 'ChequeStep' AND step >= 1 OR source = 'Transfer' AND step BETWEEN 0 AND 4);
+    source = 'Receipt' AND step = 0 OR source = 'ChequeStep' AND step >= 1 OR source = 'Transfer' AND step BETWEEN 0 AND 4) NOT VALID;
 
--- The functions of 034 with the new partitioned table (this script runs last, so its definitions stand).
+-- The functions of 034 with the new partitioned table. 053 and 054 define them again with their own tables; 054 runs last.
 CREATE OR REPLACE FUNCTION cashflow.ensure_fiscal_year_partitions(p_year integer)
 RETURNS void
 LANGUAGE plpgsql

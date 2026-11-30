@@ -156,12 +156,12 @@ public sealed class PaymentRequestUseCases(
         }, cancellationToken);
 
     /// <summary>Takes a payment back (the endorsed cheque came back bounced): the request is to be paid again.</summary>
-    public Task<Result<Guid>> ReversePaymentAsync(string idempotencyKey, Guid id, string paymentKey, CancellationToken cancellationToken) =>
+    public Task<Result<Guid>> ReversePaymentAsync(string idempotencyKey, Guid id, string paymentKey, CancellationToken cancellationToken, decimal? amount = null) =>
         Run(idempotencyKey, async ct =>
         {
             var request = await requests.GetAsync(id, ct).ConfigureAwait(false)
                 ?? throw new DomainException("PaymentRequest.NotFound", "The payment request was not found.");
-            request.ReversePayment(paymentKey, currentUser.UserId);
+            request.ReversePayment(paymentKey, currentUser.UserId, amount);
             await requests.SaveAsync(request, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(request.Id);
         }, cancellationToken);

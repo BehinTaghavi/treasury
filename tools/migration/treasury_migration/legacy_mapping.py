@@ -63,6 +63,7 @@ TRANSITIONS = {
     (ISSUED, "Issued", "Deliver"): "Delivered",
     (ISSUED, "BeingIssued", "Cancel"): "Cancelled",
     (ISSUED, "Issued", "Cancel"): "Cancelled",
+    (ISSUED, "Delivered", "Cancel"): "Cancelled",  # owner's answer to QE12: a cheque handed back is cancelled
     (ISSUED, "Issued", "RecordMatured"): "Issued",
     (ISSUED, "Delivered", "RecordMatured"): "Delivered",
     (ISSUED, "Issued", "RecordPaidByBank"): "PaidByBank",

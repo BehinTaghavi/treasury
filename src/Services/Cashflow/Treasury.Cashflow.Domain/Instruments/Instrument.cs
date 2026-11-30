@@ -447,15 +447,19 @@ public sealed class Instrument : AggregateRoot<Guid>
         FiscalDate? dueDate,
         CounterpartyRef payee,
         string purpose,
-        Guid bankAccountId,
+        Guid? bankAccountId,
         Guid paymentId,
-        string userId)
+        string userId,
+        ReceivedInstrumentDetails? details = null)
     {
         Require(kind.IsValidFor(InstrumentDirection.Issued), "Instrument.KindNotValidForDirection", $"{kind} cannot be issued.");
-        ValidateCommon(kind, payee, purpose, dueDate);
-        if (kind.RequiresDueNotBeforeIssue() && dueDate < issueDate)
+        var checkedDetails = (details ?? ReceivedInstrumentDetails.None).Validated(kind);
+        ValidateCommon(kind, payee, purpose, dueDate, checkedDetails.OnDemand);
+        Require(!checkedDetails.OnDemand || dueDate is null, "Instrument.OnDemandHasDueDate", "A note payable on demand has no due date.");
+        Require(kind.IsNote() || bankAccountId is not null, "Instrument.BankAccountRequired", "Choose the bank account the cheque is drawn on.");
+        if ((kind.RequiresDueNotBeforeIssue() || kind.IsNote()) && dueDate < issueDate)
         {
-            throw new DomainException("Instrument.DueBeforeIssue", "Due date cannot be earlier than the issue date."); // rule R6
+            throw new DomainException("Instrument.DueBeforeIssue", "Due date cannot be earlier than the issue date."); // rule R6; notes too (payment form)
         }
 
         var instrument = new Instrument(id, InstrumentDirection.Issued, kind, amount, issueDate, dueDate, payee, purpose.Trim(), null)
@@ -464,6 +468,7 @@ public sealed class Instrument : AggregateRoot<Guid>
             PaymentId = paymentId,
             State = InstrumentState.BeingIssued,
             OriginFiscalYear = issueDate.JalaliYear,
+            Details = checkedDetails,
         };
         instrument.Record(InstrumentAction.PrepareIssue, null, InstrumentState.BeingIssued, issueDate, userId, paymentId.ToString(), null);
         return instrument;
@@ -702,18 +707,38 @@ public sealed class Instrument : AggregateRoot<Guid>
     }
 
     /// <summary>
+    /// A promissory note the company issues gets the number printed on the blank note (Treasury serial «شماره خزانه»); notes come from
+    /// no cheque book (payment form «پرداخت سفته», 29 Nov 2026).
+    /// </summary>
+    public void IssueNote(string number, FiscalDate date, string userId)
+    {
+        Require(Kind.IsNote(), "Instrument.KindNotAllowedForAction", "Only a promissory note is issued without a cheque book.");
+        Require(!string.IsNullOrWhiteSpace(number), "Instrument.NumberRequired", "Note number is required.");
+        Apply(InstrumentAction.Issue, date, userId, number.Trim(), null, () => Number = number.Trim());
+    }
+
+    /// <summary>
     /// The cheque is handed to its beneficiary (old Check_deliv_m: 21 -> 22). A cheque is not handed over before «ثبت صیادی شد» is
     /// ticked (owner, 15 Nov 2026); a note or instalment is not in Sayad.
     /// </summary>
-    public void Deliver(FiscalDate date, string userId, string? receivedBy = null) =>
-        Apply(InstrumentAction.Deliver, date, userId, null, receivedBy, validate: RequireSayadTickBeforeDelivery);
+    /// <param name="backupAccountId">A current cheque on an account with a backup account: the backup it is drawn from at this delivery
+    /// (owner's answer to QE4, 29 Nov 2026); kept on the step for its voucher (Dr the cheque's account / Cr the backup) and the balances.</param>
+    public void Deliver(FiscalDate date, string userId, string? receivedBy = null, Guid? backupAccountId = null) =>
+        Apply(InstrumentAction.Deliver, date, userId, null, receivedBy, validate: RequireSayadTickBeforeDelivery,
+            details: backupAccountId is { } b ? new StepDetails(AccountId: b) : null);
 
-    public void Cancel(FiscalDate date, string userId, string reason)
+    /// <summary>An issued cheque due on the day it was written («چک روز / نقدی»): the bank pays it at once.</summary>
+    public bool IsCurrentIssued => Direction == InstrumentDirection.Issued && Kind == InstrumentKind.OrdinaryCheque;
+
+    /// <param name="purposeGroupId">A cheque or note of a payment sheet: the sheet's purpose group, kept on the step for its reversal voucher
+    /// (owner's answer to QE12: Dr the bank or «اسناد پرداختنی» / Cr the purpose group).</param>
+    public void Cancel(FiscalDate date, string userId, string reason, Guid? purposeGroupId = null)
     {
         // A received cheque is cancelled with management's order (CancelReceived).
         Require(Direction == InstrumentDirection.Issued, "Instrument.CancelOrderRequired", "Enter the number and date of management's order to cancel.");
         Require(!string.IsNullOrWhiteSpace(reason), "Instrument.CancelReasonRequired", "A reason is required to cancel.");
-        Apply(InstrumentAction.Cancel, date, userId, null, reason);
+        Require(reason.Trim().Length <= 500, "Instrument.TextTooLong", "The reason is too long.");
+        Apply(InstrumentAction.Cancel, date, userId, null, reason.Trim(), details: purposeGroupId is { } g ? new StepDetails(PurposeGroupId: g) : null);
     }
 
     /// <summary>A post-dated cheque, instalment or note we issued has reached maturity (old: Ctocash).</summary>

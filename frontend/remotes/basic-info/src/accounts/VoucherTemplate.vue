@@ -79,6 +79,19 @@ const names: Record<string, { title: [string, string]; use: [string, string] }> 
     title: ['سفته‌های در جریان وصول', 'Notes in collection'],
     use: ['بدهکار هنگام واگذاری سفته به بانک، بستانکار هنگام وصول، واخواست یا عودت؛ تفصیل: تفصیل حساب بانکی', "Debited when a note goes to the bank, credited when collected, protested or returned; detail: the bank account's detail"],
   },
+  // Payments (29 Nov 2026), owner's table «پرداخت چک مدت دار»، «پرداخت سفته عادی»، «پرداخت چک / سفته انتظامی».
+  NotesPayable: {
+    title: ['اسناد پرداختنی', 'Notes payable'],
+    use: ['بستانکار هنگام پرداخت با چک مدت‌دار یا سفتهٔ عادی، در مقابل بدهکار گروه بابت؛ تفصیل: ذینفع', 'Credited when paying with a post-dated cheque or an ordinary note, against the purpose group; detail: the beneficiary'],
+  },
+  GuaranteeChequesByCompany: {
+    title: ['چک انتظامی به عهده شرکت', 'Guarantee cheques issued by the company'],
+    use: ['بستانکار هنگام صدور چک تضمینی، در مقابل بدهکار «طرف حساب انتظامی»؛ تفصیل: ذینفع', 'Credited when a guarantee cheque is issued, against the guarantee counterpart; detail: the beneficiary'],
+  },
+  GuaranteeNotesByCompany: {
+    title: ['سفته انتظامی به عهده شرکت', 'Guarantee notes issued by the company'],
+    use: ['بستانکار هنگام صدور سفتهٔ تضمینی، در مقابل بدهکار «طرف حساب انتظامی»؛ تفصیل: ذینفع', 'Credited when a guarantee note is issued, against the guarantee counterpart; detail: the beneficiary'],
+  },
 }
 
 const rows = ref<Row[]>([])

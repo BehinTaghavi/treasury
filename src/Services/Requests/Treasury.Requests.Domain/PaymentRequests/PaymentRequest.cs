@@ -376,18 +376,29 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     }
 
     /// <summary>A payment came back (an endorsed cheque returned bounced, owner's item 14 (h)): the request is to be paid again.</summary>
-    public void ReversePayment(string key, string userId)
+    /// <param name="amount">Part of the payment to give back (one cancelled cheque of a payment sheet, owner's answer to QE12); null: all of it.</param>
+    public void ReversePayment(string key, string userId, decimal? amount = null)
     {
         var i = _payments.FindIndex(p => p.Key == key);
         Require(i >= 0, "PaymentRequest.PaymentNotFound", "The payment was not found on the request.");
         var payment = _payments[i];
-        _payments.RemoveAt(i);
+        var back = amount ?? payment.Amount;
+        Require(back > 0 && back <= payment.Amount, "PaymentRequest.ReversalTooLarge", "More is given back than the payment was.");
+        if (back == payment.Amount)
+        {
+            _payments.RemoveAt(i);
+        }
+        else
+        {
+            _payments[i] = payment with { Amount = payment.Amount - back };
+        }
+
         if (State == PaymentRequestState.Paid)
         {
             State = PaymentRequestState.Approved;
         }
 
-        Raise(new PaymentRequestPaymentReversed(Id, key, payment.Amount, userId));
+        Raise(new PaymentRequestPaymentReversed(Id, key, back, userId));
     }
 
     /// <summary>The approval is taken back (the checkbox unticked) while nothing has been paid.</summary>
