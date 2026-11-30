@@ -6,7 +6,13 @@ using Treasury.Requests.Domain.PaymentRequests;
 
 namespace Treasury.Requests.Api;
 
+/// <summary>A new request; <paramref name="Payment"/> only when the treasurer fills in both parts at once (owner, 29 Nov 2026).</summary>
+public sealed record RegisterRequest(PaymentRequestInput Input, PaymentMethodInput? Payment = null);
+
 public sealed record EditRequest(PaymentRequestInput Input, long Version);
+
+/// <summary>«ثبت نحوه پرداخت».</summary>
+public sealed record SetPaymentMethodRequest(PaymentMethodInput Payment, long Version);
 
 public sealed record ChangeRequest(long Version, string? Reason = null);
 
@@ -25,6 +31,8 @@ public static class Endpoints
             api.RequireAuthorization();
         }
 
+        // ?state=Registered: waiting for the treasurer to set the payment method; ?state=PendingApproval: «در حال تایید»;
+        // ?state=Returned: returned to the requester with a reason (QR4).
         // ?state=Approved gives «فهرست درخواست وجه های تایید شده جهت پرداخت», sorted by payment method and priority.
         api.MapGet("/", async (int year, PaymentRequestState? state, PaymentRequestUseCases u, CancellationToken ct) =>
             Results.Ok(await u.ListAsync(year, state, ct).ConfigureAwait(false)));
@@ -32,11 +40,15 @@ public static class Endpoints
         api.MapGet("/{id:guid}", async (Guid id, PaymentRequestUseCases u, CancellationToken ct) =>
             await u.GetAsync(id, ct).ConfigureAwait(false) is { } v ? Results.Ok(v) : Results.NotFound());
 
-        api.MapPost("/", async (PaymentRequestInput input, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
-            ToHttp(await u.RegisterAsync(new(Key(http), input), ct).ConfigureAwait(false)));
+        api.MapPost("/", async (RegisterRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
+            ToHttp(await u.RegisterAsync(new(Key(http), r.Input, r.Payment), ct).ConfigureAwait(false)));
 
         api.MapPut("/{id:guid}", async (Guid id, EditRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
             ToHttp(await u.EditAsync(new(Key(http), id, r.Input, r.Version), ct).ConfigureAwait(false)));
+
+        // «ثبت نحوه پرداخت» (owner, 29 Nov 2026): the treasurer completes how it is paid; the request goes to the list pending approval.
+        api.MapPost("/{id:guid}/payment-method", async (Guid id, SetPaymentMethodRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
+            ToHttp(await u.SetPaymentMethodAsync(new(Key(http), id, r.Payment, r.Version), ct).ConfigureAwait(false)));
 
         // Report no. 4, item 12: scans of the supporting documents. Multipart form with "file" and "version"; at most 5 MB.
         api.MapPost("/{id:guid}/files", async (Guid id, IFormFile file, [Microsoft.AspNetCore.Mvc.FromForm] long version, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
@@ -57,7 +69,7 @@ public static class Endpoints
         api.MapPost("/{id:guid}/files/{fileId:guid}/delete", async (Guid id, Guid fileId, ChangeRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
             ToHttp(await u.RemoveFileAsync(Key(http), id, fileId, r.Version, ct).ConfigureAwait(false)));
 
-        api.MapPost("/{id:guid}/{change:regex(^(approve|withdraw-approval|cancel)$)}", async (Guid id, string change, ChangeRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
+        api.MapPost("/{id:guid}/{change:regex(^(approve|withdraw-approval|cancel|return)$)}", async (Guid id, string change, ChangeRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
             ToHttp(await u.ChangeAsync(new(Key(http), id, change, r.Version, r.Reason), ct).ConfigureAwait(false)));
 
         // Payments against approved requests (answer to Q36): an endorsed cheque pays the request; a returned one takes the payment back.

@@ -29,26 +29,43 @@ public sealed class PaymentRequestPostgresTests : IDisposable
 
     private static string Key() => Guid.NewGuid().ToString();
 
-    private static PaymentRequestInput Input(PaymentMethod method = PaymentMethod.Transfer) =>
-        new("1405/08/24", FakeReference.Requester, FakeReference.Supplier, FakeReference.Purchases, "خرید ورق", 1_500.25m, method, "USD", 2, "INV-12", "C-9",
-            TransferAccount: method == PaymentMethod.Transfer ? "IR460120000000003123456789" : null, DueDate: "1405/09/10",
+    private static PaymentRequestInput Input() =>
+        new("1405/08/24", FakeReference.Requester, FakeReference.Supplier, FakeReference.Purchases, "خرید ورق", 1_500.25m, "USD", 2, "INV-12", "C-9",
             DepartmentId: FakeReference.Department, HasMainBeneficiaries: true, Attachments: 3, Note: "یادداشت");
 
+    private static readonly PaymentMethodInput Transfer = new(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456789", DueDate: "1405/09/10");
+
     [Fact]
-    public async Task A_request_round_trips_is_approved_and_listed()
+    public async Task A_request_waits_for_its_payment_method_round_trips_is_approved_and_listed()
     {
         var r = await _requests.RegisterAsync(new(Key(), Input()), CancellationToken.None);
         Assert.True(r.IsSuccess, r.ErrorCode);
         var v = (await _requests.GetAsync(r.Value, CancellationToken.None))!;
-        Assert.Equal(("Transfer", "USD", 1_500.25m, 2, "IR460120000000003123456789", "1405/09/10", true, 3, "C-9"),
-            (v.Method, v.Currency, v.Amount, v.Priority, v.TransferAccount, v.DueDate, v.HasMainBeneficiaries, v.Attachments, v.Reference2));
+        Assert.Equal(("Registered", (string?)null, "USD", 1_500.25m, 2, true, 3, "C-9"),
+            (v.State, v.Method, v.Currency, v.Amount, v.Priority, v.HasMainBeneficiaries, v.Attachments, v.Reference2));
         Assert.Equal(("علی رضایی", (Guid?)FakeReference.Department, "810001", "300200"), (v.RequesterName, v.RequesterDepartmentId, v.CostCenterCode, v.BeneficiaryDetailCode));
+        Assert.Contains(await _requests.ListAsync(1405, PaymentRequestState.Registered, CancellationToken.None), x => x.Id == r.Value);
 
-        Assert.True((await _requests.EditAsync(new(Key(), r.Value, Input(PaymentMethod.Cash) with { Currency = "IRR", Amount = 9_000_000, PayFromId = FakeAccounts.Desk }, 1), CancellationToken.None)).IsSuccess);
-        _user.UserId = "manager";
-        Assert.True((await _requests.ChangeAsync(new(Key(), r.Value, "approve", 2), CancellationToken.None)).IsSuccess);
+        _user.UserId = "treasurer";
+        Assert.True((await _requests.SetPaymentMethodAsync(new(Key(), r.Value, Transfer, 1), CancellationToken.None)).IsSuccess);
         v = (await _requests.GetAsync(r.Value, CancellationToken.None))!;
-        Assert.Equal(("Approved", "manager", "Cash", (string?)null, "CashDesk", 3L), (v.State, v.ApprovedBy, v.Method, v.TransferAccount, v.PayFromKind, v.Version));
+        Assert.Equal(("PendingApproval", "Transfer", "IR460120000000003123456789", "1405/09/10", "treasurer"), (v.State, v.Method, v.TransferAccount, v.DueDate, v.PaymentSetBy));
+        Assert.NotNull(v.PaymentSetAt);
+
+        // Returned to the requester with the reason (QR4): the payment part is cleared.
+        Assert.True((await _requests.ChangeAsync(new(Key(), r.Value, "return", 2, "ارز اشتباه است"), CancellationToken.None)).IsSuccess);
+        v = (await _requests.GetAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal(("Returned", "ارز اشتباه است", "treasurer", (string?)null, (string?)null), (v.State, v.ReturnReason, v.ReturnedBy, v.Method, v.TransferAccount));
+        Assert.NotNull(v.ReturnedAt);
+        Assert.Contains(await _requests.ListAsync(1405, PaymentRequestState.Returned, CancellationToken.None), x => x.Id == r.Value);
+
+        Assert.True((await _requests.EditAsync(new(Key(), r.Value, Input() with { Currency = "IRR", Amount = 9_000_000 }, 3), CancellationToken.None)).IsSuccess);
+        Assert.Equal("Registered", (await _requests.GetAsync(r.Value, CancellationToken.None))!.State);
+        Assert.True((await _requests.SetPaymentMethodAsync(new(Key(), r.Value, new(PaymentMethod.Cash, PayFromId: FakeAccounts.Desk), 4), CancellationToken.None)).IsSuccess);
+        _user.UserId = "manager";
+        Assert.True((await _requests.ChangeAsync(new(Key(), r.Value, "approve", 5), CancellationToken.None)).IsSuccess);
+        v = (await _requests.GetAsync(r.Value, CancellationToken.None))!;
+        Assert.Equal(("Approved", "manager", "Cash", (string?)null, "CashDesk", 6L), (v.State, v.ApprovedBy, v.Method, v.TransferAccount, v.PayFromKind, v.Version));
         Assert.Contains(await _requests.ListAsync(1405, PaymentRequestState.Approved, CancellationToken.None), x => x.Id == r.Value);
         Assert.Equal("Concurrency.Conflict", (await _requests.ChangeAsync(new(Key(), r.Value, "cancel", 2, "x"), CancellationToken.None)).ErrorCode);
     }
@@ -56,7 +73,7 @@ public sealed class PaymentRequestPostgresTests : IDisposable
     [Fact]
     public async Task Payments_of_endorsed_cheques_are_kept_with_the_request_Q36()
     {
-        var id = (await _requests.RegisterAsync(new(Key(), Input(PaymentMethod.CurrentCheque) with { Currency = "IRR", Amount = 9_000_000 }), CancellationToken.None)).Value;
+        var id = (await _requests.RegisterAsync(new(Key(), Input() with { Currency = "IRR", Amount = 9_000_000 }, new(PaymentMethod.CurrentCheque)), CancellationToken.None)).Value;
         Assert.True((await _requests.ChangeAsync(new(Key(), id, "approve", 1), CancellationToken.None)).IsSuccess);
         var cheque = Guid.NewGuid();
         Assert.True((await _requests.RecordPaymentAsync(new(Key(), id, "endorse:x:2", "EndorsedCheque", cheque, "چک 1", 4_000_000, "IRR", "1405/08/25"), CancellationToken.None)).IsSuccess);
