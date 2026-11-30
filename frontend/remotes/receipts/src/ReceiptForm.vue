@@ -29,7 +29,7 @@
  * at a save attempt (this replaces the red frames of report no. 2, item 12). No field was removed.
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { amountTextInWords, chequeStateName, createApi, formatAmount, instrumentKindName, markMissing, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
+import { amountTextInWords, chequeStateName, createApi, formatAmount, instrumentKindName, markMissing, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, typeChoices, type Locale, appendDictation } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import ComboInput from '@treasury/ui-kit/ComboInput.vue'
@@ -98,8 +98,11 @@ const header = reactive({
   purpose: e0?.purpose ?? (props.replaces ? `تعویض چک ${props.replaces.number}` : ''),
   ref1: e0?.reference1 ?? '', ref2: e0?.reference2 ?? '', departmentId: e0?.departmentId ?? '', salesProceeds: e0?.salesProceeds ?? false, note: e0?.note ?? '' })
 const payers = ref<Detail[]>([])
-/** Owner, 14 Nov 2026 (answer to Q22): payers are customers and persons or companies. */
-const PayerRoles = 'Customer,PersonOrCompany'
+/**
+ * The types usually chosen for a payer: customers, persons and companies (answer to Q22). Since 30 Nov 2026 (answer to QF1) any type
+ * may pay: these come first in «نوع حساب تفصیل», and the payer list searches every تفصیل.
+ */
+const PayerRoles = ['Customer', 'PersonOrCompany']
 const purposes = ref<Purpose[]>([])
 const group = computed(() => L.groups.value.find(g => g.id === header.groupId))
 const refTitle = (id: string | null | undefined) => L.references.value.find(r => r.id === id)?.name
@@ -108,23 +111,21 @@ const purposeNames = computed(() => purposes.value.filter(p => p.isActive).map(p
 const payerChoices = computed<Choice[]>(() => payers.value.map(d => ({ value: d.code, label: d.name, hint: d.code, muted: !d.isActive })))
 const departmentChoices = computed<Choice[]>(() => L.departments.value.filter(d => d.isActive).map(d => ({ value: d.id, label: d.name })))
 /**
- * «نوع حساب تفصیل» (owner, 18 Nov 2026): the types of تفصیل of the accounting system that may pay; choosing one fills the payer list
- * with the accounts of that type, to pick directly or search within.
+ * «نوع حساب تفصیل» (owner, 18 Nov 2026): every type of تفصیل of the accounting system, the usual ones of a payer first (answer to QF1,
+ * 30 Nov 2026); choosing one fills the payer list with the accounts of that type, to pick directly or search within.
  */
 const payerType = ref('')
-const payerTypeChoices = computed<Choice[]>(() => L.detailTypes.value
-  .filter(x => x.role !== null && PayerRoles.split(',').includes(x.role))
-  .map(x => ({ value: x.type, label: x.type })))
+const payerTypeChoices = computed<Choice[]>(() => typeChoices(L.detailTypes.value, PayerRoles, n => n.toLocaleString(props.locale === 'fa' ? 'fa-IR' : 'en-US')))
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 function onPayerSearch(text: string) {
   clearTimeout(searchTimer)
-  searchTimer = setTimeout(async () => { payers.value = await L.searchDetails(text, header.payer, PayerRoles, payerType.value || undefined) }, 250)
+  searchTimer = setTimeout(async () => { payers.value = await L.searchDetails(text, header.payer, undefined, payerType.value || undefined) }, 250)
 }
 watch(payerType, async type => {
   // A payer of another type than the one now chosen is no longer the choice.
   if (type && header.payer && !payerFixed.value && payers.value.find(d => d.code === header.payer)?.type !== type) header.payer = ''
   clearTimeout(searchTimer)
-  payers.value = await L.searchDetails('', header.payer || undefined, PayerRoles, type || undefined)
+  payers.value = await L.searchDetails('', header.payer || undefined, undefined, type || undefined)
 })
 /** A cheque with a step recorded on it carries the receipt's date and payer, so they stay (answer to Q60). */
 const anyLocked = computed(() => lines.value.some(l => l.locked))
@@ -405,7 +406,7 @@ async function fillFromReplacedCheque() {
 
 onMounted(async () => {
   await L.load()
-  payers.value = await L.searchDetails('', header.payer || undefined, PayerRoles)
+  payers.value = await L.searchDetails('', header.payer || undefined)
   if (header.groupId) void loadPurposes(header.groupId)
   await fillFromReplacedCheque()
 })
@@ -425,7 +426,7 @@ onMounted(async () => {
           <label class="req">{{ t('تاریخ دریافت', 'Date') }} <DateInput v-model="header.date" placeholder="1405/08/23" :disabled="anyLocked" :class="{ ro: anyLocked }"
             :title="anyLocked ? t('روی یکی از چک‌های این رسید مرحله‌ای ثبت شده است؛ تاریخ و پرداخت‌کنندهٔ رسید تغییر نمی‌کند.', 'A cheque of this receipt has a step recorded on it; the date and payer stay.') : undefined" :locale="locale" /></label>
           <label v-if="payerTypeChoices.length && !payerFixed">{{ t('نوع حساب تفصیل', 'Type of detail account') }}
-            <SearchSelect v-model="payerType" :options="payerTypeChoices" :empty-label="t('— همه —', '— all —')" :aria-label="t('نوع حساب تفصیل', 'Type of detail account')" />
+            <SearchSelect v-model="payerType" :options="payerTypeChoices" :empty-label="t('— همهٔ انواع —', '— every type —')" :aria-label="t('نوع حساب تفصیل', 'Type of detail account')" />
           </label>
           <label class="wide">{{ t('پرداخت کننده (حساب تفصیلی)', 'Payer (detail account)') }}
             <SearchSelect v-model="header.payer" :options="payerChoices" remote required :disabled="payerFixed" :aria-label="t('پرداخت کننده', 'Payer')"

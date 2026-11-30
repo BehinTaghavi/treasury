@@ -181,9 +181,9 @@ credits «اسناد تضمینی به نفع شرکت» (the template's «چک 
   the cheque is out of town. The screen ticks it as soon as the city is chosen and cashflow-svc decides it again when the receipt is
   saved (`ReceivedInstrumentDetails.WithOutOfTownFor`). Without a city on the cheque, or before the company's city is entered, the
   user's own tick stays. Which city is the company's centre is asked in Q46.
-- **«نوع حساب تفصیل»** before the payer of the three receipt forms: the types of تفصیل accounts of the accounting system that may pay
-  (customers, persons and companies, Q22). Choosing a type fills the payer list with the accounts of that type, to pick directly or to
-  search within; «همه» shows them all. Other screens: Q47.
+- **«نوع حساب تفصیل»** before the payer of the three receipt forms: every type of تفصیل account of the accounting system, customers and
+  persons and companies first (answer to QF1, 30 Nov 2026: any type may pay; until then only those, Q22). Choosing a type fills the payer
+  list with the accounts of that type, to pick directly or to search within; «همهٔ انواع» shows them all. Other screens: Q47.
 
 ## 8. «ثبت انتقال (خرج چک)» (owner, 19 Nov 2026)
 

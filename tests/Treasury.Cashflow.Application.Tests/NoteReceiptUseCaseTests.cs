@@ -126,12 +126,9 @@ public sealed class NoteReceiptUseCaseTests : IDisposable
         Assert.Equal("Receipt.NotePartyInactive", (await Save("200015", "1")).ErrorCode);
         Assert.Equal("Receipt.PayerNotFound", (await Save("999999", "1")).ErrorCode);
 
-        // The list, not the type of the تفصیل (Q22), decides: a member of staff defined as an obligor hands a note over…
+        // The list of «متعهدین» decides, whatever the type of the تفصیل: a member of staff defined as an obligor hands a note over.
         var staff = await Save("300001", "1");
         Assert.True(staff.IsSuccess, staff.ErrorCode);
-        // …while the other receipts keep the rule of Q22.
-        Assert.Equal("Receipt.PayerTypeNotAllowed",
-            (await _receipts.RecordCashAsync(new(Key(), Header() with { PayerDetailCode = "300001" }, FakeReceiptAccounts.Desk, 1_000), CancellationToken.None)).ErrorCode);
     }
 
     [Fact]

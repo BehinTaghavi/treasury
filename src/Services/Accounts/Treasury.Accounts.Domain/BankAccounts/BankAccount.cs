@@ -11,11 +11,7 @@ public sealed record LedgerAccountFact(string Code, bool IsActive, bool IsPostab
 
 /// <summary>What reference-svc says about a تفصیل account.</summary>
 /// <param name="Role">Staff, CostCentre or OrgUnit as reference-svc reads it from the type (owner, 13 Nov 2026); null otherwise.</param>
-public sealed record DetailFact(string Code, string? Type, bool IsActive, string? Role = null)
-{
-    /// <summary>Who may hold a cash desk or a petty cash: staff, cost centres, organisational units (owner's report no. 2, item 3).</summary>
-    public bool MayHold => Role is "Staff" or "CostCentre" or "OrgUnit";
-}
+public sealed record DetailFact(string Code, string? Type, bool IsActive, string? Role = null);
 
 /// <summary>
 /// The accounting side of a bank account (manual section 5): the معین / معین در معین of the account with its تفصیل 1 and 2,

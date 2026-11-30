@@ -244,9 +244,8 @@ public sealed class ReceiptTests
     }
 
     [Fact]
-    public void Only_customers_persons_and_companies_pay_owner_answer_Q22() =>
-        Assert.Equal("Receipt.PayerTypeNotAllowed", Assert.Throws<DomainException>(() =>
-            Receipt.RecordCash(Guid.NewGuid(), 1, Header(payer: Payer with { MayPay = false }), Desk, Money.Rials(1), User)).Code);
+    public void A_payer_of_any_type_of_detail_account_pays_owner_answer_QF1() =>
+        Assert.Equal("300001", Receipt.RecordCash(Guid.NewGuid(), 1, Header(payer: new PayerFact("300001", "کارمند", true)), Desk, Money.Rials(1), User).Payer.DetailCode);
 
     [Fact]
     public void A_receipt_of_cheques_needs_at_least_one() =>

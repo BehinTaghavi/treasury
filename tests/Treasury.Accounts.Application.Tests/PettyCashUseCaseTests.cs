@@ -43,7 +43,10 @@ public sealed class PettyCashUseCaseTests : IDisposable
     }
 
     [Fact]
-    public async Task The_holder_is_staff_a_cost_centre_or_an_organisational_unit_owner_report_2() =>
-        Assert.Equal("PettyCash.HolderNotStaff", (await _useCases.RegisterAsync(Key(), Form("100000"), CancellationToken.None)).ErrorCode);
+    public async Task A_detail_account_of_any_type_may_hold_a_petty_cash_owner_answer_QF1()
+    {
+        var r = await _useCases.RegisterAsync(Key(), Form("100000"), CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+    }
 }
 

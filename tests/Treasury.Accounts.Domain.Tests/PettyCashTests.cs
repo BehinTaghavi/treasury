@@ -105,7 +105,7 @@ public sealed class PettyCashTests
     }
 
     [Fact]
-    public void A_bank_detail_account_cannot_hold_a_petty_cash_owner_report_2() =>
-        Assert.Equal("PettyCash.HolderNotStaff", Code(() => PettyCashFund.Register(Guid.NewGuid(), Data() with { HolderDetailCode = "100000" }, Ledger, Groups)));
+    public void A_detail_account_of_any_type_may_hold_a_petty_cash_owner_answer_QF1() =>
+        Assert.Equal("100000", PettyCashFund.Register(Guid.NewGuid(), Data() with { HolderDetailCode = "100000" }, Ledger, Groups).Data.HolderDetailCode);
 }
 
