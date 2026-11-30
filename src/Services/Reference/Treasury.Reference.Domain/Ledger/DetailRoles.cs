@@ -74,4 +74,10 @@ public static class DetailRoles
     /// </summary>
     public static readonly IReadOnlySet<DetailRole> Parties =
         new HashSet<DetailRole> { DetailRole.Staff, DetailRole.Customer, DetailRole.PersonOrCompany, DetailRole.Supplier };
+
+    /// <summary>
+    /// Whose تفصیل a requester of funds may have (owner, 30 Nov 2026: «نوع حساب تفصیل درخواست کنندگان وجوه معمولا کارکنان و ندرتا
+    /// اشخاص خواهد بود»): staff, and now and then a person or company. Until then only staff (owner's report no. 2, item 6).
+    /// </summary>
+    public static readonly IReadOnlySet<DetailRole> Requesters = new HashSet<DetailRole> { DetailRole.Staff, DetailRole.PersonOrCompany };
 }

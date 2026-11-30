@@ -40,6 +40,15 @@ public sealed class OrganizationTests
     }
 
     [Fact]
+    public void A_requester_is_usually_a_staff_and_now_and_then_a_persons_detail_account_owner_30_nov()
+    {
+        var p = Requester.Register(Guid.NewGuid(), 7, null, "770200", Facts["770200"], "111078", Facts["111078"]);
+        Assert.Equal(("شرکت نمونه بازرگانی", "111078"), (p.FullName, p.PersonDetailCode));
+        Assert.Equal("Requester.PersonWrongType", Code(() => Requester.Register(Guid.NewGuid(), 8, null, "770200", Facts["770200"], "450001", Facts["450001"]))); // a supplier
+        Assert.Equal([DetailRole.Staff, DetailRole.PersonOrCompany], DetailRoles.Requesters.Order());
+    }
+
+    [Fact]
     public void A_requester_is_a_staff_detail_account_with_a_cost_centre_of_its_department_owner_report_2()
     {
         var d = Production();
@@ -51,7 +60,8 @@ public sealed class OrganizationTests
         Assert.Equal("Requester.NotCostCenter", Code(() => Make(d, "111078")));
         Assert.Equal("Requester.CostCenterRequired", Code(() => Make(d, " ")));
         Assert.Equal("Requester.PersonRequired", Code(() => Make(d, "770100", " ")));
-        Assert.Equal("Requester.PersonNotStaff", Code(() => Make(d, "770100", "111078")));
+        Assert.Equal("Requester.PersonWrongType", Code(() => Make(d, "770100", "300010"))); // a customer
+        Assert.Equal("Requester.PersonWrongType", Code(() => Make(d, "770100", "101001"))); // a bank account's تفصیل
         Assert.Equal("Requester.PersonNotFound", Code(() => Make(d, "770100", "999999")));
         Assert.Null(Make(null, "770200").DepartmentId); // owner, 13 Nov 2026: Iran Nazho Co. has no departments
         var open = Department.Register(Guid.NewGuid(), 11, "بدون مرکز هزینه", [], Facts);

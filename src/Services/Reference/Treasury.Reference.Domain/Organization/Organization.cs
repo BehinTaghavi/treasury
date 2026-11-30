@@ -146,8 +146,9 @@ public sealed record DepartmentChanged(Guid DepartmentId, int Number, string Nam
 public sealed record DepartmentDeleted(Guid DepartmentId) : DomainEvent;
 
 /// <summary>
-/// A person who requests money (درخواست کننده وجوه), new-version manual item 13: a number (may differ from their تفصیل), the person
-/// – a staff تفصیل (owner's report no. 2, item 6; the name comes from it) –, department and cost centre. The department is optional
+/// A person who requests money (درخواست کننده وجوه), new-version manual item 13: a number, the person – a staff تفصیل (owner's report
+/// no. 2, item 6; the name comes from it), or now and then a persons تفصیل (owner, 30 Nov 2026; <see cref="DetailRoles.Requesters"/>) –,
+/// department and cost centre. Since 30 Nov 2026 the form shows the تفصیل instead of the number, which is given automatically. The department is optional
 /// (owner, 13 Nov 2026: Iran Nazho Co. has no departments); when given and it lists its cost centres, the cost centre is one of them.
 /// </summary>
 public sealed class Requester : AggregateRoot<Guid>
@@ -236,9 +237,10 @@ public sealed class Requester : AggregateRoot<Guid>
         int number, Department? department, string costCenterCode, DetailFact? fact, string personCode, DetailFact? person, Requester? before)
     {
         Rules.Require(number > 0, "Requester.NumberInvalid", "The requester number is a positive number.");
-        var pc = Rules.Optional(personCode) ?? throw new DomainException("Requester.PersonRequired", "Choose the requester from the staff تفصیل.");
+        var pc = Rules.Optional(personCode) ?? throw new DomainException("Requester.PersonRequired", "Choose the requester's تفصیل.");
         var p = Rules.Detail(pc, person, before?.PersonDetailCode, "Requester.PersonNotFound", "Requester.PersonInactive");
-        Rules.Require(p.Role == DetailRole.Staff || pc == before?.PersonDetailCode, "Requester.PersonNotStaff", $"تفصیل {pc} is not of a staff type (کارکنان).");
+        Rules.Require((p.Role is { } role && DetailRoles.Requesters.Contains(role)) || pc == before?.PersonDetailCode, "Requester.PersonWrongType",
+            $"تفصیل {pc} is neither of a staff type (کارکنان) nor of a persons type (اشخاص).");
         var name = Rules.Name(p.Name, MaxNameLength, "Requester.NameRequired", "Requester.NameTooLong");
         Rules.Require(department is null || department.IsActive || department.Id == before?.DepartmentId, "Requester.DepartmentInactive", "The department is switched off.");
         var code = Rules.Optional(costCenterCode) ?? throw new DomainException("Requester.CostCenterRequired", "The cost centre of the requester is required.");
