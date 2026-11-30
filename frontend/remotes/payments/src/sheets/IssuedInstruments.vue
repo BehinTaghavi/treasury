@@ -6,6 +6,7 @@
  * «ابطال و تعویض» (owner's answer to QE12, 29 Nov 2026): a cheque or note not yet paid by the bank is cancelled with its reason — before it
  * is handed over, or when the beneficiary hands it back; its reversal voucher is in its steps and the request is to be paid again.
  */
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, reactive, ref } from 'vue'
 import { createApi, formatAmount, formatJalaliDateTime, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import { issuedStateNames, type IssuedLine } from './payments'
@@ -97,7 +98,7 @@ async function handOver(l: IssuedLine) {
               <button v-if="!cancelForm(l).open" type="button" class="tr-link danger" :disabled="busy" @click="cancelForm(l).open = true">{{ t('ابطال', 'Cancel') }}</button>
               <div v-else class="tr-buttons">
                 <input v-model="cancelForm(l).date" dir="ltr" style="width: 7.5rem" :aria-label="t('تاریخ ابطال', 'Date cancelled')" />
-                <input v-model="cancelForm(l).reason" maxlength="500" style="width: 12rem" :placeholder="t('علت ابطال', 'Reason')" :aria-label="t(`علت ابطال ${l.number}`, `Reason for cancelling ${l.number}`)" />
+                <VoiceInput v-model="cancelForm(l).reason" maxlength="500" :locale="locale" style="width: 12rem" :placeholder="t('علت ابطال', 'Reason')" :aria-label="t(`علت ابطال ${l.number}`, `Reason for cancelling ${l.number}`)" />
                 <button type="button" class="tr-secondary danger" :disabled="busy" @click="cancel(l)">{{ t('ابطال شود', 'Cancel it') }}</button>
                 <button type="button" class="tr-link" @click="cancelForm(l).open = false">{{ t('انصراف', 'Back') }}</button>
               </div>

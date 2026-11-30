@@ -6,6 +6,7 @@
  * card on the request. The bank's tracking number is entered; the account's balance is shown live and may not go below zero (QE2, QE3).
  * Voucher: Dr the purpose group (beneficiary) / Cr the bank account.
  */
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { amountInWords, createApi, formatAmount, normaliseJalali, parseAmount, todayJalali, toLatinDigits, translate, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
@@ -172,7 +173,7 @@ onMounted(async () => {
       <label v-if="foreign" class="req">{{ t('نرخ ارز', 'Rate') }} <AmountInput v-model="rate" :decimals="0" :aria-label="t('نرخ ارز', 'Rate')" /></label>
       <label>{{ t('نوع ارز', 'Currency') }} <span class="tr-box">{{ request?.currency ?? account?.currencyCode ?? 'IRR' }}</span></label>
       <label class="wide3">{{ t('مبلغ به حروف', 'In words') }} <span class="tr-box">{{ amountInWords(parseAmount(amount) ?? 0) }} {{ foreign ? request?.currency : t('ریال', 'Rial') }}</span></label>
-      <label class="wide3">{{ t('توضیحات', 'Remarks') }} <textarea v-model="note" rows="2" maxlength="500" /></label>
+      <label class="wide3">{{ t('توضیحات', 'Remarks') }} <VoiceInput v-model="note" multiline rows="2" maxlength="500" :locale="locale" /></label>
     </fieldset>
     <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" v-model:has-collective="hasCollective" :beneficiaries="L.beneficiaries.value"
                    :total="parseAmount(amount) ?? 0" :groups="L.groups.value" :ledger="L.ledger.value" />

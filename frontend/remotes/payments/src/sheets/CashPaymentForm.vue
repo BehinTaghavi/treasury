@@ -5,6 +5,7 @@
  * what remains of the request and may be lowered for a part payment. The date is today's and may be moved back no earlier than the last
  * cash payment sheet and the request; the time is the computer's. Voucher: Dr the purpose group (beneficiary) / Cr the cash desk (holder).
  */
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { amountInWords, createApi, formatAmount, normaliseJalali, parseAmount, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
@@ -144,7 +145,7 @@ onMounted(async () => {
       <label v-if="foreign" class="req">{{ t('نرخ ارز', 'Rate') }} <AmountInput v-model="rate" :decimals="0" :aria-label="t('نرخ ارز', 'Rate')" /></label>
       <label>{{ t('نوع ارز', 'Currency') }} <span class="tr-box">{{ request?.currency ?? desk?.currencyCode ?? 'IRR' }}</span></label>
       <label class="wide3">{{ t('مبلغ به حروف', 'In words') }} <span class="tr-box">{{ amountInWords(parseAmount(amount) ?? 0) }} {{ foreign ? request?.currency : t('ریال', 'Rial') }}</span></label>
-      <label class="wide3">{{ t('توضیحات', 'Remarks') }} <textarea v-model="note" rows="2" maxlength="500" /></label>
+      <label class="wide3">{{ t('توضیحات', 'Remarks') }} <VoiceInput v-model="note" multiline rows="2" maxlength="500" :locale="locale" /></label>
     </fieldset>
     <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" v-model:has-collective="hasCollective" :beneficiaries="L.beneficiaries.value"
                    :total="parseAmount(amount) ?? 0" :groups="L.groups.value" :ledger="L.ledger.value" />

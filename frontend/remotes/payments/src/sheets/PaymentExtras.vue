@@ -8,6 +8,7 @@
  * - «کسورات و اضافات»: extra voucher lines (e.g. 9 % VAT debited, 3 % withholding tax credited); the purpose group's debit takes the rest.
  * The parent sends both with the sheet; the voucher under the form shows the result.
  */
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, ref, watchEffect } from 'vue'
 import { formatAmount, parseAmount, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
@@ -68,8 +69,8 @@ function addAdjustment() { open.value = true; adjustments.value.push({ key: next
             <td style="min-width: 13rem" class="req"><SearchSelect v-model="c.detailCode" :options="detailChoices(c)" required :aria-label="t(`ذینفع اصلی ردیف ${i + 1}`, `Main beneficiary ${i + 1}`)"
                                                        :none-text="t('در اطلاعات پایه ذینفعی تعریف نشده است', 'No beneficiary in Basic Information')" /></td>
             <td style="min-width: 11rem" class="req"><SearchSelect v-model="c.groupId" :options="groupChoices" required :aria-label="t(`گروه بابت ردیف ${i + 1}`, `Purpose group ${i + 1}`)" /></td>
-            <td class="req"><input v-model="c.purpose" maxlength="300" :aria-label="t(`بابت پرداخت جمعی ${i + 1}`, `Purpose ${i + 1}`)" /></td>
-            <td class="req"><AmountInput v-model="c.amount" :decimals="0" :aria-label="t(`مبلغ پرداخت جمعی ${i + 1}`, `Amount ${i + 1}`)" /></td>
+            <td class="req" style="min-width: 12rem"><VoiceInput v-model="c.purpose" maxlength="300" :locale="locale" :aria-label="t(`بابت پرداخت جمعی ${i + 1}`, `Purpose ${i + 1}`)" /></td>
+            <td class="req" style="min-width: 9rem"><AmountInput v-model="c.amount" :decimals="0" :aria-label="t(`مبلغ پرداخت جمعی ${i + 1}`, `Amount ${i + 1}`)" /></td>
             <td><input v-model="c.ref1" :aria-label="t('عطف ۱', 'Ref. 1')" /></td>
             <td><input v-model="c.ref2" :aria-label="t('عطف ۲', 'Ref. 2')" /></td>
             <td><button type="button" class="tr-link danger" @click="collective.splice(i, 1)">{{ t('حذف', 'Remove') }}</button></td>
@@ -96,8 +97,8 @@ function addAdjustment() { open.value = true; adjustments.value.push({ key: next
             <td><select v-model="a.isDebit" :aria-label="t(`طرف ردیف ${i + 1}`, `Side ${i + 1}`)"><option :value="true">{{ t('بدهکار (اضافه)', 'Debit') }}</option><option :value="false">{{ t('بستانکار (کسر)', 'Credit') }}</option></select></td>
             <td style="min-width: 13rem" class="req"><SearchSelect v-model="a.accountCode" :options="accountChoices" required :aria-label="t(`حساب ردیف ${i + 1}`, `Account ${i + 1}`)" /></td>
             <td><input v-model="a.detailCode" dir="ltr" style="min-width: 6rem" :aria-label="t(`تفصیل ردیف ${i + 1}`, `Detail ${i + 1}`)" /></td>
-            <td class="req"><AmountInput v-model="a.amount" :decimals="0" :aria-label="t(`مبلغ ردیف ${i + 1}`, `Amount ${i + 1}`)" /></td>
-            <td class="req"><input v-model="a.description" maxlength="300" :aria-label="t(`شرح ردیف ${i + 1}`, `Description ${i + 1}`)" /></td>
+            <td class="req" style="min-width: 9rem"><AmountInput v-model="a.amount" :decimals="0" :aria-label="t(`مبلغ ردیف ${i + 1}`, `Amount ${i + 1}`)" /></td>
+            <td class="req" style="min-width: 12rem"><VoiceInput v-model="a.description" maxlength="300" :locale="locale" :aria-label="t(`شرح ردیف ${i + 1}`, `Description ${i + 1}`)" /></td>
             <td><button type="button" class="tr-link danger" @click="adjustments.splice(i, 1)">{{ t('حذف', 'Remove') }}</button></td>
           </tr>
         </tbody>

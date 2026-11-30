@@ -8,6 +8,7 @@
  * by the petty cash's own method (cash, cheque or bank card). Owner's report no. 2, item 14: the approved payments never exceed the petty
  * cash; a payment above the ceiling is shown in red.
  */
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { amountInWords, createApi, formatAmount, formatJalaliDateTime, normaliseJalali, parseAmount, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
@@ -304,7 +305,7 @@ onMounted(async () => {
                 </td>
                 <td><input v-model="l.ref1" :disabled="recorded || !group(l.groupId)?.reference1Id" :placeholder="refTitle(group(l.groupId)?.reference1Id)" :aria-label="t('عطف ۱', 'Reference 1')" /></td>
                 <td><input v-model="l.ref2" :disabled="recorded || !group(l.groupId)?.reference2Id" :placeholder="refTitle(group(l.groupId)?.reference2Id)" :aria-label="t('عطف ۲', 'Reference 2')" /></td>
-                <td class="req"><input v-model="l.purpose" :disabled="recorded" maxlength="300" :aria-label="t(`بابت ردیف ${num(i + 1)}`, `Purpose of payment ${i + 1}`)" /></td>
+                <td class="req" style="min-width: 12rem"><VoiceInput v-model="l.purpose" :disabled="recorded" maxlength="300" :locale="locale" :aria-label="t(`بابت ردیف ${num(i + 1)}`, `Purpose of payment ${i + 1}`)" /></td>
                 <td><input v-model="l.account" dir="ltr" :disabled="recorded" :placeholder="group(l.groupId)?.ledgerAccountCode ?? ''" style="min-width: 5rem"
                            :aria-label="t('حساب معین (خالی: حساب گروه بابت)', 'Account (empty: the group\'s)')" /></td>
                 <td style="min-width: 12rem">
@@ -338,7 +339,7 @@ onMounted(async () => {
           <span v-if="approvedTotal >= fund.settleLimit" class="wide3 tr-tag later">{{ t('جمع پرداخت‌ها به حد واریز رسیده است؛ صورت را ثبت قطعی و ترمیم کنید.',
             'The payments reached the settlement limit: record the statement and top the petty cash up.') }}</span>
         </div>
-        <label style="margin-top: .6rem">{{ t('توضیحات', 'Remarks') }} <textarea v-model="note" rows="2" maxlength="300" :disabled="recorded" /></label>
+        <label style="margin-top: .6rem">{{ t('توضیحات', 'Remarks') }} <VoiceInput v-model="note" multiline rows="2" maxlength="300" :disabled="recorded" :locale="locale" /></label>
       </fieldset>
 
       <div class="tr-buttons">
@@ -350,7 +351,7 @@ onMounted(async () => {
         <button v-if="canReopen && !reopening" type="button" class="tr-link danger" :disabled="busy" @click="reopening = true">
           {{ t('خروج از ثبت قطعی (رئیس حسابداری)', 'Reopen (chief accountant)') }}</button>
         <template v-if="canReopen && reopening">
-          <input v-model="reopenReason" maxlength="300" style="min-width: 14rem" :placeholder="t('علت خروج از ثبت قطعی', 'Reason for reopening')"
+          <VoiceInput v-model="reopenReason" maxlength="300" :locale="locale" style="min-width: 14rem" :placeholder="t('علت خروج از ثبت قطعی', 'Reason for reopening')"
                  :aria-label="t('علت خروج از ثبت قطعی', 'Reason for reopening')" />
           <button type="button" class="tr-secondary" :disabled="busy" @click="reopen">{{ t('خارج شود', 'Reopen') }}</button>
           <button type="button" class="tr-link" @click="reopening = false">{{ t('انصراف', 'Back') }}</button>

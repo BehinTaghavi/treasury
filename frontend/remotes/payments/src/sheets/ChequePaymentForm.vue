@@ -7,6 +7,7 @@
  * and the request. The voucher is shown under the form while it is filled. After saving, each cheque is ticked «ثبت صیادی شد» and then
  * handed to its beneficiary; the sheet can be printed for the signatures.
  */
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { amountInWords, createApi, formatAmount, normaliseJalali, parseAmount, todayJalali, toLatinDigits, translate, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
@@ -237,7 +238,7 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
     <fieldset class="tr-block">
       <legend>{{ t('امضا و توضیحات', 'Signatures and remarks') }}</legend>
       <SignerPicker v-model="signerIds" :api="api" operation="ChequePayment" :title="['پرداخت چک', 'cheque payments']" :locale="locale" />
-      <label style="margin-top: .6rem">{{ t('توضیحات', 'Remarks') }} <textarea v-model="note" rows="2" maxlength="500" /></label>
+      <label style="margin-top: .6rem">{{ t('توضیحات', 'Remarks') }} <VoiceInput v-model="note" multiline rows="2" maxlength="500" :locale="locale" /></label>
       <p class="muted small" style="margin: .4rem 0 0">{{ t('چاپ مشخصات روی برگهٔ چک (حذف حواله‌کرد، در وجه حامل، غیر قابل انتقال …) با چاپ چک ساخته می‌شود.',
         'Printing on the cheque itself (bearer, not transferable …) comes with cheque printing.') }}</p>
     </fieldset>
