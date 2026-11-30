@@ -74,7 +74,7 @@ public sealed class PaymentPostgresTests : IDisposable
 
         var terms = new NotePaymentTermsInput(NoteForm.Paper, NoteMaturity.Fixed, ReceivedBy: "رضا محمدی");
         var all = new NoteChecks(true, true, true, true, true);
-        var r = await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote", 20_000_000), "1405/09/06", terms,
+        var r = await _payments.PayNotesAsync(new(Key(), Request("PromissoryNote", 20_000_000), "1405/09/08", terms,
             [new(null, "1405/12/01", 10_000_000, all, batch.Value), new(null, "1405/12/01", 10_000_000, all, batch.Value)]), CancellationToken.None);
         Assert.True(r.IsSuccess, r.ErrorCode);
         var text = first.ToString("D12", System.Globalization.CultureInfo.InvariantCulture);
@@ -93,6 +93,8 @@ public sealed class PaymentPostgresTests : IDisposable
         Assert.DoesNotContain(await register.ListAsync(true, CancellationToken.None), b => b.Id == spare.Value);
     }
 
+    // Every sheet of the tests in this class is dated 1405/09/08 (the earlier date below tests the refusal): a sheet is never dated
+    // before the latest sheet of its kind, and the tests share one database in whatever order they run.
     [Fact]
     public async Task Cheque_note_and_cash_sheets_are_stored_numbered_and_read_back_with_their_instruments()
     {
@@ -105,15 +107,15 @@ public sealed class PaymentPostgresTests : IDisposable
             return 0;
         }, CancellationToken.None);
 
-        var cheques = await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque"), "1405/09/05",
+        var cheques = await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque"), "1405/09/08",
             [new(_account, book, IssuedChequeKind.Current, 70_000_000), new(_account, book, IssuedChequeKind.PostDated, 30_000_000, "1405/12/01")]), CancellationToken.None);
         Assert.True(cheques.IsSuccess, cheques.ErrorCode);
         var c = (await _payments.GetAsync(cheques.Value, CancellationToken.None))!;
-        Assert.Equal(("Cheques", 100_000_000m, "1405/09/05", 2), (c.Kind, c.Total, c.Date, c.Instruments!.Count));
+        Assert.Equal(("Cheques", 100_000_000m, "1405/09/08", 2), (c.Kind, c.Total, c.Date, c.Instruments!.Count));
         Assert.Equal([first.ToString(System.Globalization.CultureInfo.InvariantCulture), (first + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)],
             c.Instruments.Select(i => i.Number!).Order());
 
-        var notes = await _payments.PayNotesAsync(new(Key(), Request("GuaranteeNote", 50_000_000), "1405/09/06",
+        var notes = await _payments.PayNotesAsync(new(Key(), Request("GuaranteeNote", 50_000_000), "1405/09/08",
             new NotePaymentTermsInput(NoteForm.Paper, NoteMaturity.OnDemand, "حسن انجام کار", ReceivedBy: "رضا محمدی"),
             [new("T-" + first, null, 50_000_000, new NoteChecks(true, true, true, true))]), CancellationToken.None);
         Assert.True(notes.IsSuccess, notes.ErrorCode);
@@ -121,14 +123,14 @@ public sealed class PaymentPostgresTests : IDisposable
         Assert.Equal(("OnDemand", "حسن انجام کار", "GuaranteeNote", "Delivered", true),
             (n.NoteTerms!.Maturity, n.NoteTerms.CommitmentSubject, n.Instruments![0].Kind, n.Instruments[0].State, n.Instruments[0].Details!.OnDemand));
 
-        var cash1 = await _payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/06", Guid.NewGuid(), 1_000), CancellationToken.None);
-        var cash2 = await _payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/07", Guid.NewGuid(), 2_000), CancellationToken.None);
+        var cash1 = await _payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/08", Guid.NewGuid(), 1_000), CancellationToken.None);
+        var cash2 = await _payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/08", Guid.NewGuid(), 2_000), CancellationToken.None);
         Assert.True(cash1.IsSuccess, cash1.ErrorCode);
         var a = (await _payments.GetAsync(cash1.Value, CancellationToken.None))!;
         var b = (await _payments.GetAsync(cash2.Value, CancellationToken.None))!;
         Assert.Equal(a.Number + 1, b.Number);
         Assert.Equal("Payment.BeforeLastSheet",
-            (await _payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/06", Guid.NewGuid(), 1), CancellationToken.None)).ErrorCode);
+            (await _payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/07", Guid.NewGuid(), 1), CancellationToken.None)).ErrorCode);
         Assert.Contains(await _payments.ListAsync(1405, PaymentKind.Cash, CancellationToken.None), p => p.Id == cash2.Value);
 
         // The note sheet's voucher (off balance), confirmed once.
@@ -153,14 +155,14 @@ public sealed class PaymentPostgresTests : IDisposable
             new PostgresVoucherTemplateRepository(), new PostgresConfirmedVoucherRepository(), balances, new Azar1405());
         var uow = new PostgresUnitOfWork(_dataSource);
 
-        Assert.True((await payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/07", desk, 3_000), CancellationToken.None)).IsSuccess);
-        Assert.Equal("Payment.CashDeskBalanceInsufficient", (await payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/07", desk, 2_001), CancellationToken.None)).ErrorCode);
+        Assert.True((await payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/08", desk, 3_000), CancellationToken.None)).IsSuccess);
+        Assert.Equal("Payment.CashDeskBalanceInsufficient", (await payments.PayCashAsync(new(Key(), Request("Cash"), "1405/09/08", desk, 2_001), CancellationToken.None)).ErrorCode);
         Assert.Equal(2_000m, (await uow.ExecuteAsync(ct => balances.OfAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind.CashDesk, desk, ct), CancellationToken.None)).Amount);
 
         var book = Guid.NewGuid();
         var first = 800_000 + (Random.Shared.Next(0, 9_000) * 25);
         await uow.ExecuteAsync(async ct => { await new PostgresChequeBookRepository().AddAsync(ChequeBook.Register(book, main, "8888", first, first + 24), ct); return 0; }, CancellationToken.None);
-        var sheet = await payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 10_000_000), "1405/09/07", [new(main, book, IssuedChequeKind.Current, 4_000_000)]), CancellationToken.None);
+        var sheet = await payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 10_000_000), "1405/09/08", [new(main, book, IssuedChequeKind.Current, 4_000_000)]), CancellationToken.None);
         Assert.True(sheet.IsSuccess, sheet.ErrorCode);
         var chequeId = (await payments.GetAsync(sheet.Value, CancellationToken.None))!.Instruments![0].Id;
         await uow.ExecuteAsync(async ct =>
