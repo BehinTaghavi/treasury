@@ -463,17 +463,15 @@ public sealed class Payment : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Collective payments are entered when the request says «ذینفعان اصلی دارد» and only then, and add up to the purpose group's debit
-    /// (manual: "جمع کل پرداختهای جمعی میباید همواره برابر مبلغ پرداختی به ذینفع باشد. در غیر اینصورت سیستم پیغام مغایرت میدهد"). A guarantee is
-    /// booked off the balance sheet: neither applies to it. Both are in Rial.
+    /// Collective payments add up to the purpose group's debit (manual: "جمع کل پرداختهای جمعی میباید همواره برابر مبلغ پرداختی به ذینفع باشد.
+    /// در غیر اینصورت سیستم پیغام مغایرت میدهد"). Whether a sheet has them is decided on the sheet: the request's «ذینفعان اصلی دارد» only
+    /// proposes it (owner's report no. 2 on the cloud treasury, item 10: the tick stayed on every payment of the request and could not be
+    /// changed). A guarantee is booked off the balance sheet: neither applies to it. Both are in Rial.
     /// </summary>
     private PaymentExtras CheckExtras(PaidRequestFact request, PaymentExtras extras)
     {
         var collective = extras.CollectiveList;
         var adjustments = extras.AdjustmentList;
-        Require(!request.HasMainBeneficiaries || collective.Count > 0, "Payment.CollectiveRequired",
-            "The request has main beneficiaries: enter the collective payments («ثبت پرداختهای جمعی»).");
-        Require(request.HasMainBeneficiaries || collective.Count == 0, "Payment.CollectiveNotExpected", "The request has no main beneficiaries.");
         if (extras.IsEmpty)
         {
             return PaymentExtras.None;

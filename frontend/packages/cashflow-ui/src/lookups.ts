@@ -31,6 +31,9 @@ export interface LedgerAccount { code: string; name: string; detail1Types?: stri
 /** A type of تفصیل account as the accounting system names it, with the role of its accounts (Customer, PersonOrCompany…). */
 export interface DetailType { type: string; activeCount: number; role: string | null }
 
+/** An entry of «ذینفعان / متعهدین / ضامنین» in the group «ذینفعان» (Basic Information), by its تفصیل. */
+export interface Party { id: string; detailCode: string; legalName: string; isActive: boolean }
+
 export function useLookups(api: TreasuryApi) {
   const banks = ref<Entry[]>([])
   const currencies = ref<Entry[]>([])
@@ -45,9 +48,11 @@ export function useLookups(api: TreasuryApi) {
   /** City of the company's legal address (Basic Information → «مشخصات شرکت»); empty until it is entered. */
   const companyCity = ref('')
   const cards = ref<DepositCard[]>([])
+  /** The beneficiaries of Basic Information (main beneficiaries of collective payments; owner's report no. 2 on the cloud treasury, item 11). */
+  const beneficiaries = ref<Party[]>([])
 
   async function load() {
-    const [b, c, ci, r, g, d, k, a, l, ty, co, pc, cc] = await Promise.all([
+    const [b, c, ci, r, g, d, k, a, l, ty, co, pc, cc, be] = await Promise.all([
       api.get<Entry[]>('/api/reference/banks'),
       api.get<Entry[]>('/api/reference/currencies'),
       api.get<Entry[]>('/api/reference/cities'),
@@ -64,6 +69,7 @@ export function useLookups(api: TreasuryApi) {
       // «واریز به کارت بانک»: the petty-cash holders' cards and the company's cards without a bank account.
       api.get<PettyCashFund[]>('/api/accounts/petty-cash?includeInactive=true'),
       api.get<CompanyCard[]>('/api/accounts/company-cards?includeInactive=true'),
+      api.get<Party[]>('/api/reference/beneficiaries?role=Beneficiary'),
     ])
     if (b.ok) banks.value = b.value
     if (c.ok) currencies.value = c.value
@@ -76,6 +82,7 @@ export function useLookups(api: TreasuryApi) {
     if (l.ok) ledger.value = l.value
     if (ty.ok) detailTypes.value = ty.value
     if (co.ok) companyCity.value = co.value.cityName ?? ''
+    if (be.ok && Array.isArray(be.value)) beneficiaries.value = be.value
     cards.value = [
       ...(pc.ok ? pc.value : []).filter(f => f.keeping?.card && f.keeping.cardNumber).map(f => ({
         value: cardValue('PettyCashCard', f.id), kind: 'PettyCashCard' as const, id: f.id, holderName: f.keeping!.cardHolderName ?? f.holderName ?? '', number: f.keeping!.cardNumber!, isActive: f.isActive })),
@@ -119,6 +126,6 @@ export function useLookups(api: TreasuryApi) {
     return found
   }
 
-  return { banks, currencies, cities, references, groups, departments, desks, bankAccounts, ledger, detailTypes, companyCity, cards, load, accountName, bankName, accountTitle,
+  return { banks, currencies, cities, references, groups, departments, desks, bankAccounts, ledger, detailTypes, companyCity, cards, beneficiaries, load, accountName, bankName, accountTitle,
     cardTitle, receiptAccountTitle, searchDetails }
 }

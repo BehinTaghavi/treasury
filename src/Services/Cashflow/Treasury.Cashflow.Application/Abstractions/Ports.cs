@@ -398,5 +398,5 @@ public interface IOpeningBalanceLookup
 /// </summary>
 public interface IBalanceMovements
 {
-    Task<decimal> SinceAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid accountId, FiscalDate from, FiscalDate today, CancellationToken cancellationToken);
+    Task<Treasury.Cashflow.Domain.Balances.BalanceMovement> SinceAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind kind, Guid accountId, FiscalDate from, FiscalDate today, CancellationToken cancellationToken);
 }

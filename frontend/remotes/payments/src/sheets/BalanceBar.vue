@@ -4,12 +4,14 @@
  * «موجودی بانک یا صندوق طرف پرداخت همواره بصورت یک نوار بصورت آن لاین در فرم پرداخت مربوطه … نمایش داده شود»). It shows the balance now,
  * the balance after this payment (red when it would be negative: the server then refuses the payment), the backup account of a bank
  * account, and whether the opening balance was entered in Basic Information. Read again every 30 seconds and after every save.
+ * Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 12: at the far left of the bar, the opening balance, «گردش بدهکار تاکنون»
+ * (the opening balance included), «گردش بستانکار تاکنون» and «مانده تاکنون».
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatAmount, type Locale, type TreasuryApi } from '@treasury/ui-kit'
 
 interface Balance { kind: string; accountId: string; opening: number; openingDate: string | null; openingSet: boolean; movement: number; balance: number
-  backupAccountId: string | null; backupBalance: number | null }
+  backupAccountId: string | null; backupBalance: number | null; debitTurnover: number; creditTurnover: number }
 
 const props = withDefaults(defineProps<{
   api: TreasuryApi; kind: 'BankAccount' | 'CashDesk'; accountId: string; title?: string; amount?: number; currency?: string; locale?: Locale; refreshKey?: number
@@ -52,7 +54,12 @@ watch(() => [props.accountId, props.refreshKey], () => void load())
     </template>
     <span v-if="b && !b.openingSet" class="warn small">{{ t('موجودی اول دوره در اطلاعات پایه ثبت نشده است؛ موجودی از صفر حساب می‌شود.',
       'No opening balance in Basic Information: the balance starts at zero.') }}</span>
-    <span v-else-if="b" class="muted small">{{ t(`موجودی اول دوره ${money(b.opening)} در ${b.openingDate}`, `opening ${money(b.opening)} on ${b.openingDate}`) }}</span>
+    <dl v-if="b" class="turnover">
+      <div><dt>{{ t('موجودی اول دوره', 'Opening balance') }}<template v-if="b.openingDate"> ({{ b.openingDate }})</template></dt><dd class="num">{{ money(b.opening) }}</dd></div>
+      <div><dt>{{ t('گردش بدهکار تاکنون (با موجودی اول)', 'Debit turnover to date (with the opening)') }}</dt><dd class="num">{{ money(b.debitTurnover) }}</dd></div>
+      <div><dt>{{ t('گردش بستانکار تاکنون', 'Credit turnover to date') }}</dt><dd class="num">{{ money(b.creditTurnover) }}</dd></div>
+      <div><dt>{{ t('مانده تاکنون', 'Balance to date') }}</dt><dd class="num"><strong>{{ money(b.balance) }}</strong></dd></div>
+    </dl>
   </div>
 </template>
 
@@ -65,4 +72,10 @@ watch(() => [props.accountId, props.refreshKey], () => void load())
 .warn { color: #b42318; font-weight: 600; }
 .muted { color: #52606d; }
 .small { font-size: .8rem; }
+/* Item 12: the four figures at the far left of the bar (its end in right-to-left), on their own line on a narrow screen. */
+.turnover { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin: 0 0 0 0; margin-inline-start: auto; font-size: .82rem; }
+.turnover div { display: flex; gap: .3rem; align-items: baseline; }
+.turnover dt { color: #52606d; }
+.turnover dd { margin: 0; }
+@media (max-width: 720px) { .turnover { margin-inline-start: 0; flex-basis: 100%; } }
 </style>

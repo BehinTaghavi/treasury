@@ -59,8 +59,12 @@ const kindNames: Record<Kind, [string, string]> = {
   Instruments: ['چک', 'cheques'], Notes: ['سفته', 'promissory notes'], Cash: ['نقدی صندوق', 'cash'], BankDeposit: ['واریز مستقیم به حساب بانکی', 'direct bank deposits'],
   CardDeposit: ['واریز به کارت بانک', 'deposits onto a bank card'],
 }
-/** '' = every kind of receipt (the default, owner's report of 28 Nov 2026, item 2), or one kind. */
-const scope = ref<'' | Kind>('')
+/**
+ * '' = every kind of receipt, or one kind. Owner, 30 Nov 2026: «در زیر هریک از گزینه‌های دریافت و پرداخت … فهرست مربوطه نشان داده شود» —
+ * the list under a form starts with the receipts of that form's kind (until then it started with every kind, report of 28 Nov 2026,
+ * item 2); «همه دریافت‌ها» is still one choice away.
+ */
+const scope = ref<'' | Kind>(props.kind)
 const scopeChoices = computed<Choice[]>(() => (Object.keys(kindNames) as Kind[]).map(k => ({ value: k, label: t(`دریافت‌های ${kindNames[k][0]}`, `${kindNames[k][1]}`) })))
 const kindName = (k: Kind) => (fa.value ? kindNames[k][0] : kindNames[k][1])
 const title = computed(() => (scope.value

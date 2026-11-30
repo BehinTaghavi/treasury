@@ -38,3 +38,5 @@ button:disabled { opacity: .5; cursor: default; }
 /* A list box with the accounting system's microphone beside it (owner, 29 Nov 2026): the box takes the room, the button its end. */
 .tr-voice-row { display: flex; gap: .3rem; align-items: stretch; min-width: 0; }
 .tr-voice-row > :first-child { flex: 1 1 auto; min-width: 0; }
+/* Report no. 2 on the cloud treasury, item 1: which due dates a cheque may take, beside the label. */
+.tr-due-hint { color: #52606d; font-size: .78rem; }

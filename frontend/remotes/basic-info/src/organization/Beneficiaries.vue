@@ -73,7 +73,8 @@ const fieldOf: Record<string, string> = {
   'Beneficiary.NationalCodeRequired': 'national', 'Beneficiary.NationalCodeInvalid': 'national', 'Beneficiary.LegalIdRequired': 'national', 'Beneficiary.LegalIdInvalid': 'national',
   'Beneficiary.AddressTooLong': 'address', 'Beneficiary.PostalCodeInvalid': 'postal',
   'Beneficiary.BankRequired': 'bank', 'Beneficiary.BankNotFound': 'bank', 'Beneficiary.BankInactive': 'bank', 'Beneficiary.AccountNumberInvalid': 'account',
-  'Beneficiary.ShebaInvalid': 'sheba', 'Beneficiary.ShebaCheckDigits': 'sheba',
+  'Beneficiary.ShebaInvalid': 'sheba', 'Beneficiary.ShebaCheckDigits': 'sheba', 'Beneficiary.ShebaRequired': 'sheba',
+  'Beneficiary.BranchRequired': 'branch', 'Beneficiary.AccountNumberRequired': 'account',
   'Beneficiary.AreaCodeInvalid': 'area', 'Beneficiary.PhoneInvalid': 'phone', 'Beneficiary.MobileInvalid': 'mobile',
 }
 function fail(code: string) {
@@ -231,10 +232,12 @@ onMounted(load)
         </label>
         <label :class="['wide', { bad: wrong === 'address' }]">{{ t('نشانی پستی', 'Postal address') }}<input v-model="form.postalAddress" maxlength="300" /></label>
         <label :class="{ bad: wrong === 'postal' }">{{ t('کد پستی (۱۰ رقم)', 'Postal code (10 digits)') }}<input v-model="form.postalCode" dir="ltr" inputmode="numeric" maxlength="11" /></label>
-        <label :class="{ bad: wrong === 'bank' }">{{ t('نام بانک', 'Bank') }}<SearchSelect v-model="form.bankId" :options="bankChoices" :empty-label="t('ندارد', 'None')" :aria-label="t('نام بانک', 'Bank')" /></label>
-        <label>{{ t('نام شعبه', 'Branch') }}<input v-model="form.branchName" maxlength="100" /></label>
-        <label :class="{ bad: wrong === 'account' }">{{ t('شماره حساب', 'Account number') }}<input v-model="form.accountNumber" dir="ltr" maxlength="40" /></label>
-        <label :class="['wide', { bad: wrong === 'sheba' }]">{{ t('شماره شبا (۲۴ رقم پس از IR)', 'Sheba (24 digits after IR)') }}
+        <!-- Owner's report no. 2 on the cloud treasury, item 8: bank, branch, account number and Sheba are required of a beneficiary
+             (ticked «ذینفع»); an obligor or guarantor only may leave them empty. -->
+        <label :class="{ req: form.isBeneficiary, bad: wrong === 'bank' }">{{ t('نام بانک', 'Bank') }}<SearchSelect v-model="form.bankId" :options="bankChoices" :required="form.isBeneficiary" :empty-label="t('ندارد', 'None')" :aria-label="t('نام بانک', 'Bank')" /></label>
+        <label :class="{ req: form.isBeneficiary, bad: wrong === 'branch' }">{{ t('نام شعبه', 'Branch') }}<input v-model="form.branchName" maxlength="100" /></label>
+        <label :class="{ req: form.isBeneficiary, bad: wrong === 'account' }">{{ t('شماره حساب', 'Account number') }}<input v-model="form.accountNumber" dir="ltr" maxlength="40" /></label>
+        <label :class="['wide', { req: form.isBeneficiary, bad: wrong === 'sheba' }]">{{ t('شماره شبا (۲۴ رقم پس از IR)', 'Sheba (24 digits after IR)') }}
           <!-- The shared Sheba box (owner's report no. 6, item 16): «IR» fixed inside the frame, the digits counted under it. -->
           <ShebaInput v-model="form.sheba" :locale="locale" :aria-label="t('شماره شبا', 'Sheba')" />
           <small class="muted">{{ t('وقتی بانک صادرکنندهٔ چک با بانک ذینفع متفاوت است، شبا روی حواله‌کرد چک می‌آید.', "Used on the cheque when the paying bank differs from the beneficiary's bank.") }}</small>

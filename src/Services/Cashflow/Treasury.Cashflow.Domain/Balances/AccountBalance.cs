@@ -16,9 +16,25 @@ public enum BalanceAccountKind
 /// اجازه پرداخت ندهد» — Iranian banks give no overdraft.
 /// </summary>
 /// <param name="OpeningDate">The date the opening balance holds on; null when none was ever entered (the balance then starts at zero).</param>
-public sealed record AccountBalance(BalanceAccountKind Kind, Guid AccountId, decimal Opening, FiscalDate? OpeningDate, decimal Movement)
+/// <param name="MovedIn">What came into the account since the opening date (the debit side in the treasury's books).</param>
+/// <param name="MovedOut">What left it since then (the credit side); <paramref name="Movement"/> is the one less the other.</param>
+public sealed record AccountBalance(BalanceAccountKind Kind, Guid AccountId, decimal Opening, FiscalDate? OpeningDate, decimal Movement, decimal MovedIn = 0, decimal MovedOut = 0)
 {
     public decimal Amount => Opening + Movement;
+
+    /// <summary>
+    /// Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 12: the balance bar shows «گردش بدهکار تاکنون با احتساب موجودی اول»,
+    /// «گردش بستانکار تاکنون» and «مانده تاکنون». The debit turnover counts the opening balance as its first debit.
+    /// </summary>
+    public decimal DebitTurnover => Opening + MovedIn;
+
+    public decimal CreditTurnover => MovedOut;
+
+    public static AccountBalance Of(BalanceAccountKind kind, Guid accountId, decimal opening, FiscalDate? openingDate, BalanceMovement moved)
+    {
+        ArgumentNullException.ThrowIfNull(moved);
+        return new(kind, accountId, opening, openingDate, moved.In - moved.Out, moved.In, moved.Out);
+    }
 
     public bool OpeningSet => OpeningDate is not null;
 
@@ -45,4 +61,10 @@ public sealed record AccountBalance(BalanceAccountKind Kind, Guid AccountId, dec
                 $"The balance ({pool}) would become negative by paying {amount}.");
         }
     }
+}
+
+/// <summary>What came into and what left a bank account or cash desk over a period.</summary>
+public sealed record BalanceMovement(decimal In, decimal Out)
+{
+    public static BalanceMovement None { get; } = new(0, 0);
 }

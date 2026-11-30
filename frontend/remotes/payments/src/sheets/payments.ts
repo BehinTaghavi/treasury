@@ -38,6 +38,8 @@ export interface PaymentSheet {
     receiverNationalCode: string | null; receiverPhone: string | null; attachments: NoteAttachments
   } | null
   instruments: IssuedLine[] | null
+  /** The latest state of each cheque or note, in the lists (owner, 30 Nov 2026). */
+  instrumentStatuses?: { state: string; reachedDueDate: boolean; id: string; number: string | null; kind: string | null }[] | null
   collective?: { detailCode: string; name: string; purposeGroupName: string; purpose: string; amount: number; reference1: string | null; reference2: string | null }[] | null
   adjustments?: { isDebit: boolean; accountCode: string; detailCode: string | null; amount: number; description: string }[] | null
   bankAccountId?: string | null; transferMethod?: string | null; trackingNumber?: string | null; destinationAccount?: string | null; sourceCardNumber?: string | null

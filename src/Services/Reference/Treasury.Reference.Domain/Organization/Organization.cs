@@ -365,7 +365,10 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
     {
         var v = Validate(detailCode, detail, legalName, form, bank, phone, null);
         var c = CheckContact(v.Phone, contact);
-        var b = new Beneficiary(id, v.Code, v.Name, v.Bank, v.Phone, CheckIdentity(identity), CheckRoles(roles), c.Mobile, c.AreaCode);
+        var groups = CheckRoles(roles);
+        var checkedIdentity = CheckIdentity(identity);
+        CheckBankOfBeneficiary(groups, v.Bank);
+        var b = new Beneficiary(id, v.Code, v.Name, v.Bank, v.Phone, checkedIdentity, groups, c.Mobile, c.AreaCode);
         b.Raise(BeneficiaryChanged.From(b));
         return b;
     }
@@ -379,6 +382,7 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
         // A payment request names it as its beneficiary: it stays one (it may gain the other groups).
         Rules.Require(!IsInUse || !Is(PartyRoles.Beneficiary) || (groups & PartyRoles.Beneficiary) != 0, "Beneficiary.RoleInUse",
             "Payment requests name this entry as their beneficiary; it stays a beneficiary.");
+        CheckBankOfBeneficiary(groups, v.Bank);
         var c = contact is null ? (AreaCode: v.Phone is null ? null : PhoneAreaCode, Mobile) : CheckContact(v.Phone, contact);
         if (v == (DetailCode, LegalName, Bank, Phone) && id == Identity && groups == Roles && c == (PhoneAreaCode, Mobile))
         {
@@ -508,6 +512,25 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
         return new BeneficiaryIdentity(kind, id, address, postal);
     }
 
+    /// <summary>
+    /// Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 8: «در منو ذینفعان ورود اطلاعات کد ملی/شناسه ملی، نام بانک، شعبه،
+    /// شماره حساب بانکی، شماره شبا الزامی است». The national code or ID is required of every entry (<see cref="CheckIdentity"/>); the bank
+    /// details are required of an entry ticked «ذینفع», who is paid. An obligor or guarantor only (named on promissory notes) is not paid,
+    /// so these stay optional for them.
+    /// </summary>
+    private static void CheckBankOfBeneficiary(PartyRoles roles, BeneficiaryBank bank)
+    {
+        if ((roles & PartyRoles.Beneficiary) == 0)
+        {
+            return;
+        }
+
+        Rules.Require(bank.BankId is not null, "Beneficiary.BankRequired", "Choose the beneficiary's bank.");
+        Rules.Require(bank.BranchName is not null, "Beneficiary.BranchRequired", "Enter the beneficiary's branch.");
+        Rules.Require(bank.AccountNumber is not null, "Beneficiary.AccountNumberRequired", "Enter the beneficiary's account number.");
+        Rules.Require(bank.Sheba is not null, "Beneficiary.ShebaRequired", "Enter the beneficiary's Sheba number.");
+    }
+
     private static PartyRoles CheckRoles(PartyRoles roles)
     {
         const PartyRoles all = PartyRoles.Beneficiary | PartyRoles.Obligor | PartyRoles.Guarantor;
@@ -568,7 +591,7 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
         }
 
         var bankIdOrNull = form.BankId is { } b && b != Guid.Empty ? b : (Guid?)null;
-        Rules.Require(account is null || bankIdOrNull is not null, "Beneficiary.BankRequired", "Choose the bank of the account number.");
+        Rules.Require(account is null || bankIdOrNull is not null, "Beneficiary.BankRequired", "Choose the beneficiary's bank.");
 
         var phoneText = Rules.Optional(phone);
         Rules.Require(phoneText is null || PhonePattern().IsMatch(PersianText.Key(phoneText)), "Beneficiary.PhoneInvalid", "A phone number has 6 to 15 digits.");

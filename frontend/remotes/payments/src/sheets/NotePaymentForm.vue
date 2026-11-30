@@ -10,6 +10,7 @@
  * Each note comes from a batch of «دفتر سفته‌های سفید» (owner's answer to QE10, 29 Nov 2026): the form offers the batch's next unused note and
  * warns when the amount is above the ceiling printed on it; «بدون دفتر» is for a note bought before the register.
  */
+import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { amountInWords, COMPANY_PATH, createApi, formatAmount, normaliseJalali, parseAmount, todayJalali, toLatinDigits, translate, type CompanyProfile, type Locale } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
@@ -273,9 +274,9 @@ onMounted(async () => {
     <fieldset>
       <legend>{{ t('اطلاعات تکمیلی', 'Supplementary information') }}</legend>
       <label class="wide">{{ t('موضوع تعهد (در سفتهٔ تضمینی)', 'What the guarantee secures') }}
-        <input v-model="terms.commitmentSubject" maxlength="500" :disabled="!guarantee" :placeholder="t('مثلاً حسن انجام کار قرارداد ۴۵', 'e.g. performance of contract 45')" /></label>
+        <VoiceInput v-model="terms.commitmentSubject" maxlength="500" :disabled="!guarantee" :locale="locale" :placeholder="t('مثلاً حسن انجام کار قرارداد ۴۵', 'e.g. performance of contract 45')" /></label>
       <label class="wide">{{ t('شرایط و مرجع تأیید استرداد سفته به شرکت', 'Terms of returning the note to the company') }}
-        <input v-model="terms.returnTerms" maxlength="500" :disabled="!guarantee" :placeholder="t('مثلاً پس از تحویل قطعی کار', 'e.g. after final acceptance')" /></label>
+        <VoiceInput v-model="terms.returnTerms" maxlength="500" :disabled="!guarantee" :locale="locale" :placeholder="t('مثلاً پس از تحویل قطعی کار', 'e.g. after final acceptance')" /></label>
       <div class="tr-group wide">
         <span>{{ t('پیوست‌ها', 'Attachments') }}</span>
         <div class="tr-ticks"><label v-for="[k, f, e] in attachmentNames" :key="k"><input v-model="terms.attachments[k]" type="checkbox" /> {{ t(f, e) }}</label></div>
@@ -305,7 +306,7 @@ onMounted(async () => {
       <p class="tr-msg warning">{{ t(noteHandOverText[0], noteHandOverText[1]) }}<template v-if="guarantee"> {{ t(guaranteeReturnText[0], guaranteeReturnText[1]) }}</template></p>
       <SignerPicker v-model="signerIds" :api="api" operation="NotePayment" :title="['پرداخت سفته', 'note payments']" :locale="locale" />
       <p class="muted small" style="margin: .4rem 0 0">{{ t('تحویل‌گیرنده، خزانه و امضاکنندگان مجاز برگ چاپی را امضا می‌کنند.', 'The receiver, the treasury and the authorised signatories sign the printed sheet.') }}</p>
-      <label style="margin-top: .6rem">{{ t('توضیحات', 'Remarks') }} <textarea v-model="note" rows="2" maxlength="500" /></label>
+      <label style="margin-top: .6rem">{{ t('توضیحات', 'Remarks') }} <VoiceInput v-model="note" multiline rows="2" maxlength="500" :locale="locale" /></label>
     </fieldset>
 
     <div class="tr-buttons">

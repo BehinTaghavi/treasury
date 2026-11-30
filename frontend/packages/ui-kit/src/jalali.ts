@@ -66,6 +66,12 @@ export function todayInIran(now: Date = new Date()): JalaliDate {
   return toJalali(new Date(now.getTime() + 3.5 * 3_600_000))
 }
 
+/** "1405/12/29" plus `days` → "1406/01/01"; null when the text is not a date in that form. */
+export function addJalaliDays(text: string, days: number): string | null {
+  const d = parseJalaliText(text)
+  return d ? jalaliText(toJalali(new Date(fromJalali(d.year, d.month, d.day).getTime() + days * DAY))) : null
+}
+
 const faDigits = (n: number) => n.toLocaleString('fa-IR', { useGrouping: false })
 
 /** "شنبه ۸ آذر ۱۴۰۵" (fa) or "Saturday 8 Azar 1405" (en): the date at the top of every screen (item 5). */

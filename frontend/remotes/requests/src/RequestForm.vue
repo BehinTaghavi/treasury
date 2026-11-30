@@ -13,7 +13,7 @@
  * hidden with them. Treasury pays the approved request with an electronic transfer or a Sayad cheque in «پرداخت‌ها».
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { amountInWords, cardNumberHint, createApi, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
+import { addJalaliDays, amountInWords, cardNumberHint, createApi, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import ComboInput from '@treasury/ui-kit/ComboInput.vue'
 import ShebaInput from '@treasury/ui-kit/ShebaInput.vue'
@@ -267,6 +267,17 @@ const minDate = computed(() => (editing.value ? null : dates.value?.lastDate ?? 
 const maxDate = computed(() => dates.value?.today ?? null)
 
 /**
+ * Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 1: a current cheque is due today or tomorrow, a post-dated cheque
+ * after tomorrow. The calendar greys out the other days; the server checks it (PaymentRequest.CurrentChequeDueDate / PostDatedChequeDueDate).
+ */
+const serverToday = computed(() => dates.value?.today ?? todayJalali())
+const dueMin = computed(() => (form.method === 'CurrentCheque' ? serverToday.value
+  : form.method === 'PostDatedCheque' ? addJalaliDays(serverToday.value, 2) : null))
+const dueMax = computed(() => (form.method === 'CurrentCheque' ? addJalaliDays(serverToday.value, 1) : null))
+const dueHint = computed(() => (form.method === 'CurrentCheque' ? t('امروز یا فردا', 'today or tomorrow')
+  : form.method === 'PostDatedCheque' ? t(`از ${dueMin.value ?? ''} به بعد`, `from ${dueMin.value ?? ''} on`) : ''))
+
+/**
  * Owner's report of 28 Nov 2026, item 1: arrows at the top move through the year's requests in number order. A request not yet
  * approved opens for correction; an approved, paid or cancelled one is only shown. «جدید» goes back to an empty form.
  */
@@ -427,7 +438,8 @@ onMounted(async () => {
           <SearchSelect v-model="form.payFromId" :options="payFromChoices" :empty-label="t('— خزانه تعیین می‌کند —', '— treasury decides —')"
                         :aria-label="t('پرداخت از', 'Pay from')" />
         </label>
-        <label :class="{ req: form.method === 'PostDatedCheque' }">{{ t('سررسید', 'Due date') }} <DateInput v-model="form.dueDate" placeholder="1405/09/30" :locale="locale" /></label>
+        <label :class="{ req: form.method === 'PostDatedCheque' }"><span>{{ t('سررسید', 'Due date') }}<small v-if="dueHint" class="tr-due-hint"> – {{ dueHint }}</small></span>
+          <DateInput v-model="form.dueDate" placeholder="1405/09/30" :min="dueMin" :max="dueMax" :locale="locale" /></label>
       </template>
       <label>{{ t('تعداد ضمائم', 'Attachments') }} <input v-model="form.attachments" inputmode="numeric" dir="ltr" /></label>
       <label class="full">{{ t('توضیحات', 'Note') }} <VoiceInput v-model="form.note" maxlength="500" :locale="locale" /></label>
