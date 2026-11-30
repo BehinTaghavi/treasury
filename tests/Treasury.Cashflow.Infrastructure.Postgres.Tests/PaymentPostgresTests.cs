@@ -238,6 +238,9 @@ public sealed class PaymentPostgresTests : IDisposable
             Task.FromResult<ReceiptAccountFact?>(new(ReceiptAccountKind.BankAccount, id, "0202-3572", "IRR", true, "1102", "600001", HasCards: true));
 
         public Task<ReceiptAccountFact?> CardAsync(ReceiptAccountKind kind, Guid id, CancellationToken cancellationToken) => Task.FromResult<ReceiptAccountFact?>(null);
+
+        public Task<IReadOnlySet<string>> TreasuryLedgerCodesAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { "1101", "1102" });
     }
 
     private sealed class Reference : IReceiptReferenceLookup
