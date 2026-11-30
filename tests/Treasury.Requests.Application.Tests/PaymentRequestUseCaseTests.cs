@@ -134,6 +134,21 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
         Assert.Equal("PaymentRequest.DateBeforePrevious", (await _requests.EditAsync(new(Key(), third, Input(date: "1405/09/04"), 1), CancellationToken.None)).ErrorCode);
     }
 
+    // Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 1: the due date is checked against the server's today (1405/09/08).
+    [Fact]
+    public async Task The_due_date_of_a_cheque_is_checked_against_today()
+    {
+        Assert.Equal("PaymentRequest.CurrentChequeDueDate",
+            (await _requests.RegisterAsync(new(Key(), Input(PaymentMethod.CurrentCheque, date: "1405/09/08") with { DueDate = "1405/09/10" }), CancellationToken.None)).ErrorCode);
+        Assert.Equal("PaymentRequest.PostDatedChequeDueDate",
+            (await _requests.RegisterAsync(new(Key(), Input(PaymentMethod.PostDatedCheque, date: "1405/09/08") with { DueDate = "1405/09/09" }), CancellationToken.None)).ErrorCode);
+        var id = await Register(Input(PaymentMethod.CurrentCheque, date: "1405/09/08") with { DueDate = "1405/09/09" });
+        Assert.Equal("1405/09/09", (await View(id)).DueDate);
+        Assert.Equal("PaymentRequest.PostDatedChequeDueDate",
+            (await _requests.EditAsync(new(Key(), id, Input(PaymentMethod.PostDatedCheque, date: "1405/09/08") with { DueDate = "1405/09/09" }, 1), CancellationToken.None)).ErrorCode);
+        Assert.True((await _requests.EditAsync(new(Key(), id, Input(PaymentMethod.PostDatedCheque, date: "1405/09/08") with { DueDate = "1405/09/10" }, 1), CancellationToken.None)).IsSuccess);
+    }
+
     [Fact]
     public async Task Withdrawing_the_approval_allows_corrections_again()
     {

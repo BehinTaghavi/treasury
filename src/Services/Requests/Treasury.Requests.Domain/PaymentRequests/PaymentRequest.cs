@@ -143,6 +143,32 @@ public sealed record RequestDateLimits(FiscalDate Today, FiscalDate? NotBefore =
             throw new DomainException("PaymentRequest.DateAfterNext", $"The next request is dated {after}; this one cannot be later.");
         }
     }
+
+    /// <summary>
+    /// Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 1: "وقتیکه نحوه پرداخت را چک روز (نقدی) انتخاب میکنیم تاریخ
+    /// سررسید انتخابی باید مساوی تاریخ کامپیوتر یا یکروز بیشتر آن باشد و اگر نحوه پرداخت را مدت دار انتخاب میکنیم باید تاریخ از تاریخ
+    /// کامپیوتر بعلاوه یکروز بیشتر باشد". So a current cheque is due today or tomorrow, a post-dated cheque the day after tomorrow or later.
+    /// Counted from today («تاریخ کامپیوتر»), not from the request's own date, which may lie a few days back. An empty due date of a
+    /// current cheque stays allowed (treasury pays it on the day it pays); a post-dated cheque always needs one (DueDateRequired).
+    /// </summary>
+    public void CheckDueDate(PaymentMethod method, FiscalDate? due)
+    {
+        if (due is not { } d)
+        {
+            return;
+        }
+
+        var tomorrow = new FiscalDate(Today.Value.AddDays(1));
+        if (method == PaymentMethod.CurrentCheque && (d < Today || d > tomorrow))
+        {
+            throw new DomainException("PaymentRequest.CurrentChequeDueDate", $"A current cheque is due today ({Today}) or tomorrow ({tomorrow}).");
+        }
+
+        if (method == PaymentMethod.PostDatedCheque && d <= tomorrow)
+        {
+            throw new DomainException("PaymentRequest.PostDatedChequeDueDate", $"A post-dated cheque is due after tomorrow ({tomorrow}).");
+        }
+    }
 }
 
 /// <summary>
@@ -282,6 +308,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         Require(!string.IsNullOrWhiteSpace(userId), "PaymentRequest.UserRequired", "User is required.");
         var request = new PaymentRequest(id, number, form.Date.JalaliYear, userId);
         request.Apply(form);
+        dates?.CheckDueDate(request.Method, request.DueDate);
         request.State = PaymentRequestState.Registered;
         request.Raise(new PaymentRequestRegistered(id, number, request.FiscalYear, request.BeneficiaryDetailCode, request.Amount, request.Currency, request.Method, userId));
         return request;
@@ -296,6 +323,13 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         if (form.Date != Date)
         {
             dates?.Check(form.Date);
+        }
+
+        // Like the request's date, the due date is checked against today when it, or the payment method, is changed: a request
+        // saved yesterday with a current cheque due yesterday can still have its purpose corrected.
+        if (form.Method != Method || DueOf(form) != DueDate)
+        {
+            dates?.CheckDueDate(form.Method, DueOf(form));
         }
 
         Apply(form);
@@ -526,8 +560,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         }
 
         Require(f.Method != PaymentMethod.PostDatedCheque || f.DueDate is not null, "PaymentRequest.DueDateRequired", "A post-dated cheque needs its due date.");
-        // A transferred cheque brings its own due date (it may already have passed), so the request has none.
-        var due = f.Method == PaymentMethod.ChequeTransfer ? null : f.DueDate;
+        var due = DueOf(f);
         Require(due is null || due >= f.Date, "PaymentRequest.DueBeforeRequest", "The due date cannot be before the request date.");
 
         Date = f.Date;
@@ -546,6 +579,9 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         Cheque = cheque;
         (DueDate, DepartmentId, HasMainBeneficiaries, Attachments) = (due, f.DepartmentId, f.HasMainBeneficiaries, f.Attachments);
     }
+
+    /// <summary>A transferred cheque brings its own due date (it may already have passed), so the request has none.</summary>
+    private static FiscalDate? DueOf(PaymentRequestForm f) => f.Method == PaymentMethod.ChequeTransfer ? null : f.DueDate;
 
     /// <summary>Iranian Sheba (IBAN): IR + 24 digits, mod 97 = 1.</summary>
     public static bool IsSheba(string text)

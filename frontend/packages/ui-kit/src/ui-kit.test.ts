@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createApi, formatAmount, formatJalaliDateTime, fromJalali, gregorianText, hasTranslation, isoDayToJalali, jalaliLongText, logoFileProblem, monthLength,
+import { addJalaliDays, createApi, formatAmount, formatJalaliDateTime, fromJalali, gregorianText, hasTranslation, isoDayToJalali, jalaliLongText, logoFileProblem, monthLength,
   normaliseJalali, parseAmount, todayInIran, toJalali, translate, weekColumn } from './index'
 
 describe('formatting', () => {
@@ -65,6 +65,14 @@ describe('Jalali calendar', () => {
     expect(isoDayToJalali('2026-11-21')).toBe('1405/08/30')
     // 29 Nov 2026 21:00 UTC is already 9 Azar in Tehran.
     expect(todayInIran(new Date(Date.UTC(2026, 10, 29, 21, 0)))).toEqual({ year: 1405, month: 9, day: 9 })
+  })
+  it('adds days across months and years (report no. 2 on the cloud treasury, item 1: due dates of cheques)', () => {
+    expect(addJalaliDays('1405/09/08', 1)).toBe('1405/09/09')
+    expect(addJalaliDays('1405/06/31', 1)).toBe('1405/07/01')
+    expect(addJalaliDays('1405/12/29', 1)).toBe('1406/01/01')
+    expect(addJalaliDays('1403/12/29', 1)).toBe('1403/12/30')
+    expect(addJalaliDays('1405/09/08', 2)).toBe('1405/09/10')
+    expect(addJalaliDays('not a date', 1)).toBeNull()
   })
 })
 

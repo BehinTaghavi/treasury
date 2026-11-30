@@ -133,6 +133,90 @@ public sealed class PaymentRequestTests
         Assert.Equal("PaymentRequest.PayFromInactive", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, Form() with { PayFrom = Bank with { IsActive = false } }, User)));
     }
 
+    // Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 1: a current cheque («چک روز (نقدی)») is due today or one day
+    // later; a post-dated cheque («مدت دار») after today plus one day. Today is 1405/09/08 here; the request itself is dated 09/05.
+    [Theory]
+    [InlineData("1405/09/08", null)]
+    [InlineData("1405/09/09", null)]
+    [InlineData("1405/09/07", "PaymentRequest.CurrentChequeDueDate")]
+    [InlineData("1405/09/05", "PaymentRequest.CurrentChequeDueDate")]
+    [InlineData("1405/09/10", "PaymentRequest.CurrentChequeDueDate")]
+    public void A_current_cheque_is_due_today_or_tomorrow(string due, string? error)
+    {
+        var limits = new RequestDateLimits(Today: D("1405/09/08"), NotBefore: D("1405/09/05"));
+        var form = Form(PaymentMethod.CurrentCheque) with { Date = D("1405/09/05"), DueDate = D(due) };
+        if (error is null)
+        {
+            Assert.Equal(D(due), PaymentRequest.Register(Guid.NewGuid(), 2, form, User, limits).DueDate);
+        }
+        else
+        {
+            Assert.Equal(error, Code(() => PaymentRequest.Register(Guid.NewGuid(), 2, form, User, limits)));
+        }
+    }
+
+    [Theory]
+    [InlineData("1405/09/10", null)]
+    [InlineData("1405/12/29", null)]
+    [InlineData("1405/09/09", "PaymentRequest.PostDatedChequeDueDate")]
+    [InlineData("1405/09/08", "PaymentRequest.PostDatedChequeDueDate")]
+    public void A_post_dated_cheque_is_due_after_tomorrow(string due, string? error)
+    {
+        var limits = new RequestDateLimits(Today: D("1405/09/08"));
+        var form = Form(PaymentMethod.PostDatedCheque) with { Date = D("1405/09/08"), DueDate = D(due) };
+        if (error is null)
+        {
+            Assert.Equal(D(due), PaymentRequest.Register(Guid.NewGuid(), 1, form, User, limits).DueDate);
+        }
+        else
+        {
+            Assert.Equal(error, Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, form, User, limits)));
+        }
+    }
+
+    [Fact]
+    public void The_due_date_rule_crosses_the_end_of_a_month_and_of_the_year()
+    {
+        // 1405 is not a leap year: Esfand has 29 days, so tomorrow of 1405/12/29 is 1406/01/01.
+        var limits = new RequestDateLimits(Today: D("1405/12/29"));
+        var current = Form(PaymentMethod.CurrentCheque) with { Date = D("1405/12/29"), DueDate = D("1406/01/01") };
+        Assert.Equal(D("1406/01/01"), PaymentRequest.Register(Guid.NewGuid(), 1, current, User, limits).DueDate);
+        var postDated = Form(PaymentMethod.PostDatedCheque) with { Date = D("1405/12/29"), DueDate = D("1406/01/01") };
+        Assert.Equal("PaymentRequest.PostDatedChequeDueDate", Code(() => PaymentRequest.Register(Guid.NewGuid(), 1, postDated, User, limits)));
+        var endOfShahrivar = Form(PaymentMethod.CurrentCheque) with { Date = D("1405/06/31"), DueDate = D("1405/07/01") };
+        Assert.Equal(D("1405/07/01"), PaymentRequest.Register(Guid.NewGuid(), 1, endOfShahrivar, User, new RequestDateLimits(D("1405/06/31"))).DueDate);
+    }
+
+    [Fact]
+    public void A_current_cheque_may_be_left_without_a_due_date_and_other_methods_are_not_limited()
+    {
+        var limits = new RequestDateLimits(Today: D("1405/09/08"));
+        Assert.Null(PaymentRequest.Register(Guid.NewGuid(), 1, Form(PaymentMethod.CurrentCheque) with { Date = D("1405/09/08") }, User, limits).DueDate);
+        var cash = Form(PaymentMethod.Cash) with { Date = D("1405/09/08"), DueDate = D("1405/09/20") };
+        Assert.Equal(D("1405/09/20"), PaymentRequest.Register(Guid.NewGuid(), 1, cash, User, limits).DueDate);
+        var guarantee = Form(PaymentMethod.GuaranteeCheque) with { Date = D("1405/09/08"), DueDate = D("1405/09/08") };
+        Assert.Equal(D("1405/09/08"), PaymentRequest.Register(Guid.NewGuid(), 1, guarantee, User, limits).DueDate);
+    }
+
+    [Fact]
+    public void A_correction_checks_the_due_date_only_when_it_or_the_method_changes()
+    {
+        var saved = new RequestDateLimits(Today: D("1405/09/05"));
+        var form = Form(PaymentMethod.CurrentCheque) with { Date = D("1405/09/05"), DueDate = D("1405/09/05") };
+        var r = PaymentRequest.Register(Guid.NewGuid(), 1, form, User, saved);
+
+        // Three days later the purpose is corrected; the due date of 09/05 is left as it was.
+        var later = new RequestDateLimits(Today: D("1405/09/08"));
+        r.Edit(form with { Purpose = "خرید ورق فولادی" }, User, later);
+        Assert.Equal("خرید ورق فولادی", r.Purpose);
+
+        Assert.Equal("PaymentRequest.CurrentChequeDueDate", Code(() => r.Edit(form with { DueDate = D("1405/09/06") }, User, later)));
+        Assert.Equal("PaymentRequest.PostDatedChequeDueDate", Code(() => r.Edit(form with { Method = PaymentMethod.PostDatedCheque }, User, later)));
+        Assert.Equal(D("1405/09/05"), r.DueDate);
+        r.Edit(form with { DueDate = D("1405/09/09") }, User, later);
+        Assert.Equal(D("1405/09/09"), r.DueDate);
+    }
+
     [Fact]
     public void A_post_dated_cheque_needs_a_due_date_not_before_the_request()
     {
