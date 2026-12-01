@@ -6,11 +6,16 @@ using Treasury.Cashflow.Domain.ChequeBooks;
 
 namespace Treasury.Cashflow.Infrastructure.Postgres;
 
-// Written against db/postgres/014_cashflow_cheque_formats.sql.
+// Written against db/postgres/014_cashflow_cheque_formats.sql, 022 and 061 (the bank scope and the layout, kept as JSON).
 
 public sealed class PostgresChequeFormatRepository : IChequeFormatRepository
 {
-    private const string Columns = "id, number, bank_account_id, print_type, image_type, is_active, version";
+    private const string Columns = "id, number, bank_account_id, print_type, image_type, is_active, version, bank_id, layout";
+
+    private static readonly System.Text.Json.JsonSerializerOptions LayoutJson = new(System.Text.Json.JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
 
     public async Task<ChequeFormat?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -47,7 +52,8 @@ public sealed class PostgresChequeFormatRepository : IChequeFormatRepository
         ArgumentNullException.ThrowIfNull(format);
         var tx = PostgresUnitOfWork.Current;
         await using (var cmd = tx.Command(
-            "INSERT INTO cashflow.cheque_format (id, number, bank_account_id, print_type, image_type, is_active) VALUES (@id, @number, @account, @type, @image, @active)"))
+            "INSERT INTO cashflow.cheque_format (id, number, bank_account_id, print_type, image_type, is_active, bank_id, layout) " +
+            "VALUES (@id, @number, @account, @type, @image, @active, @bank, @layout)"))
         {
             Parameters(cmd, format);
             await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -62,7 +68,8 @@ public sealed class PostgresChequeFormatRepository : IChequeFormatRepository
         ArgumentNullException.ThrowIfNull(format);
         var tx = PostgresUnitOfWork.Current;
         await using (var cmd = tx.Command(
-            "UPDATE cashflow.cheque_format SET print_type = @type, image_type = @image, is_active = @active, version = version + 1 WHERE id = @id AND version = @expected"))
+            "UPDATE cashflow.cheque_format SET print_type = @type, image_type = @image, is_active = @active, layout = @layout, version = version + 1 " +
+            "WHERE id = @id AND version = @expected"))
         {
             Parameters(cmd, format);
             cmd.Parameters.AddWithValue("expected", format.Version);
@@ -121,6 +128,8 @@ public sealed class PostgresChequeFormatRepository : IChequeFormatRepository
         cmd.Parameters.AddWithValue("type", f.PrintType.ToString());
         cmd.Parameters.Add(new NpgsqlParameter("image", NpgsqlDbType.Text) { Value = (object?)f.ImageType ?? DBNull.Value });
         cmd.Parameters.AddWithValue("active", f.IsActive);
+        cmd.Parameters.Add(new NpgsqlParameter("bank", NpgsqlDbType.Uuid) { Value = (object?)f.BankId ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("layout", NpgsqlDbType.Jsonb) { Value = System.Text.Json.JsonSerializer.Serialize(f.Layout, LayoutJson) });
     }
 
     private static async Task<List<ChequeFormat>> ReadAsync(NpgsqlCommand cmd, CancellationToken ct)
@@ -130,7 +139,8 @@ public sealed class PostgresChequeFormatRepository : IChequeFormatRepository
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
             list.Add(ChequeFormat.Restore(r.GetGuid(0), r.GetInt32(1), r.IsDBNull(2) ? null : r.GetGuid(2), Enum.Parse<ChequePrintType>(r.GetString(3)),
-                r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5), r.GetInt64(6)));
+                r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5), r.GetInt64(6), r.IsDBNull(7) ? null : r.GetGuid(7),
+                r.IsDBNull(8) ? null : System.Text.Json.JsonSerializer.Deserialize<ChequeLayout>(r.GetString(8), LayoutJson)));
         }
 
         return list;

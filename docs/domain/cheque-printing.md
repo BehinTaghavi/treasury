@@ -56,11 +56,13 @@ stored pixels (`ChequeFormatTypeDetail.m_Left/m_TOP`) and the print moved with e
 outside the repository, since they show real names and accounts; a blank Sayad cheque of Bank Tejarat has the same places):
 - date in figures in the boxes at the top, Persian digits: ۱۴۰۵/۱۱/۳۰;
 - date in words on the line under it: the day in words, the month's name and the year in figures — «سی‌ام بهمن ماه ۱۴۰۵»;
-- amount in words after «به موجب این چک مبلغ (به حروف)», ending «ریال» (no «تمام» on these samples): «ششصد و شصت و سه میلیون ریال»;
+- amount in words after «به موجب این چک مبلغ (به حروف)», ending «ریال» (no «تمام» on these samples): «ششصد و شصت و سه میلیون ریال».
+  **The system adds «تمام»** (owner, 1 Dec 2026: «عبارت تمام گذاشته شود»): «ششصد و شصت و سه میلیون ریال تمام»;
 - after «در وجه» the beneficiary's name, and at the end of the same line, before «یا به حواله کرد پردازید», the beneficiary's
   national code (10 digits);
 - amount in figures in the boxes «(مبلغ به عدد) ریال»;
-- no «بابت» is written on the cheque (the Sayad cheque has no line for it);
+- no «بابت» is written on the cheque (the Sayad cheque has no line for it). **The system prints it, taken from the payment sheet**
+  (owner, 1 Dec 2026: «بابت از برگ پرداخت بیاید»), in small type on the «در وجه» line after the beneficiary's name and national code (owner, 1 Dec 2026: «حالت ب پذیرفته است»);
 - the signature by hand at «امضای صاحب حساب یا وکیل وی».
 
 **Per field:** position (x, y), width and height (mm), font (e.g. Vazirmatn, B Nazanin), size, bold, alignment, number of lines,

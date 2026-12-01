@@ -36,6 +36,25 @@ public sealed class ChequeFormatUseCaseTests : IDisposable
         Assert.Equal([1, 2], (await _formats.ListAsync(_account, true, CancellationToken.None)).Select(f => f.Number));
     }
 
+    // Owner's answer to Q12 (1 Dec 2026): a standard type for all banks; another for one bank when needed; each print type once per scope.
+    [Fact]
+    public async Task A_type_for_one_bank_and_its_layout_are_saved_Q12()
+    {
+        var bank = Guid.NewGuid();
+        var standard = await _formats.RegisterAsync(Key(), null, ChequePrintType.Standard, CancellationToken.None);
+        var ofBank = await _formats.RegisterAsync(Key(), null, ChequePrintType.Standard, CancellationToken.None, bank);
+        Assert.True(standard.IsSuccess && ofBank.IsSuccess, ofBank.ErrorCode);
+        Assert.Equal("ChequeFormat.Taken", (await _formats.RegisterAsync(Key(), null, ChequePrintType.Standard, CancellationToken.None, bank)).ErrorCode);
+        Assert.Equal("ChequeFormat.ScopeInvalid", (await _formats.RegisterAsync(Key(), _account, ChequePrintType.Standard, CancellationToken.None, bank)).ErrorCode);
+
+        var layout = ChequeLayout.Sayad with { WidthMm = 180, Fields = [.. ChequeLayout.Sayad.Fields.Where(f => f.Field != ChequeField.Purpose)] };
+        Assert.True((await _formats.SetLayoutAsync(Key(), ofBank.Value, layout, 1, CancellationToken.None)).IsSuccess);
+        var v = (await _formats.ListAsync(null, true, CancellationToken.None)).Single(f => f.Id == ofBank.Value);
+        Assert.Equal((bank, 180m, 6), (v.BankId!.Value, v.Layout!.WidthMm, v.Layout.Fields.Count));
+        Assert.Equal("ChequeLayout.BoxOutside", (await _formats.SetLayoutAsync(Key(), ofBank.Value, layout with { WidthMm = 100 }, 2, CancellationToken.None)).ErrorCode);
+        Assert.Equal("Concurrency.Conflict", (await _formats.SetLayoutAsync(Key(), ofBank.Value, layout, 1, CancellationToken.None)).ErrorCode);
+    }
+
     [Fact]
     public async Task The_scan_is_stored_and_read_back()
     {

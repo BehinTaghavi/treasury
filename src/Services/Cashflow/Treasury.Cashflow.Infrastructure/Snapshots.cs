@@ -177,11 +177,12 @@ public sealed record BlankNoteBookSnapshot(
         Id, FirstSerial, LastSerial, SerialDigits, Ceiling, new FiscalDate(PurchasedOn), PurchasedFrom, IsActive, Used, Version);
 }
 
-public sealed record ChequeFormatSnapshot(Guid Id, int Number, Guid? BankAccountId, ChequePrintType PrintType, string? ImageType, bool IsActive, long Version)
+public sealed record ChequeFormatSnapshot(Guid Id, int Number, Guid? BankAccountId, ChequePrintType PrintType, string? ImageType, bool IsActive, long Version,
+    Guid? BankId = null, ChequeLayout? Layout = null)
 {
-    public static ChequeFormatSnapshot From(ChequeFormat f, long version) => new(f.Id, f.Number, f.BankAccountId, f.PrintType, f.ImageType, f.IsActive, version);
+    public static ChequeFormatSnapshot From(ChequeFormat f, long version) => new(f.Id, f.Number, f.BankAccountId, f.PrintType, f.ImageType, f.IsActive, version, f.BankId, f.Layout);
 
-    public ChequeFormat ToDomain() => ChequeFormat.Restore(Id, Number, BankAccountId, PrintType, ImageType, IsActive, Version);
+    public ChequeFormat ToDomain() => ChequeFormat.Restore(Id, Number, BankAccountId, PrintType, ImageType, IsActive, Version, BankId, Layout);
 }
 
 /// <summary>A domain event waiting in the outbox. Saved in the same transaction as the aggregate; published afterwards.</summary>
