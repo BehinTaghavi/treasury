@@ -1,4 +1,5 @@
 using Treasury.BuildingBlocks.Domain;
+using Treasury.Cashflow.Domain.ChequeBooks;
 using Treasury.Cashflow.Domain.Balances;
 using Treasury.Cashflow.Domain.Common;
 using Treasury.Cashflow.Domain.Instruments;
@@ -233,6 +234,41 @@ public sealed class PaymentTests
         Assert.Equal("Payment.InstrumentMismatch", Code(() => Pay(new(a.Id, ["حامل"]), new(a.Id, ["بدون خط"]))));
         Assert.Equal("Payment.ChequeTextsInvalid", Code(() => Pay(new ChequePrintChoice(a.Id, [new string('x', 101)]))));
         Assert.Equal("Payment.ChequeUnitInvalid", Code(() => Pay(new ChequePrintChoice(a.Id, [], (ChequeAmountUnit)9))));
+    }
+
+    // Cheque printing, step 3 (owner's answer to Q17, 1 Dec 2026): every print with the user and the time; a second print needs its reason.
+    [Fact]
+    public void Every_print_of_an_issued_cheque_is_kept_and_a_second_one_needs_its_reason_Q17()
+    {
+        var cheque = Cheque(Guid.NewGuid());
+        var first = ChequePrint.Record(Guid.NewGuid(), cheque, [], null, User, TickedAt, null);
+        Assert.Equal((1, (string?)null, User), (first.Sequence, first.Reason, first.PrintedBy));
+        Assert.Equal("ChequePrint.ReasonRequired", Code(() => ChequePrint.Record(Guid.NewGuid(), cheque, [first], null, User, TickedAt, " ")));
+        var second = ChequePrint.Record(Guid.NewGuid(), cheque, [first], null, User, TickedAt, " پنجرهٔ چاپ بسته شد ");
+        Assert.Equal((2, "پنجرهٔ چاپ بسته شد"), (second.Sequence, second.Reason));
+
+        // A note, a handed-over or cancelled cheque is not printed.
+        Assert.Equal("ChequePrint.NotAnIssuedCheque", Code(() => ChequePrint.Record(Guid.NewGuid(), Note(Guid.NewGuid()), [], null, User, TickedAt, null)));
+        cheque.ConfirmSayadRegistration(TickedAt, User);
+        cheque.Deliver(D("1405/09/06"), User);
+        Assert.Equal("ChequePrint.NotPrintable", Code(() => ChequePrint.Record(Guid.NewGuid(), cheque, [], null, User, TickedAt, null)));
+    }
+
+    // Owner's answer to Q12: the book's type, else one of the account's bank, else the standard one; none: the uniform Sayad layout.
+    [Fact]
+    public void A_cheque_is_printed_with_its_books_type_else_its_banks_else_the_standard_one_Q12()
+    {
+        var bank = Guid.NewGuid();
+        var standard = ChequeFormat.Register(Guid.NewGuid(), 1, null, ChequePrintType.Standard);
+        var ofBank = ChequeFormat.Register(Guid.NewGuid(), 2, null, ChequePrintType.Standard, bank);
+        var ofBook = ChequeFormat.Register(Guid.NewGuid(), 3, Guid.NewGuid(), ChequePrintType.NewLarge);
+        ChequeFormat[] all = [standard, ofBank, ofBook];
+        Assert.True(ReferenceEquals(ofBook, ChequePrint.FormatFor(ofBook.Id, bank, all)));
+        Assert.True(ReferenceEquals(ofBank, ChequePrint.FormatFor(null, bank, all)));
+        Assert.True(ReferenceEquals(standard, ChequePrint.FormatFor(null, Guid.NewGuid(), all)));
+        ofBank.Deactivate();
+        Assert.True(ReferenceEquals(standard, ChequePrint.FormatFor(null, bank, all)));
+        Assert.Null(ChequePrint.FormatFor(null, bank, [ofBook]));
     }
 
     // Report no. 3, item 3: the bank details of a beneficiary are optional in Basic Information and asked for when cheques are issued.

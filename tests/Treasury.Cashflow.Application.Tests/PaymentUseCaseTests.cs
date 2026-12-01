@@ -1,4 +1,5 @@
 using Treasury.BuildingBlocks.Domain;
+using Treasury.Cashflow.Application.ChequeBooks;
 using Treasury.Cashflow.Application.Abstractions;
 using Treasury.Cashflow.Application.Balances;
 using Treasury.Cashflow.Application.Payments;
@@ -133,6 +134,33 @@ public sealed class PaymentUseCaseTests : IDisposable
         var v = (await _payments.GetAsync(r.Value, CancellationToken.None))!;
         var c = Assert.Single(v.PrintChoices!);
         Assert.Equal((v.Instruments![0].Id, ChequeAmountUnit.Toman, "غیرقابل انتقال"), (c.InstrumentId, c.Unit, c.Texts.Single()));
+    }
+
+    // Cheque printing, step 3 (owner's answers to Q12–Q18): what is printed on an issued cheque, and every print with the user and time.
+    [Fact]
+    public async Task An_issued_cheque_is_printed_with_its_sheets_texts_and_the_standard_type_and_every_print_is_logged_Q17()
+    {
+        _reference.BeneficiaryBanks["300001"] = new(true, true, true, "IR460120000000003123456789", "0084575948");
+        var formats = new ChequeFormatUseCases(new InMemoryUnitOfWork(_db), new InMemoryChequeFormatRepository(_db), new FakeBankAccounts(), new InMemoryIdempotencyStore(_db));
+        var standard = (await formats.RegisterAsync(Key(), null, ChequePrintType.Standard, CancellationToken.None)).Value;
+        var sheet = await _payments.PayChequesAsync(new(Key(), Request("PostDatedCheque", 1_000), "1405/09/08",
+            [new(Banks.Mellat, _book, IssuedChequeKind.PostDated, 1_000, "1405/12/20", Texts: ["غیرقابل انتقال"], Unit: ChequeAmountUnit.Toman)]), CancellationToken.None);
+        var chequeId = (await _payments.GetAsync(sheet.Value, CancellationToken.None))!.Instruments![0].Id;
+        var printing = new ChequePrintUseCases(new InMemoryUnitOfWork(_db), new InMemoryInstrumentRepository(_db), new InMemoryPaymentRepository(_db),
+            new InMemoryChequeBookRepository(_db), new InMemoryChequeFormatRepository(_db), new InMemoryChequePrintRepository(_db), _banks, _reference,
+            new InMemoryIdempotencyStore(_db), new User(), new Clock("1405/09/08"));
+
+        var data = (await printing.GetAsync(chequeId, CancellationToken.None))!;
+        Assert.Equal(("1405/12/20", 1_000m, "پیمانکار الف", "0084575948", "خرید مواد اولیه"), (data.DueDate, data.Amount, data.PayeeName, data.PayeeNationalId, data.Purpose));
+        Assert.Equal((standard, ChequeAmountUnit.Toman, "غیرقابل انتقال"), (data.FormatId!.Value, data.Unit, data.Texts.Single()));
+        Assert.Empty(data.Prints);
+
+        Assert.Equal(1, (await printing.RecordAsync(Key(), chequeId, null, CancellationToken.None)).Value);
+        Assert.Equal("ChequePrint.ReasonRequired", (await printing.RecordAsync(Key(), chequeId, null, CancellationToken.None)).ErrorCode);
+        Assert.Equal(2, (await printing.RecordAsync(Key(), chequeId, "چاپگر خاموش بود", CancellationToken.None)).Value);
+        var prints = (await printing.GetAsync(chequeId, CancellationToken.None))!.Prints;
+        Assert.Equal([(1, (string?)null), (2, "چاپگر خاموش بود")], prints.Select(p => (p.Sequence, p.Reason)));
+        Assert.All(prints, p => Assert.Equal(standard, p.FormatId!.Value));
     }
 
     [Fact]

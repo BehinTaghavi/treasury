@@ -83,6 +83,28 @@ public sealed class PostgresAdapterTests : IDisposable
         Assert.True(ofBank.IsSuccess, ofBank.ErrorCode);
     }
 
+    // db 063 (owner's answer to Q17): every print of a cheque with the user and time; one sequence number once.
+    [Fact]
+    public async Task Cheque_prints_round_trip_in_order_and_a_sequence_is_taken_once()
+    {
+        var repo = new PostgresChequePrintRepository();
+        var cheque = Guid.NewGuid();
+        var at = DateTimeOffset.UtcNow;
+        await _unitOfWork.ExecuteAsync(async ct =>
+        {
+            await repo.AddAsync(new Treasury.Cashflow.Domain.ChequeBooks.ChequePrint(Guid.NewGuid(), cheque, 2, null, "u2", at, "چاپ نشد"), ct);
+            await repo.AddAsync(new Treasury.Cashflow.Domain.ChequeBooks.ChequePrint(Guid.NewGuid(), cheque, 1, Guid.NewGuid(), "u1", at, null), ct);
+            return 0;
+        }, CancellationToken.None);
+        var list = await _unitOfWork.ExecuteAsync(ct => repo.ListAsync(cheque, ct), CancellationToken.None);
+        Assert.Equal([(1, "u1", (string?)null), (2, "u2", "چاپ نشد")], list.Select(p => (p.Sequence, p.PrintedBy, p.Reason)));
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => _unitOfWork.ExecuteAsync(async ct =>
+        {
+            await repo.AddAsync(new Treasury.Cashflow.Domain.ChequeBooks.ChequePrint(Guid.NewGuid(), cheque, 2, null, "u3", at, "دوباره"), ct);
+            return 0;
+        }, CancellationToken.None));
+    }
+
     [Fact]
     public async Task A_cheque_book_is_corrected_listed_and_deleted_while_unused_and_kept_once_a_sheet_is_used()
     {

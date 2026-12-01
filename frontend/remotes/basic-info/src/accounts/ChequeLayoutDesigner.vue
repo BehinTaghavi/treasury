@@ -9,8 +9,8 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  chequeAmountDigits, chequeAmountInEnglish, chequeAmountInWords, chequeDateDigits, chequeDateInWords, chequeFieldNames, chequeGregorianDate,
-  createApi, fieldsToAdd, moveBox, newBox, resizeBox, sayadLayout, translate, type ChequeFieldKey, type ChequeLayout, type ChequeUnit, type Locale,
+  chequeFieldNames, chequeValue, createApi, fieldsToAdd, moveBox, newBox, resizeBox, sayadLayout, translate, type ChequeData, type ChequeFieldKey, type ChequeLayout,
+  type ChequeUnit, type Locale,
 } from '@treasury/ui-kit'
 import ChequeSheet from '@treasury/ui-kit/ChequeSheet.vue'
 
@@ -35,15 +35,13 @@ const busy = ref(false)
 const changed = ref(false)
 watch(layout, () => { changed.value = true }, { deep: true })
 
-/** Sample values (owner's sample: a cheque of 663 million Rial due on 30 Bahman 1405). */
-const sample = { date: '1405/11/30', amount: 663_000_000, payee: 'شرکت نمونه بازرگانی پارس', nationalId: '10101010103', purpose: 'خرید مواد اولیه طبق فاکتور ۱۲۳۴',
-  account: 'IR46 0120 0000 0000 0312 3456 789', fixed: 'غیرقابل انتقال به غیر' }
-const valueOf = (field: ChequeFieldKey, text?: string | null): string => ({
-  DateDigits: chequeDateDigits(sample.date), DateInWords: chequeDateInWords(sample.date), AmountInWords: chequeAmountInWords(sample.amount, unit.value),
-  Payee: sample.payee, PayeeNationalId: sample.nationalId.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]!), AmountDigits: chequeAmountDigits(sample.amount, unit.value),
-  Purpose: `بابت ${sample.purpose}`, PayeeAccount: sample.account, FixedTexts: sample.fixed, GregorianDate: chequeGregorianDate(sample.date),
-  AmountInEnglish: chequeAmountInEnglish(12_500, 'US dollars'), FreeText: text ?? '',
-} as Record<ChequeFieldKey, string>)[field]
+/** Sample values (owner's sample: a cheque of 663 million Rial due on 30 Bahman 1405), written as cheque printing writes them (chequeValues). */
+const sample = computed<ChequeData>(() => ({ dueDate: '1405/11/30', amount: 663_000_000, currency: 'IRR', unit: unit.value, payee: 'شرکت نمونه بازرگانی پارس',
+  nationalId: '10101010103', purpose: 'خرید مواد اولیه طبق فاکتور ۱۲۳۴', sheba: 'IR460120000000003123456789', texts: ['غیرقابل انتقال به غیر'] }))
+/** The boxes of a foreign-currency cheque show a dollar sample (Q18). */
+const usdSample = computed<ChequeData>(() => ({ ...sample.value, amount: 12_500, currency: 'USD', currencyName: 'US dollars' }))
+const valueOf = (field: ChequeFieldKey, text?: string | null): string =>
+  chequeValue(field, field === 'GregorianDate' || field === 'AmountInEnglish' ? usdSample.value : sample.value, text)
 const values = computed(() => layout.value.fields.map(f => valueOf(f.field, f.text)))
 const box = computed(() => (selected.value === null ? null : layout.value.fields[selected.value] ?? null))
 const addable = computed(() => fieldsToAdd(layout.value).map(k => ({ value: k, label: fa.value ? chequeFieldNames[k][0] : chequeFieldNames[k][1] })))

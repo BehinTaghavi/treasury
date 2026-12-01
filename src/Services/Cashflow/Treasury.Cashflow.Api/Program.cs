@@ -34,6 +34,7 @@ if (!usePostgres)
     builder.Services.AddSingleton<IChequeBookRepository, InMemoryChequeBookRepository>();
     builder.Services.AddSingleton<IBlankNoteBookRepository, InMemoryBlankNoteBookRepository>();
     builder.Services.AddSingleton<IChequeFormatRepository, InMemoryChequeFormatRepository>();
+    builder.Services.AddSingleton<IChequePrintRepository, InMemoryChequePrintRepository>();
     builder.Services.AddSingleton<IReceiptRepository, InMemoryReceiptRepository>();
     builder.Services.AddSingleton<IPaymentRepository, InMemoryPaymentRepository>();
     builder.Services.AddSingleton<IPettyCashStatementRepository, InMemoryPettyCashStatementRepository>();
@@ -84,6 +85,7 @@ builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddScoped<InstrumentUseCases>();
 builder.Services.AddScoped<Treasury.Cashflow.Application.ChequeBooks.ChequeBookUseCases>();
 builder.Services.AddScoped<Treasury.Cashflow.Application.ChequeBooks.ChequeFormatUseCases>();
+builder.Services.AddScoped<Treasury.Cashflow.Application.ChequeBooks.ChequePrintUseCases>();
 builder.Services.AddScoped<Treasury.Cashflow.Application.Receipts.ReceiptUseCases>();
 builder.Services.AddScoped<Treasury.Cashflow.Application.Payments.PaymentUseCases>();
 builder.Services.AddScoped<Treasury.Cashflow.Application.PettyCash.PettyCashUseCases>();

@@ -5,11 +5,14 @@
  * date and time and the user). Notes are handed over with their sheet.
  * «ابطال و تعویض» (owner's answer to QE12, 29 Nov 2026): a cheque or note not yet paid by the bank is cancelled with its reason — before it
  * is handed over, or when the beneficiary hands it back; its reversal voucher is in its steps and the request is to be paid again.
+ * Cheque printing, step 3 (owner's answers to Q12–Q18, 1 Dec 2026): «پیش‌نمایش و چاپ» under the number of an issued cheque opens its
+ * preview and prints it; every print is recorded with the user and the time.
  */
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, reactive, ref } from 'vue'
 import { createApi, formatAmount, formatJalaliDateTime, todayJalali, translate, type Locale } from '@treasury/ui-kit'
 import { issuedStateNames, type IssuedLine } from './payments'
+import ChequePrintPanel from './ChequePrintPanel.vue'
 
 const props = withDefaults(defineProps<{ lines: IssuedLine[]; apiBase?: string; locale?: Locale; token?: () => string | undefined; accountTitle?: (id: string | null) => string }>(),
   { apiBase: '', locale: 'fa', token: undefined, accountTitle: () => '' })
@@ -20,6 +23,9 @@ const t = (f: string, e: string) => (fa.value ? f : e)
 const money = (n: number) => formatAmount(n, props.locale)
 const state = (s: string) => (issuedStateNames[s] ? (fa.value ? issuedStateNames[s][0] : issuedStateNames[s][1]) : s)
 const busy = ref(false)
+/** The cheque whose preview and print are open. */
+const printingId = ref<string | null>(null)
+const isCheque = (l: IssuedLine) => l.kind.endsWith('Cheque')
 const message = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
 const deliver = reactive<Record<string, { date: string; receivedBy: string }>>({})
 const form = (l: IssuedLine) => (deliver[l.id] ??= { date: todayJalali(), receivedBy: '' })
@@ -69,7 +75,9 @@ async function handOver(l: IssuedLine) {
       </thead>
       <tbody>
         <tr v-for="l in lines" :key="l.id">
-          <td class="num">{{ l.number }}</td>
+          <td class="num">{{ l.number }}
+            <div v-if="isCheque(l) && l.state === 'Issued'"><button type="button" class="tr-link" @click="printingId = printingId === l.id ? null : l.id">{{ t('پیش‌نمایش و چاپ', 'Preview and print') }}</button></div>
+          </td>
           <td class="small">{{ accountTitle(l.bankAccountId) || '—' }}</td>
           <td class="num">{{ l.dueDate ?? (l.details?.onDemand ? t('عندالمطالبه', 'On demand') : '—') }}</td>
           <td class="num">{{ money(l.amount) }}</td>
@@ -109,6 +117,7 @@ async function handOver(l: IssuedLine) {
       </tbody>
     </table>
     <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
+    <ChequePrintPanel v-if="printingId" :key="printingId" :instrument-id="printingId" :api-base="apiBase" :locale="locale" :token="token" @close="printingId = null" />
   </div>
 </template>
 

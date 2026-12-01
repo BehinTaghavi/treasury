@@ -48,6 +48,9 @@ public sealed record ChequeBookCorrection(string Serial, long FirstSheet, long L
 /// <param name="BankId">A type for all accounts of one bank (owner's answer to Q12); not with <paramref name="BankAccountId"/>.</param>
 public sealed record ChequeFormatRequest(Guid? BankAccountId, Treasury.Cashflow.Domain.ChequeBooks.ChequePrintType PrintType, Guid? BankId = null);
 
+/// <summary>A print of an issued cheque; <paramref name="Reason"/> is required from the second print on (owner's answer to Q17).</summary>
+public sealed record ChequePrintRequest(string? Reason = null);
+
 /// <summary>The layout screen's save: the cheque's size and boxes (cheque-printing.md, section 3).</summary>
 public sealed record ChequeLayoutChange(Treasury.Cashflow.Domain.ChequeBooks.ChequeLayout Layout, long Version);
 
@@ -465,6 +468,13 @@ public static class Endpoints
 
         api.MapPost("/cheque-formats", async (ChequeFormatRequest r, HttpRequest http, ChequeFormatUseCases useCases, CancellationToken ct) =>
             ToHttp(await useCases.RegisterAsync(Key(http), r.BankAccountId, r.PrintType, ct, r.BankId).ConfigureAwait(false), id => $"/api/cashflow/cheque-formats/{id}"));
+
+        // Cheque printing, step 3 (owner's answers to Q12–Q18): what is printed on an issued cheque, and every print with the user and time.
+        api.MapGet("/instruments/{id:guid}/print-data", async (Guid id, Treasury.Cashflow.Application.ChequeBooks.ChequePrintUseCases useCases, CancellationToken ct) =>
+            await useCases.GetAsync(id, ct).ConfigureAwait(false) is { } data ? Results.Ok(data) : Results.NotFound());
+        api.MapPost("/instruments/{id:guid}/prints", async (Guid id, ChequePrintRequest r, HttpRequest http, Treasury.Cashflow.Application.ChequeBooks.ChequePrintUseCases useCases,
+            CancellationToken ct) =>
+            ToHttp(await useCases.RecordAsync(Key(http), id, r.Reason, ct).ConfigureAwait(false), _ => $"/api/cashflow/instruments/{id}/print-data"));
 
         api.MapPut("/cheque-formats/{id:guid}/layout", async (Guid id, ChequeLayoutChange r, HttpRequest http, ChequeFormatUseCases useCases, CancellationToken ct) =>
             ToHttp(await useCases.SetLayoutAsync(Key(http), id, r.Layout, r.Version, ct).ConfigureAwait(false), _ => $"/api/cashflow/cheque-formats/{id}"));
