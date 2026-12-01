@@ -100,7 +100,7 @@ public sealed record ChequeLayout(decimal WidthMm, decimal HeightMm, IReadOnlyLi
         new(ChequeField.Payee, 20, 37, 52, 7),
         new(ChequeField.PayeeNationalId, 73, 37, 25, 7, 10, Align: FieldAlign.Center),
         new(ChequeField.Purpose, 99, 37, 38, 7, 8),
-        new(ChequeField.AmountDigits, 103, 61, 55, 6, 12, Bold: true, Align: FieldAlign.Center),
+        new(ChequeField.AmountDigits, 98, 52, 62, 6, 12, Bold: true, Align: FieldAlign.Center),
     ]);
 
     /// <summary>The checked layout: a size a cheque can have, boxes inside it, a field once (free texts as often as wanted, with their text).</summary>
