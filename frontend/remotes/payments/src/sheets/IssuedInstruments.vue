@@ -117,7 +117,7 @@ async function handOver(l: IssuedLine) {
       </tbody>
     </table>
     <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
-    <ChequePrintPanel v-if="printingId" :key="printingId" :instrument-id="printingId" :api-base="apiBase" :locale="locale" :token="token" @close="printingId = null" />
+    <ChequePrintPanel v-if="printingId" :key="printingId" :instrument-id="printingId" :api-base="apiBase" :locale="locale" :token="token" @close="printingId = null" @printed="emit('changed')" />
   </div>
 </template>
 

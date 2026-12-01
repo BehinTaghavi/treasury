@@ -31,6 +31,7 @@ public static class PostgresRegistration
         services.AddSingleton<IConfirmedVoucherRepository, PostgresConfirmedVoucherRepository>();
         services.AddSingleton<IChequeFormatRepository, PostgresChequeFormatRepository>();
         services.AddSingleton<IChequePrintRepository, PostgresChequePrintRepository>();
+        services.AddSingleton<IChequeSheetVoidRepository, PostgresChequeSheetVoidRepository>();
         services.AddSingleton<IInstrumentAttachmentRepository, PostgresInstrumentAttachmentRepository>();
         services.AddSingleton<IBankTransferRepository, PostgresBankTransferRepository>();
         services.AddSingleton<ITransferLimitRepository, PostgresTransferLimitRepository>();

@@ -1653,3 +1653,25 @@ def test_a_cheque_type_belongs_to_one_scope_and_keeps_its_layout(db):
                 with c.transaction():
                     c.execute(add, bad)
         c.commit()
+
+
+def test_a_print_is_numbered_once_and_a_voided_sheet_keeps_its_scan(db):
+    # 063 and 064 (cheque printing, steps 3 and 4; owner's answer to Q17): every print with its user and time, a reason after the first;
+    # a voided sheet with its reason and scan, never "voided" into itself.
+    cheque = uuid.uuid4()
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE cashflow_svc")
+        add_print = "INSERT INTO cashflow.cheque_print (id, instrument_id, sequence, printed_by, printed_at, reason) VALUES (gen_random_uuid(), %s, %s, 'u', now(), %s)"
+        c.execute(add_print, (cheque, 1, None))
+        add_void = """INSERT INTO cashflow.cheque_sheet_void (id, instrument_id, cheque_book_id, voided_number, new_number, reason, file_name, content_type, data, voided_by, voided_at)
+                      VALUES (gen_random_uuid(), %s, gen_random_uuid(), %s, %s, 'گیر کاغذ', 'v.jpg', 'image/jpeg', '\\xffd8ff', 'u', now())"""
+        c.execute(add_void, (cheque, '100100', '100101'))
+        for sql, args, error in (
+            (add_print, (cheque, 1, 'x'), psycopg.errors.UniqueViolation),     # one print per sequence
+            (add_print, (cheque, 2, None), psycopg.errors.CheckViolation),     # a reason after the first print
+            (add_void, (cheque, '100101', '100101'), psycopg.errors.CheckViolation),  # a sheet is not voided into itself
+        ):
+            with pytest.raises(error):
+                with c.transaction():
+                    c.execute(sql, args)
+        c.commit()

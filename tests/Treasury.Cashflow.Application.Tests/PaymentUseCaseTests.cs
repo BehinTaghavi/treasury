@@ -147,7 +147,7 @@ public sealed class PaymentUseCaseTests : IDisposable
             [new(Banks.Mellat, _book, IssuedChequeKind.PostDated, 1_000, "1405/12/20", Texts: ["غیرقابل انتقال"], Unit: ChequeAmountUnit.Toman)]), CancellationToken.None);
         var chequeId = (await _payments.GetAsync(sheet.Value, CancellationToken.None))!.Instruments![0].Id;
         var printing = new ChequePrintUseCases(new InMemoryUnitOfWork(_db), new InMemoryInstrumentRepository(_db), new InMemoryPaymentRepository(_db),
-            new InMemoryChequeBookRepository(_db), new InMemoryChequeFormatRepository(_db), new InMemoryChequePrintRepository(_db), _banks, _reference,
+            new InMemoryChequeBookRepository(_db), new InMemoryChequeFormatRepository(_db), new InMemoryChequePrintRepository(_db), new InMemoryChequeSheetVoidRepository(_db), _banks, _reference,
             new InMemoryIdempotencyStore(_db), new User(), new Clock("1405/09/08"));
 
         var data = (await printing.GetAsync(chequeId, CancellationToken.None))!;
@@ -161,6 +161,43 @@ public sealed class PaymentUseCaseTests : IDisposable
         var prints = (await printing.GetAsync(chequeId, CancellationToken.None))!.Prints;
         Assert.Equal([(1, (string?)null), (2, "چاپگر خاموش بود")], prints.Select(p => (p.Sequence, p.Reason)));
         Assert.All(prints, p => Assert.Equal(standard, p.FormatId!.Value));
+    }
+
+    // Cheque printing, step 4 (owner's answer to Q17): a spoiled sheet is voided with its reason and the scan of the stamped sheet; the
+    // cheque moves to the next sheet of its book, loses its Sayad tick, and is printed there without a reason.
+    [Fact]
+    public async Task A_spoiled_sheet_is_voided_with_its_scan_and_the_cheque_moves_to_the_next_sheet_Q17()
+    {
+        var sheet = await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 1_000), "1405/09/08", [new(Banks.Mellat, _book, IssuedChequeKind.Current, 1_000)]),
+            CancellationToken.None);
+        var chequeId = (await _payments.GetAsync(sheet.Value, CancellationToken.None))!.Instruments![0].Id;
+        var uow = new InMemoryUnitOfWork(_db);
+        var instruments = new InMemoryInstrumentRepository(_db);
+        await uow.ExecuteAsync(async ct => { var c = (await instruments.GetAsync(chequeId, ct))!; c.ConfirmSayadRegistration(DateTimeOffset.UtcNow, "t"); await instruments.SaveAsync(c, ct); return 0; },
+            CancellationToken.None);
+        var printing = new ChequePrintUseCases(uow, instruments, new InMemoryPaymentRepository(_db), new InMemoryChequeBookRepository(_db), new InMemoryChequeFormatRepository(_db),
+            new InMemoryChequePrintRepository(_db), new InMemoryChequeSheetVoidRepository(_db), _banks, _reference, new InMemoryIdempotencyStore(_db), new User(), new Clock("1405/09/08"));
+        Assert.Equal(1, (await printing.RecordAsync(Key(), chequeId, null, CancellationToken.None)).Value);
+
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+        Assert.Equal("ChequeSheet.ScanRequired", (await printing.VoidSheetAsync(Key(), chequeId, "کاغذ گیر کرد", null, [], null, CancellationToken.None)).ErrorCode);
+        Assert.Equal("ChequeSheet.VoidReasonRequired", (await printing.VoidSheetAsync(Key(), chequeId, " ", "s.jpg", jpeg, null, CancellationToken.None)).ErrorCode);
+        var moved = await printing.VoidSheetAsync(Key(), chequeId, "کاغذ گیر کرد و برگ پاره شد", "C:\\scans\\void.jpg", jpeg, null, CancellationToken.None);
+        Assert.True(moved.IsSuccess, moved.ErrorCode);
+        Assert.Equal("100101", moved.Value);
+
+        var data = (await printing.GetAsync(chequeId, CancellationToken.None))!;
+        Assert.Equal("100101", data.Number);
+        var v = Assert.Single(data.Voids!);
+        Assert.Equal(("100100", "100101", "void.jpg"), (v.VoidedNumber, v.NewNumber, v.FileName));
+        Assert.Equal(jpeg, (await printing.GetVoidScanAsync(v.Id, CancellationToken.None))!.Value.Data);
+        var cheque = (await uow.ExecuteAsync(ct => instruments.GetAsync(chequeId, ct), CancellationToken.None))!;
+        Assert.Null(cheque.SayadRegistration); // the new sheet has its own Sayad number
+        var book = (await uow.ExecuteAsync(ct => new InMemoryChequeBookRepository(_db).ListAsync(Banks.Mellat, true, ct), CancellationToken.None)).Single(b => b.Id == _book);
+        Assert.Equal(SheetUse.Voided, book.UsedSheets[100100]);
+        // The first print on the new sheet needs no reason; the voided sheet is never used again.
+        Assert.Equal(2, (await printing.RecordAsync(Key(), chequeId, null, CancellationToken.None)).Value);
+        Assert.Equal("ChequeBook.SheetAlreadyUsed", (await printing.VoidSheetAsync(Key(), chequeId, "دوباره", "s.jpg", jpeg, 100100, CancellationToken.None)).ErrorCode);
     }
 
     [Fact]
