@@ -1580,3 +1580,52 @@ def test_a_row_added_to_the_voucher_template_has_its_own_title(db):
                     c.execute(add, bad)
         c.execute("DELETE FROM cashflow.voucher_template_row WHERE ledger_account_code = '3105'")
         c.commit()
+
+
+def test_the_card_methods_the_transfer_kind_and_the_beneficiary_card(db):
+    # 059 and 060 (owner's report no. 3 on the cloud treasury, 30 Nov 2026, items 4–6): «بانک به کارت» and «صندوق به کارت» go to the
+    # beneficiary's card like card to card; a transfer says Paya, Satna, Pol or internal; card to card may name the company's card; a
+    # beneficiary keeps a 16-digit card that no other entry has.
+    add = """INSERT INTO requests.payment_request (fiscal_year, id, number, request_date, requester_id, requester_name, beneficiary_id,
+                 beneficiary_detail_code, beneficiary_name, purpose_group_id, purpose_group_name, purpose, amount, currency, method, priority,
+                 transfer_account, card_number, pay_from_kind, pay_from_id, transfer_kind, source_card, state, recorded_by, payment_set_by)
+             VALUES (1405, %s, %s, '2026-11-30', %s, 'الف', %s, '300200', 'ب', %s, 'خرید', 'خرید', 1000, 'IRR', %s, 1, %s, %s, %s, %s, %s, %s,
+                     'PendingApproval', 'test', 'treasurer')"""
+    card = "6037991234567893"
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE requests_svc")
+        number = iter(range(9101, 9200))
+
+        def request(method, transfer=None, to_card=None, from_kind=None, from_id=None, kind=None, source=None):
+            c.execute(add, (uuid.uuid4(), next(number), uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), method, transfer, to_card, from_kind, from_id, kind, source))
+
+        request("BankToCard", to_card=card, from_kind="BankAccount", from_id=uuid.uuid4())
+        request("CashDeskToCard", to_card=card, from_kind="CashDesk", from_id=uuid.uuid4())
+        request("CardToCard", to_card=card, from_kind="BankAccount", from_id=uuid.uuid4(), source="5022291234567897")
+        request("Transfer", transfer="IR460120000000003123456789", kind="Satna")
+        request("Transfer", transfer="IR460120000000003123456789")  # set before 060: no kind
+        for bad in (
+            lambda: request("BankToCard"),                                                          # no card
+            lambda: request("Cash", to_card=card),                                                 # a card on another method
+            lambda: request("Cash", kind="Paya"),                                                  # a kind on another method
+            lambda: request("Transfer", transfer="IR460120000000003123456789", kind="Swift"),      # known kinds only
+            lambda: request("BankToCard", to_card=card, source="5022291234567897"),                # a company card on card to card only
+            lambda: request("CardToCard", to_card=card, source="5022291234567897"),                # with the account it belongs to
+            lambda: request("CardToCard", to_card=card, from_kind="BankAccount", from_id=uuid.uuid4(), source="5022"),  # 16 digits
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                with c.transaction():
+                    bad()
+        c.commit()
+
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE reference_svc")
+        add_party = """INSERT INTO reference.beneficiary (id, detail_code, legal_name, card_number) VALUES (%s, %s, 'آزمایشی', %s)"""
+        c.execute(add_party, (uuid.uuid4(), "97" + uuid.uuid4().hex[:6], card))
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            with c.transaction():
+                c.execute(add_party, (uuid.uuid4(), "97" + uuid.uuid4().hex[:6], card))
+        with pytest.raises(psycopg.errors.CheckViolation):
+            with c.transaction():
+                c.execute(add_party, (uuid.uuid4(), "97" + uuid.uuid4().hex[:6], "6037-9912"))
+        c.commit()

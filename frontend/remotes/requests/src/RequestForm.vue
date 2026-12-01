@@ -29,7 +29,7 @@
  * - item 7: the bar at the top shows the request's number, date and state in every state («شماره ... پس از ثبت» on a new form).
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { addJalaliDays, amountInWords, cardNumberHint, createApi, f2Target, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
+import { addJalaliDays, amountInWords, cardNumberHint, createApi, toPersianDigits, f2Target, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import ComboInput from '@treasury/ui-kit/ComboInput.vue'
 import ShebaInput from '@treasury/ui-kit/ShebaInput.vue'
@@ -61,6 +61,7 @@ const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
 const fa = computed(() => props.locale === 'fa')
 const num = (n: number) => (fa.value ? n.toLocaleString('fa-IR', { useGrouping: false }) : String(n))
+const digits = (text: string) => (fa.value ? toPersianDigits(text) : text)
 const L = useLookups(api)
 
 /** A new form has no payment method: the treasurer chooses it in «نحوه پرداخت» (owner, 29 Nov 2026). */
@@ -186,8 +187,8 @@ const cardText = (c: string | null | undefined) => (c ? c.replace(/(.{4})(?!$)/g
 const missingBank = computed(() => {
   if (!form.beneficiaryId || isOwn.value) return ''
   const b = beneficiary.value
-  if (isCard.value && !b?.cardNumber) return t('شمارهٔ کارت ذینفع در اطلاعات پایه ثبت نشده است.', "The beneficiary's card number is not in Basic Information.")
-  if (form.method === 'Transfer' && form.transferKind !== 'Internal' && !b?.sheba) return t('شمارهٔ شبای ذینفع در اطلاعات پایه ثبت نشده است.', "The beneficiary's Sheba is not in Basic Information.")
+  if (isCard.value && !b?.cardNumber && !form.cardNumber.trim()) return t('شمارهٔ کارت ذینفع در اطلاعات پایه ثبت نشده است.', "The beneficiary's card number is not in Basic Information.")
+  if (form.method === 'Transfer' && form.transferKind !== 'Internal' && !b?.sheba && !form.transferAccount.trim()) return t('شمارهٔ شبای ذینفع در اطلاعات پایه ثبت نشده است.', "The beneficiary's Sheba is not in Basic Information.")
   return ''
 })
 /** The beneficiary's Sheba (transfer) or card (card methods) is filled in from Basic Information; `force` replaces what is typed. */
@@ -516,12 +517,12 @@ onMounted(async () => {
     <div class="tr-head" role="status">
       <template v-if="editing">
         <span>{{ t('درخواست وجه شمارهٔ', 'Payment request no.') }} <strong class="num">{{ num(editing.number) }}</strong></span>
-        <span>{{ t('تاریخ', 'Date') }} <strong class="num" dir="ltr">{{ editing.date }}</strong></span>
+        <span>{{ t('تاریخ', 'Date') }} <strong class="num" dir="ltr">{{ digits(editing.date) }}</strong></span>
         <span :class="['tr-state', editing.state]">{{ stateName(editing.state) }}</span>
       </template>
       <template v-else>
         <span>{{ t('درخواست وجه جدید', 'New payment request') }} <small>{{ t('(شماره پس از ثبت داده می‌شود)', '(numbered when saved)') }}</small></span>
-        <span>{{ t('تاریخ', 'Date') }} <strong class="num" dir="ltr">{{ form.date }}</strong></span>
+        <span>{{ t('تاریخ', 'Date') }} <strong class="num" dir="ltr">{{ digits(form.date) }}</strong></span>
         <span class="tr-state New">{{ t('در دست تکمیل', 'Being filled in') }}</span>
       </template>
     </div>
