@@ -11,9 +11,13 @@
  * - «IR» is fixed in front of the Sheba number and the 24 digits are typed after it.
  * - A refused save says why beside the save button and frames the field in red.
  * - Ctrl+Enter saves, Esc cancels.
+ * - Owner's report no. 3 on the cloud treasury (30 Nov 2026): bank, branch, account number and Sheba are optional (item 3; they are asked
+ *   for when a payment needs them — the payment forms open this form with F4, `focus="bank"`); the beneficiary's bank card number, 16
+ *   digits (item 6); the same national code or ID, account number, Sheba, card or postal code as another entry is refused (items 8, 12).
  */
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { createApi } from './api'
+import { cardNumberHint } from './format'
 import { translate } from './i18n'
 import type { Locale } from './format'
 import { PartyRoles, typeChoices, type DetailType } from './parties'
@@ -25,6 +29,7 @@ export interface Party {
   accountNumber: string | null; sheba: string | null; phone: string | null; isActive: boolean; isInUse: boolean; version: number
   kind: 'Natural' | 'Legal' | null; nationalId: string | null; postalAddress: string | null; postalCode: string | null
   isBeneficiary: boolean; isObligor: boolean; isGuarantor: boolean; mobile: string | null; phoneAreaCode: string | null
+  cardNumber?: string | null
 }
 type Group = 'isBeneficiary' | 'isObligor' | 'isGuarantor'
 interface Detail { code: string; name: string; type: string | null; isActive: boolean }
@@ -36,7 +41,11 @@ const props = withDefaults(defineProps<{
   editing?: Party | null
   /** The groups ticked on a new entry (an F2 from the obligor box: obligor). */
   groups?: Partial<Record<Group, boolean>>
-}>(), { apiBase: '', locale: 'fa', token: undefined, editing: null, groups: () => ({ isBeneficiary: true }) })
+  /** A new entry filled in beforehand (report no. 3, item 2: «خودم» — the requester's own تفصیل). */
+  preset?: { detailCode: string; legalName?: string } | null
+  /** 'bank': the cursor starts in the bank details (F4 from a payment that needs them, report no. 3, item 3). */
+  focus?: 'bank' | null
+}>(), { apiBase: '', locale: 'fa', token: undefined, editing: null, groups: () => ({ isBeneficiary: true }), preset: null, focus: null })
 const emit = defineEmits<{ saved: [id: string, name: string]; cancel: [] }>()
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const fa = computed(() => props.locale === 'fa')
@@ -62,10 +71,12 @@ const b = props.editing
 const form = reactive({
   isBeneficiary: b ? b.isBeneficiary : !!props.groups.isBeneficiary, isObligor: b ? b.isObligor : !!props.groups.isObligor,
   isGuarantor: b ? b.isGuarantor : !!props.groups.isGuarantor,
-  detailCode: b?.detailCode ?? '', legalName: b?.legalName ?? '', bankId: b?.bankId ?? '', branchName: b?.branchName ?? '',
+  detailCode: b?.detailCode ?? props.preset?.detailCode ?? '', legalName: b?.legalName ?? props.preset?.legalName ?? '', bankId: b?.bankId ?? '', branchName: b?.branchName ?? '',
   accountNumber: b?.accountNumber ?? '', sheba: b?.sheba ?? '', areaCode: b?.phoneAreaCode ?? '', phone: b?.phone ?? '', mobile: b?.mobile ?? '',
   kind: (b?.kind ?? 'Natural') as 'Natural' | 'Legal', nationalId: b?.nationalId ?? '', postalAddress: b?.postalAddress ?? '', postalCode: b?.postalCode ?? '',
+  cardNumber: b?.cardNumber ?? '',
 })
+const cardHint = computed(() => cardNumberHint(form.cardNumber, props.locale))
 
 /** Which field each refusal is about. */
 const fieldOf: Record<string, string> = {
@@ -77,6 +88,8 @@ const fieldOf: Record<string, string> = {
   'Beneficiary.BankRequired': 'bank', 'Beneficiary.BankNotFound': 'bank', 'Beneficiary.BankInactive': 'bank', 'Beneficiary.AccountNumberInvalid': 'account',
   'Beneficiary.ShebaInvalid': 'sheba', 'Beneficiary.ShebaCheckDigits': 'sheba', 'Beneficiary.ShebaRequired': 'sheba',
   'Beneficiary.BranchRequired': 'branch', 'Beneficiary.AccountNumberRequired': 'account',
+  'Beneficiary.NationalIdTaken': 'national', 'Beneficiary.PostalCodeTaken': 'postal', 'Beneficiary.AccountNumberTaken': 'account',
+  'Beneficiary.ShebaTaken': 'sheba', 'Beneficiary.CardNumberInvalid': 'card', 'Beneficiary.CardNumberTaken': 'card',
   'Beneficiary.AreaCodeInvalid': 'area', 'Beneficiary.PhoneInvalid': 'phone', 'Beneficiary.MobileInvalid': 'mobile',
 }
 function fail(code: string) {
@@ -122,7 +135,7 @@ async function save() {
   const body = {
     isBeneficiary: form.isBeneficiary, isObligor: form.isObligor, isGuarantor: form.isGuarantor,
     detailCode: form.detailCode, legalName: form.legalName || null, bankId: form.bankId || null, branchName: form.branchName || null,
-    accountNumber: form.accountNumber || null, sheba: form.sheba || null,
+    accountNumber: form.accountNumber || null, sheba: form.sheba || null, cardNumber: form.cardNumber || null,
     phoneAreaCode: form.areaCode || null, phone: form.phone || null, mobile: form.mobile || null,
     kind: form.kind, nationalId: form.nationalId || null, postalAddress: form.postalAddress || null, postalCode: form.postalCode || null,
   }
@@ -148,7 +161,7 @@ onMounted(async () => {
   if (y.ok) detailTypes.value = y.value
   void searchDetails('')
   await nextTick()
-  root.value?.querySelector<HTMLElement>('input')?.focus()
+  root.value?.querySelector<HTMLElement>(props.focus === 'bank' ? '.bank-start input' : 'input')?.focus()
 })
 </script>
 
@@ -182,15 +195,19 @@ onMounted(async () => {
       </label>
       <label :class="['wide', { bad: wrong === 'address' }]">{{ t('نشانی پستی', 'Postal address') }}<input v-model="form.postalAddress" maxlength="300" /></label>
       <label :class="{ bad: wrong === 'postal' }">{{ t('کد پستی (۱۰ رقم)', 'Postal code (10 digits)') }}<input v-model="form.postalCode" dir="ltr" inputmode="numeric" maxlength="11" /></label>
-      <!-- Owner's report no. 2 on the cloud treasury, item 8: bank, branch, account number and Sheba are required of a beneficiary
-           (ticked «ذینفع»); an obligor or guarantor only may leave them empty. -->
-      <label :class="{ req: form.isBeneficiary, bad: wrong === 'bank' }">{{ t('نام بانک', 'Bank') }}<SearchSelect v-model="form.bankId" :options="bankChoices" :required="form.isBeneficiary" :empty-label="t('ندارد', 'None')" :aria-label="t('نام بانک', 'Bank')" /></label>
-      <label :class="{ req: form.isBeneficiary, bad: wrong === 'branch' }">{{ t('نام شعبه', 'Branch') }}<input v-model="form.branchName" maxlength="100" /></label>
-      <label :class="{ req: form.isBeneficiary, bad: wrong === 'account' }">{{ t('شماره حساب', 'Account number') }}<input v-model="form.accountNumber" dir="ltr" maxlength="40" /></label>
-      <label :class="['wide', { req: form.isBeneficiary, bad: wrong === 'sheba' }]">{{ t('شماره شبا (۲۴ رقم پس از IR)', 'Sheba (24 digits after IR)') }}
+      <!-- Owner's report no. 3 on the cloud treasury, item 3: the bank details are optional; a payment that needs them asks for them. -->
+      <label :class="['bank-start', { bad: wrong === 'bank' }]">{{ t('نام بانک', 'Bank') }}<SearchSelect v-model="form.bankId" :options="bankChoices" :empty-label="t('ندارد', 'None')" :aria-label="t('نام بانک', 'Bank')" /></label>
+      <label :class="{ bad: wrong === 'branch' }">{{ t('نام شعبه', 'Branch') }}<input v-model="form.branchName" maxlength="100" /></label>
+      <label :class="{ bad: wrong === 'account' }">{{ t('شماره حساب', 'Account number') }}<input v-model="form.accountNumber" dir="ltr" maxlength="40" /></label>
+      <label :class="['wide', { bad: wrong === 'sheba' }]">{{ t('شماره شبا (۲۴ رقم پس از IR)', 'Sheba (24 digits after IR)') }}
         <!-- The shared Sheba box (owner's report no. 6, item 16): «IR» fixed inside the frame, the digits counted under it. -->
         <ShebaInput v-model="form.sheba" :locale="locale" :aria-label="t('شماره شبا', 'Sheba')" />
         <small class="muted">{{ t('وقتی بانک صادرکنندهٔ چک با بانک ذینفع متفاوت است، شبا روی حواله‌کرد چک می‌آید.', "Used on the cheque when the paying bank differs from the beneficiary's bank.") }}</small>
+      </label>
+      <!-- Item 6: «ذینفع میتواند بجای حساب بانکی کارت بانک داشته باشد» — paid card to card, bank to card or cash desk to card. -->
+      <label :class="{ bad: wrong === 'card' }">{{ t('شماره کارت بانکی (۱۶ رقم)', 'Bank card number (16 digits)') }}
+        <input v-model="form.cardNumber" dir="ltr" inputmode="numeric" maxlength="19" placeholder="6037-9912-3456-7893" :aria-label="t('شماره کارت بانکی', 'Bank card number')" />
+        <small v-if="cardHint" :class="cardHint.bad ? 'tr-card-bad' : 'muted'">{{ cardHint.text }}</small>
       </label>
       <label :class="{ bad: wrong === 'area' || wrong === 'phone' }">{{ t('شماره تلفن و پیش‌شماره', 'Phone and area code') }}
         <span class="joined" dir="ltr">

@@ -127,10 +127,30 @@ public sealed class OrganizationUseCaseTests : IDisposable
         Assert.Equal([guarantor.Value], (await _useCases.ListBeneficiariesAsync(true, CancellationToken.None, PartyRoles.Guarantor)).Select(x => x.Id));
 
         // The guarantor also becomes a beneficiary: one person, three groups.
-        var edit = await _useCases.EditBeneficiaryAsync(Key(), guarantor.Value, new("600046", null, mellat, "مرکزی", "0202-66", "IR460120000000003123456789", null,
+        var edit = await _useCases.EditBeneficiaryAsync(Key(), guarantor.Value, new("600046", null, mellat, "مرکزی", "0202-66", "IR050170000000123456789012", null,
             BeneficiaryKind.Natural, "0084575948", IsBeneficiary: true, IsObligor: true, IsGuarantor: true), 1, CancellationToken.None);
         Assert.True(edit.IsSuccess, edit.ErrorCode);
         Assert.Equal(2, (await _useCases.ListBeneficiariesAsync(true, CancellationToken.None, PartyRoles.Beneficiary)).Count);
+    }
+
+    // Owner's report no. 3 on the cloud treasury (30 Nov 2026), items 3, 6, 8 and 12.
+    [Fact]
+    public async Task A_person_is_defined_once_with_an_optional_bank_and_card_cloud_report_3()
+    {
+        var mellat = (await _catalogue.AddAsync(new(Key(), CatalogueKind.Bank, "بانک ملت"), CancellationToken.None)).Value;
+        var first = await _useCases.AddBeneficiaryAsync(Key(), new("111078", null, null, null, null, null, null,
+            BeneficiaryKind.Natural, "0084575948", CardNumber: "6037991234567893"), CancellationToken.None);
+        Assert.True(first.IsSuccess, first.ErrorCode);
+        Assert.Equal("6037991234567893", (await _useCases.ListBeneficiariesAsync(true, CancellationToken.None)).Single().CardNumber);
+
+        Assert.Equal("Beneficiary.NationalIdTaken", (await _useCases.AddBeneficiaryAsync(Key(), new("300010", null, null, null, null, null, null,
+            BeneficiaryKind.Natural, "0084575948"), CancellationToken.None)).ErrorCode);
+        Assert.Equal("Beneficiary.CardNumberTaken", (await _useCases.AddBeneficiaryAsync(Key(), new("300010", null, mellat, null, "77", null, null,
+            BeneficiaryKind.Natural, "0499370899", CardNumber: "6037-9912-3456-7893"), CancellationToken.None)).ErrorCode);
+
+        var requester = await _useCases.AddRequesterAsync(Key(), new(null, "600046", null, "770100"), CancellationToken.None);
+        Assert.True(requester.IsSuccess, requester.ErrorCode);
+        Assert.Equal("Requester.PersonTaken", (await _useCases.AddRequesterAsync(Key(), new(null, "600046", null, "770100"), CancellationToken.None)).ErrorCode);
     }
 
     [Fact]

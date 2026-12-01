@@ -26,7 +26,8 @@ public sealed record RequesterForm(int? Number, string? PersonDetailCode, Guid? 
 public sealed record BeneficiaryForm(
     string DetailCode, string? LegalName, Guid? BankId, string? BranchName, string? AccountNumber, string? Sheba, string? Phone,
     BeneficiaryKind Kind = BeneficiaryKind.Natural, string? NationalId = null, string? PostalAddress = null, string? PostalCode = null,
-    bool? IsBeneficiary = null, bool IsObligor = false, bool IsGuarantor = false, string? Mobile = null, string? PhoneAreaCode = null)
+    bool? IsBeneficiary = null, bool IsObligor = false, bool IsGuarantor = false, string? Mobile = null, string? PhoneAreaCode = null,
+    string? CardNumber = null)
 {
     public BeneficiaryIdentity Identity => new(Kind, NationalId, PostalAddress, PostalCode);
 
@@ -56,7 +57,8 @@ public sealed record RequesterView(
 public sealed record BeneficiaryView(
     Guid Id, string DetailCode, string? DetailName, string LegalName, Guid? BankId, string? BranchName, string? AccountNumber, string? Sheba, string? Phone,
     bool IsActive, bool IsInUse, long Version, BeneficiaryKind? Kind = null, string? NationalId = null, string? PostalAddress = null, string? PostalCode = null,
-    bool IsBeneficiary = true, bool IsObligor = false, bool IsGuarantor = false, string? Mobile = null, string? PhoneAreaCode = null);
+    bool IsBeneficiary = true, bool IsObligor = false, bool IsGuarantor = false, string? Mobile = null, string? PhoneAreaCode = null,
+    string? CardNumber = null);
 
 /// <summary>
 /// Departments (manual item 12), requesters (13) and beneficiaries (14). Each write is one command in one transaction on one
@@ -143,6 +145,8 @@ public sealed class OrganizationUseCases(
                 return Result<Guid>.Fail("Requester.NumberTaken", $"Requester number {requester.Number} is already used.");
             }
 
+            requester.CheckNotDuplicateOf(await organization.ListRequestersAsync(null, includeInactive: true, ct).ConfigureAwait(false));
+
             await organization.AddRequesterAsync(requester, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(requester.Id);
         }, cancellationToken);
@@ -159,6 +163,8 @@ public sealed class OrganizationUseCases(
             {
                 return Result<Guid>.Fail("Requester.NumberTaken", $"Requester number {requester.Number} is already used.");
             }
+
+            requester.CheckNotDuplicateOf(await organization.ListRequestersAsync(null, includeInactive: true, ct).ConfigureAwait(false));
 
             await organization.SaveRequesterAsync(requester, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(requester.Id);
@@ -205,6 +211,8 @@ public sealed class OrganizationUseCases(
                 return Result<Guid>.Fail("Beneficiary.DetailTaken", $"تفصیل {beneficiary.DetailCode} is already a beneficiary.");
             }
 
+            beneficiary.CheckNotDuplicateOf(await organization.ListBeneficiariesAsync(includeInactive: true, ct).ConfigureAwait(false));
+
             await organization.AddBeneficiaryAsync(beneficiary, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(beneficiary.Id);
         }, cancellationToken).ConfigureAwait(false);
@@ -227,6 +235,8 @@ public sealed class OrganizationUseCases(
             {
                 return Result<Guid>.Fail("Beneficiary.DetailTaken", $"تفصیل {beneficiary.DetailCode} is already a beneficiary.");
             }
+
+            beneficiary.CheckNotDuplicateOf(await organization.ListBeneficiariesAsync(includeInactive: true, ct).ConfigureAwait(false));
 
             await organization.SaveBeneficiaryAsync(beneficiary, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(beneficiary.Id);
@@ -306,7 +316,7 @@ public sealed class OrganizationUseCases(
                 var detail = await ledger.DetailAsync(b.DetailCode, ct).ConfigureAwait(false);
                 list.Add(new(b.Id, b.DetailCode, detail?.Name, b.LegalName, b.Bank.BankId, b.Bank.BranchName, b.Bank.AccountNumber, b.Bank.Sheba, b.Phone, b.IsActive, b.IsInUse, b.Version,
                     b.Identity?.Kind, b.Identity?.NationalId, b.Identity?.PostalAddress, b.Identity?.PostalCode,
-                    b.Is(PartyRoles.Beneficiary), b.Is(PartyRoles.Obligor), b.Is(PartyRoles.Guarantor), b.Mobile, b.PhoneAreaCode));
+                    b.Is(PartyRoles.Beneficiary), b.Is(PartyRoles.Obligor), b.Is(PartyRoles.Guarantor), b.Mobile, b.PhoneAreaCode, b.Bank.CardNumber));
             }
 
             return list;
@@ -368,7 +378,7 @@ public sealed class OrganizationUseCases(
     private async Task<(DetailFact? Detail, CatalogueItem? Bank, BeneficiaryBank Form)> BeneficiaryFactsAsync(BeneficiaryForm form, CancellationToken ct)
     {
         var bank = form.BankId is { } id && id != Guid.Empty ? await catalogue.GetAsync(id, ct).ConfigureAwait(false) : null;
-        return (await DetailAsync(form.DetailCode, ct).ConfigureAwait(false), bank, new BeneficiaryBank(form.BankId, form.BranchName, form.AccountNumber, form.Sheba));
+        return (await DetailAsync(form.DetailCode, ct).ConfigureAwait(false), bank, new BeneficiaryBank(form.BankId, form.BranchName, form.AccountNumber, form.Sheba, form.CardNumber));
     }
 
     /// <summary>The beneficiary's bank becomes "in use" in the bank list (own command, before the beneficiary's transaction).</summary>

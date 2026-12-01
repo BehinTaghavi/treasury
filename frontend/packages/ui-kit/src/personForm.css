@@ -19,3 +19,4 @@ button:disabled { opacity: .5; cursor: default; }
 label.bad > input, label.bad .joined input, label.bad :deep(input) { border-color: #b42318; box-shadow: 0 0 0 2px #f5c2c2; }
 label.bad { color: #8a1c1c; }
 @media (max-width: 720px) { .wide { grid-column: auto; } }
+.tr-card-bad { color: #b42318; font-size: .78rem; }

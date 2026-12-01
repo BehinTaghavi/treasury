@@ -46,11 +46,12 @@ const shown = computed(() => {
   const q = searchKey(search.value)
   const inGroup = groupFilter.value ? beneficiaries.value.filter(b => b[groupFilter.value as Group]) : beneficiaries.value
   return q
-    ? inGroup.filter(b => [b.legalName, b.detailName ?? '', b.detailCode, b.accountNumber ?? '', b.sheba ?? '', bankName(b.bankId), b.nationalId ?? '', b.mobile ?? ''].some(f => searchKey(f).includes(q)))
+    ? inGroup.filter(b => [b.legalName, b.detailName ?? '', b.detailCode, b.accountNumber ?? '', b.sheba ?? '', b.cardNumber ?? '', bankName(b.bankId), b.nationalId ?? '', b.mobile ?? ''].some(f => searchKey(f).includes(q)))
     : inGroup
 })
 /** IR + 24 digits written in groups of four, as on bank papers. */
 const shebaText = (s: string | null) => (s ? s.replace(/(.{4})/g, '$1 ').trim() : '')
+const cardText = (c: string | null | undefined) => (c ? c.replace(/(.{4})(?!$)/g, '$1-') : '')
 const phoneText = (b: Beneficiary) => [b.phoneAreaCode, b.phone].filter(Boolean).join('-')
 
 async function load() {
@@ -102,13 +103,13 @@ onMounted(load)
         <button v-for="g in groups" :key="g.key" type="button" :class="{ active: groupFilter === g.key }" @click="groupFilter = g.key">
           {{ fa ? g.many[0] : g.many[1] }} ({{ num(countOf(g.key)) }})</button>
       </div>
-      <label>{{ t('جستجو (نام، تفصیل، کد ملی، حساب، شبا، بانک، موبایل)', 'Search (name, detail, national code, account, Sheba, bank, mobile)') }}<input v-model="search" type="search" autocomplete="off" /></label>
+      <label>{{ t('جستجو (نام، تفصیل، کد ملی، حساب، شبا، کارت، بانک، موبایل)', 'Search (name, detail, national code, account, Sheba, card, bank, mobile)') }}<input v-model="search" type="search" autocomplete="off" /></label>
       <button type="button" class="tr-secondary" :disabled="!search" @click="search = ''">{{ t('نمایش همه', 'Show all') }}</button>
       <span class="muted small">{{ t(`${num(shown.length)} از ${num(beneficiaries.length)}`, `${shown.length} of ${beneficiaries.length}`) }}</span>
     </div>
     <div style="overflow-x:auto">
       <table class="tr-table">
-        <thead><tr><th>{{ t('نوع', 'Group') }}</th><th>{{ t('تفصیل', 'Detail') }}</th><th>{{ t('عنوان حقوقی', 'Legal title') }}</th><th>{{ t('کد / شناسه ملی', 'National code / ID') }}</th><th>{{ t('بانک / شعبه', 'Bank / branch') }}</th><th>{{ t('شماره حساب', 'Account') }}</th><th>{{ t('شبا', 'Sheba') }}</th><th>{{ t('تلفن / موبایل', 'Phone / mobile') }}</th><th>{{ t('وضعیت', 'Status') }}</th><th /></tr></thead>
+        <thead><tr><th>{{ t('نوع', 'Group') }}</th><th>{{ t('تفصیل', 'Detail') }}</th><th>{{ t('عنوان حقوقی', 'Legal title') }}</th><th>{{ t('کد / شناسه ملی', 'National code / ID') }}</th><th>{{ t('بانک / شعبه', 'Bank / branch') }}</th><th>{{ t('شماره حساب', 'Account') }}</th><th>{{ t('شبا', 'Sheba') }}</th><th>{{ t('شماره کارت', 'Card') }}</th><th>{{ t('تلفن / موبایل', 'Phone / mobile') }}</th><th>{{ t('وضعیت', 'Status') }}</th><th /></tr></thead>
         <tbody>
           <tr v-for="b in shown" :key="b.id" :class="{ inactive: !b.isActive }">
             <td><span v-for="n in groupNames(b)" :key="n" class="tr-tag">{{ n }}</span></td>
@@ -118,6 +119,7 @@ onMounted(load)
             <td>{{ bankName(b.bankId) }} <small v-if="b.branchName" class="muted">{{ b.branchName }}</small></td>
             <td dir="ltr">{{ b.accountNumber }}</td>
             <td dir="ltr" class="small nowrap">{{ shebaText(b.sheba) }}</td>
+            <td dir="ltr" class="small nowrap">{{ cardText(b.cardNumber) }}</td>
             <td dir="ltr" class="nowrap">{{ phoneText(b) }}<br v-if="phoneText(b) && b.mobile" />{{ b.mobile }}</td>
             <td>{{ b.isActive ? t('فعال', 'Active') : t('غیرفعال', 'Inactive') }} <span v-if="b.isInUse" class="tr-tag">{{ t('در حال استفاده', 'in use') }}</span></td>
             <td class="tr-actions">
@@ -126,7 +128,7 @@ onMounted(load)
               <button v-if="!b.isInUse" type="button" class="tr-link danger" @click="change(b, 'delete')">{{ t('حذف', 'Delete') }}</button>
             </td>
           </tr>
-          <tr v-if="!shown.length"><td colspan="10" class="muted">{{ beneficiaries.length ? t('موردی پیدا نشد.', 'Nothing found.') : t('هنوز کسی تعریف نشده است؛ با دکمهٔ «جدید» شروع کنید.', 'Nobody yet; start with «New».') }}</td></tr>
+          <tr v-if="!shown.length"><td colspan="11" class="muted">{{ beneficiaries.length ? t('موردی پیدا نشد.', 'Nothing found.') : t('هنوز کسی تعریف نشده است؛ با دکمهٔ «جدید» شروع کنید.', 'Nobody yet; start with «New».') }}</td></tr>
         </tbody>
       </table>
     </div>
