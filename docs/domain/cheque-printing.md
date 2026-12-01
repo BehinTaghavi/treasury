@@ -1,7 +1,7 @@
 # Cheque types and cheque printing — proposal
 
 > Farsi version: [cheque-printing.fa.md](cheque-printing.fa.md). Keep both in step when either changes.
-> Status: **proposal; Q12–Q14 answered on 1 Dec 2026, Q15–Q18 waiting** (below). Built in Phase E, after opening balances.
+> Status: **Q12–Q18 all answered on 1 Dec 2026** (below); to be built next. Built in Phase E, after opening balances.
 
 The owner asked (14 Nov 2026): if one bank can have different types of cheques, what has to change; and how the scan of each
 type is used to place the variable fields (date, date in words, purpose, amount, amount in words, fixed texts such as
@@ -91,8 +91,8 @@ show how a long payee name or amount fits; **test print** on plain A4 with the c
 |---|---|---|
 | Q12 | Do we need types shared by **all accounts of one bank** (scope "bank"), or are standard + per-account types enough? | **Answered 1 Dec 2026:** one standard (shared) design for every bank for now; the treasurer or his colleagues must be able to prepare other cheque sizes and designs for particular banks when needed («سایر اندازه های چک را برای بانکهای مختلف در صورت لزوم تهیه کنند»). So: standard + bank scope (+ the per-account types already built), all edited on the layout screen. |
 | Q13 | Which fields are printed on Iran Nazho's cheques today? A scan of a **filled-in** cheque would settle it. | **Answered 1 Dec 2026: the list of section 3 is right** («کاملا صحیح است»). A blank Sayad cheque of Bank Tejarat was received (kept outside the repository: it shows the company's account). **«بابت» is the purpose written on the payment sheet** and comes from that payment form. |
-| Q14 | Which fixed texts and options do you use (غیرقابل انتقال، حامل، بدون خط، قابل پرداخت به ذینفع اول، واریز به حساب)? Chosen per cheque, or default per purpose group? | **Answered 1 Dec 2026: the texts are right**; they are offered in a list to the user who issues the cheque (chosen per cheque). |
-| Q15 | Amount in words in **ریال** or **تومان**, ending with «تمام»? | ریال … تمام |
-| Q16 | Which printer, and how is the cheque fed (single sheet, envelope feeder, centre or edge)? | Calibrated once per printer |
-| Q17 | Who may reprint a cheque, and must a reason be given? | Treasury users with print permission; reason required; every print logged |
-| Q18 | Are cheques ever printed in English (foreign-currency accounts, Gregorian date)? | Only for foreign-currency accounts |
+| Q14 | Which fixed texts and options do you use (غیرقابل انتقال، حامل، بدون خط، قابل پرداخت به ذینفع اول، واریز به حساب)? Chosen per cheque, or default per purpose group? | **Answered 1 Dec 2026: the texts are right**; they are offered in a list to the user who issues the cheque (chosen per cheque). Because of the country's bureaucracy the list is **editable and new texts can be added** (a list of Basic Information). |
+| Q15 | Amount in words in **ریال** or **تومان**, ending with «تمام»? | **Answered 1 Dec 2026:** the user chooses Rial or Toman; **Rial by default** (a change of the currency unit is expected soon). |
+| Q16 | Which printer, and how is the cheque fed (single sheet, envelope feeder, centre or edge)? | **Answered 1 Dec 2026: an HP printer with an envelope feeder.** Calibrated once per printer (as proposed). |
+| Q17 | Who may reprint a cheque, and must a reason be given? | **Answered 1 Dec 2026:** a cheque that does not print right is **voided**: stamped «باطل شد», its scan archived in the system with the reason (the sheet is not printed again; the next sheet is used). **Every print is logged with the user and the time.** |
+| Q18 | Are cheques ever printed in English (foreign-currency accounts, Gregorian date)? | **Answered 1 Dec 2026: yes.** Built as proposed: Gregorian date and the amount in English on the cheques of foreign-currency accounts. |
