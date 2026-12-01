@@ -1,11 +1,16 @@
 # Runs the Treasury system on this Windows PC with Docker Desktop (test server for the product owner).
-# Called by the double-click files next to it: "Start Treasury.cmd", "Stop Treasury.cmd", "Reset test data.cmd".
+# Called by the double-click files next to it: "Start Treasury.cmd", "Stop Treasury.cmd", "Reset test data.cmd",
+# "Export data.cmd", "Import data.cmd".
 #   start  - builds and starts everything, then opens the browser (first time: 10-20 minutes)
 #   stop   - stops everything; the test data is kept
-#   reset  - deletes all test data (asks first)
+#   reset  - deletes all test data (asks first; a copy is saved first)
+#   export - saves all test data in one file (e.g. to send it to the reviewer, never through GitHub)
+#   import - replaces the test data with the data of such a file (asks first; the data from before is saved first)
 # Passwords are generated once and kept in %LOCALAPPDATA%\Treasury\treasury.env, outside the program folder,
-# so a newer version can be unpacked anywhere and still finds the same data. Written for Windows PowerShell 5.1.
-param([ValidateSet('start', 'stop', 'reset')][string]$Action = 'start')
+# so a newer version can be unpacked anywhere and still finds the same data. The data itself stays in Docker across
+# versions; the data folder %LOCALAPPDATA%\Treasury\data holds the automatic backup made at every start (the newest 10),
+# exported files and files waiting to be imported (deploy/db-init.sh). Written for Windows PowerShell 5.1.
+param([ValidateSet('start', 'stop', 'reset', 'export', 'import')][string]$Action = 'start')
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..'))
@@ -14,6 +19,8 @@ $appData = $env:LOCALAPPDATA
 if (-not $appData) { $appData = $HOME }   # only for testing on Linux/macOS
 $dataDir = [IO.Path]::Combine($appData, 'Treasury')
 $envFile = [IO.Path]::Combine($dataDir, 'treasury.env')
+$dataFolder = [IO.Path]::Combine($dataDir, 'data')
+$apiServices = @('cashflow-api', 'reference-api', 'accounts-api', 'requests-api')
 $address = 'http://localhost:8080'
 
 $onWindows = $env:OS -eq 'Windows_NT'
@@ -139,6 +146,8 @@ function Get-RequiredSettings {
         'KEYCLOAK_ADMIN_PASSWORD' = (New-Password)
         'GATEWAY_PORT'            = '8080'
         'GATEWAY_ADDRESS'         = '127.0.0.1'
+        # Backups, exports and imports (deploy/db-init.sh). Forward slashes: Docker reads them on every Windows version.
+        'TREASURY_DATA_DIR'       = ($dataFolder -replace '\\', '/')
     }
 }
 
@@ -191,9 +200,18 @@ function Start-Treasury {
         if ($version -and -not $version.StartsWith('$Format')) { Say "Version in this folder: $version (shown at the top of the screen)" }
     }
     Say "Folder: $root"
+    $importDir = [IO.Path]::Combine($dataFolder, 'import')
+    New-Item -ItemType Directory -Force -Path $importDir | Out-Null
+    $importing = @(Get-ChildItem -Path $importDir -Filter '*.dump' -File -ErrorAction SilentlyContinue).Count -gt 0
     Say 'Building and starting the Treasury system. The first time this downloads about 2 GB and takes 10-20 minutes...'
     Invoke-Build
+    if ($importing) {
+        # The programs wait for the database step (db-init) only when they start, so they are stopped while it imports.
+        Say 'A data file is waiting to be imported: it is imported now (your data from before is saved first)...'
+        Stop-Apis
+    }
     Start-Containers
+    Show-DatabaseStep
 
     Say 'Waiting for the system to answer...'
     $ready = $false
@@ -216,6 +234,79 @@ function Start-Treasury {
     if ($onWindows) { Start-Process "$address/receipts/" }
 }
 
+function Stop-Apis {
+    $ErrorActionPreference = 'Continue'
+    & docker compose -f $compose --env-file $envFile stop @apiServices *> $null
+}
+
+# What the database step (deploy/db-init.sh) did at this start: import, or a file it set aside.
+function Show-DatabaseStep {
+    $ErrorActionPreference = 'Continue'
+    $log = & docker compose -f $compose --env-file $envFile logs --no-log-prefix --tail 30 db-init 2> $null
+    foreach ($line in $log) {
+        if ("$line" -match '^db-init: (importing|.* imported|.* set aside|the data from before|.* could not)') { Say "$line" }
+    }
+}
+
+function Test-Running {
+    $ErrorActionPreference = 'Continue'
+    $services = & docker compose -f $compose --env-file $envFile ps --status running --services 2> $null
+    return (@($services) -contains 'postgres')
+}
+
+# Writes all test data to one file (pg_dump custom format) in the given folder and returns its full path.
+function Save-Data([string]$folder, [string]$prefix) {
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    $name = $prefix + (Get-Date -Format 'yyyy-MM-dd-HHmm') + '.dump'
+    # Docker's own messages go to the screen (Out-Host), not into the path this function returns.
+    Invoke-Compose @('exec', '-T', 'postgres', 'pg_dump', '-U', 'postgres', '-Fc', '-f', "/tmp/$name", 'treasury') | Out-Host
+    # Copied with a name relative to the folder: a Windows path ("C:\...") could be read as a container name.
+    Push-Location $folder
+    try { Invoke-Compose @('cp', "postgres:/tmp/$name", "./$name") | Out-Host } finally { Pop-Location }
+    Invoke-Compose @('exec', '-T', 'postgres', 'rm', '-f', "/tmp/$name") | Out-Host
+    $file = [IO.Path]::Combine($folder, $name)
+    if (-not (Test-Path $file)) { Fail "The data file was not written to $folder. Take a screenshot of this window and send it to Claude." }
+    return $file
+}
+
+function Export-Treasury {
+    Wait-ForDocker
+    Initialize-Settings
+    if (-not (Test-Running)) { Fail 'The Treasury system is not running. Double-click "Start Treasury" first, then "Export data" again.' }
+    Say 'Saving all test data in one file...'
+    $file = Save-Data ([IO.Path]::Combine($dataFolder, 'export')) 'treasury-'
+    Write-Host ''
+    Write-Host "Saved: $file" -ForegroundColor Green
+    Write-Host 'Send this file to the reviewer privately (e-mail, messenger or USB stick), NEVER through GitHub.'
+    Write-Host 'On his PC it is imported with "Import data" (Windows) or as described in docs\reviewer-run-guide.fa.md, section 8.'
+    if ($onWindows) { Start-Process explorer.exe "/select,`"$file`"" }
+}
+
+function Import-Treasury {
+    Wait-ForDocker
+    Initialize-Settings
+    $source = ''
+    if ($onWindows) {
+        Add-Type -AssemblyName System.Windows.Forms
+        $dialog = New-Object System.Windows.Forms.OpenFileDialog
+        $dialog.Title = 'Choose the Treasury data file to import'
+        $dialog.Filter = 'Treasury data file (*.dump)|*.dump'
+        if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { Write-Host 'Nothing was imported.'; return }
+        $source = $dialog.FileName
+    } else {
+        $source = Read-Host 'Path of the Treasury data file (*.dump)'
+    }
+    if (-not (Test-Path $source)) { Fail "File not found: $source" }
+    Write-Host "This replaces ALL test data in this Treasury system with the data in $([IO.Path]::GetFileName($source))." -ForegroundColor Yellow
+    Write-Host 'The data from before is saved first in the backups folder.' -ForegroundColor Yellow
+    $answer = Read-Host 'Type YES to import'
+    if ($answer -cne 'YES') { Write-Host 'Nothing was imported.'; return }
+    $importDir = [IO.Path]::Combine($dataFolder, 'import')
+    New-Item -ItemType Directory -Force -Path $importDir | Out-Null
+    Copy-Item -Path $source -Destination ([IO.Path]::Combine($importDir, [IO.Path]::GetFileName($source))) -Force
+    Start-Treasury
+}
+
 function Stop-Treasury {
     Wait-ForDocker
     Initialize-Settings
@@ -233,6 +324,11 @@ function Reset-Treasury {
         Write-Host 'Nothing was deleted.'
         return
     }
+    if (Test-Running) {
+        # A last copy, kept apart from the automatic backups (those keep only the newest 10): it can be imported again.
+        $copy = Save-Data ([IO.Path]::Combine($dataFolder, 'backups')) 'before-reset-'
+        Say "A copy of the data was saved first: $copy"
+    }
     Invoke-Compose @('down', '-v')
     Write-Host 'All test data deleted. Use "Start Treasury" to start again with an empty system.' -ForegroundColor Green
 }
@@ -241,4 +337,6 @@ switch ($Action) {
     'start' { Start-Treasury }
     'stop' { Stop-Treasury }
     'reset' { Reset-Treasury }
+    'export' { Export-Treasury }
+    'import' { Import-Treasury }
 }

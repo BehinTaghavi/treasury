@@ -95,7 +95,13 @@ Write it down in plain words (Farsi is fine), with a screenshot if you can.
 |---|---|
 | Start the system | **Start Treasury** |
 | Stop it (frees memory; your test data is kept) | **Stop Treasury** |
-| Delete all test data and begin again empty | **Reset test data** (asks you to type YES first) |
+| Delete all test data and begin again empty | **Reset test data** (asks you to type YES first; a copy is saved first) |
+| **Send your test data to the reviewer** | **Export data** (the system must be running). A folder opens with the file *treasury-<date>.dump*. Send that file to the reviewer **privately** (e-mail, messenger or USB stick), **never through GitHub**. |
+| Load test data from such a file (yours or the reviewer's) | **Import data**: choose the file and type YES. It replaces all test data; the data from before is saved first. |
+
+**Your data is never reset** by a start or a newer version (1 Dec 2026). At every start a backup is made first, in
+*%LOCALAPPDATA%\Treasury\data\backups* (the newest 10 are kept). To go back to one of them, use **Import data** and choose it there.
+GitHub carries only the program, never data: the reviewer sees your data only after he imports the file you sent him.
 
 The system also stops when you shut down the PC. After a restart it starts again by itself once Docker Desktop is running
 (if Docker Desktop is set to start when you sign in to Windows), unless you had stopped it with **Stop Treasury**; then
@@ -118,8 +124,13 @@ Your test data is kept. It is stored inside Docker, not in the folder, and the p
 
 ## For the reviewer (technical)
 `deploy/windows/treasury.ps1` (Windows PowerShell 5.1) wraps `docker compose -f deploy/docker-compose.yml`. Its `.env` lives in
-`%LOCALAPPDATA%\Treasury\treasury.env` with generated passwords and `GATEWAY_ADDRESS=127.0.0.1`. It waits for the API (404 on an
-unknown id) and the shell (200) before opening the browser. `reset` is `down -v`.
+`%LOCALAPPDATA%\Treasury\treasury.env` with generated passwords, `GATEWAY_ADDRESS=127.0.0.1` and `TREASURY_DATA_DIR`
+(`%LOCALAPPDATA%\Treasury\data`, forward slashes; mounted into db-init as `/data`). It waits for the API (404 on an
+unknown id) and the shell (200) before opening the browser. `reset` saves `backups\before-reset-<time>.dump` (pg_dump in the
+postgres container, then `compose cp`) and runs `down -v`. `export` writes `export\treasury-<time>.dump` the same way. `import`
+copies the chosen file to `import\` and runs `start`, which stops the four APIs first so they wait for db-init; `deploy/db-init.sh`
+backs up, restores the file (drop/create database, roles from 000_roles.sql, `pg_restore --single-transaction`), renames it
+`*.imported-<time>` (or `*.refused-<time>`, putting the backup back if the restore failed half-way) and applies the schema.
 `start` runs `compose build` up to 3 times, then `up -d --remove-orphans`. Before that it removes containers named `<12 hex>_treasury-*`
 (left by an interrupted recreate, which makes `up` fail with a name conflict); if `up` still fails it runs `down --remove-orphans`
 (no `-v`, data volume kept) and tries `up` once more. Builds keep downloads in BuildKit cache mounts (`treasury-pnpm-store`,
