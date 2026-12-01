@@ -243,6 +243,12 @@ public sealed class DefaultListTests : IDisposable
         Assert.Equal(DefaultLists.IranCities.Count, await Count(CatalogueKind.City)); // every capital is in the city list too
         Assert.Equal(DefaultLists.Banks.Count, await Count(CatalogueKind.Bank));
         Assert.Equal(4, await Count(CatalogueKind.Reference)); // manual item 8: the fixed references
+        // Owner's answer to Q14 (1 Dec 2026): the five fixed texts of a cheque, editable afterwards.
+        Assert.Equal(DefaultLists.ChequeTexts.Order(StringComparer.Ordinal),
+            (await _useCases.ListAsync(CatalogueKind.ChequeText, null, true, CancellationToken.None)).Select(v => v.Name).Order(StringComparer.Ordinal));
+        var added = await _useCases.AddAsync(new(Guid.NewGuid().ToString(), CatalogueKind.ChequeText, "فقط به حساب ذینفع واریز شود"), CancellationToken.None);
+        Assert.True(added.IsSuccess, added.ErrorCode);
+        Assert.Equal(6, await Count(CatalogueKind.ChequeText));
         Assert.Contains(await _useCases.ListAsync(CatalogueKind.Currency, null, false, CancellationToken.None), v => v.Code == "IRR" && v.Name == "ریال");
     }
 

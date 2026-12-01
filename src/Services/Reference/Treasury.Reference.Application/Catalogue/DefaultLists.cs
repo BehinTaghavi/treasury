@@ -45,6 +45,12 @@ public static class DefaultLists
         "شماره قرارداد", "شماره سفارش فروش", "شماره صورتحساب فروش", "شماره سفارش اسنادی",
     ];
 
+    /// <summary>The fixed texts of a cheque the owner confirmed (answer to Q14, 1 Dec 2026).</summary>
+    public static readonly IReadOnlyList<string> ChequeTexts =
+    [
+        "غیرقابل انتقال", "حامل", "بدون خط", "قابل پرداخت به ذینفع اول", "واریز به حساب",
+    ];
+
     /// <summary>Fills every list that has no entry at all (active or not). Safe to run on every start: idempotency keys are fixed.</summary>
     public static async Task SeedAsync(CatalogueUseCases useCases, CancellationToken cancellationToken)
     {
@@ -91,6 +97,14 @@ public static class DefaultLists
             foreach (var reference in References)
             {
                 await Add(CatalogueKind.Reference, reference).ConfigureAwait(false);
+            }
+        }
+
+        if (await IsEmpty(CatalogueKind.ChequeText).ConfigureAwait(false))
+        {
+            foreach (var text in ChequeTexts)
+            {
+                await Add(CatalogueKind.ChequeText, text).ConfigureAwait(false);
             }
         }
 

@@ -30,8 +30,11 @@ public enum IssuedChequeKind
 
 /// <summary>One cheque on the cheque payment form. Without <paramref name="SheetNumber"/> the book's next unused sheet is taken.</summary>
 /// <param name="RateToRial">Rial per unit for a foreign-currency account (manual: «نرخ ارز … بصورت دستی وارد میشود»).</param>
+/// <param name="Texts">The fixed texts printed on the cheque, chosen from the list of Basic Information (owner's answer to Q14).</param>
+/// <param name="Unit">Rial (default) or Toman for the amount printed on the cheque (owner's answer to Q15).</param>
 public sealed record ChequeLineInput(
-    Guid BankAccountId, Guid ChequeBookId, IssuedChequeKind Kind, decimal Amount, string? DueDate = null, long? SheetNumber = null, decimal? RateToRial = null);
+    Guid BankAccountId, Guid ChequeBookId, IssuedChequeKind Kind, decimal Amount, string? DueDate = null, long? SheetNumber = null, decimal? RateToRial = null,
+    IReadOnlyList<string>? Texts = null, ChequeAmountUnit Unit = ChequeAmountUnit.Rial);
 
 /// <param name="Date">«تاریخ پرداخت» (Jalali text); empty: today.</param>
 public sealed record PayChequesCommand(
@@ -95,7 +98,8 @@ public sealed record PaymentView(
     decimal? RateToRial, int InstrumentCount, string State, string? Note, IReadOnlyList<ReceiptSigner> Signers, NotePaymentTermsView? NoteTerms,
     bool VoucherConfirmed, IReadOnlyList<InstrumentView>? Instruments = null, IReadOnlyList<CollectivePayment>? Collective = null,
     IReadOnlyList<VoucherAdjustment>? Adjustments = null, Guid? BankAccountId = null, string? TransferMethod = null, string? TrackingNumber = null,
-    string? DestinationAccount = null, string? SourceCardNumber = null, IReadOnlyList<Treasury.Cashflow.Application.Receipts.ChequeStatusView>? InstrumentStatuses = null)
+    string? DestinationAccount = null, string? SourceCardNumber = null, IReadOnlyList<Treasury.Cashflow.Application.Receipts.ChequeStatusView>? InstrumentStatuses = null,
+    IReadOnlyList<ChequePrintChoice>? PrintChoices = null)
 {
     /// <param name="statuses">The latest state of each cheque or note of the sheet, for the lists (owner, 30 Nov 2026: «با آخرین وضعیت آنها»).</param>
     public static PaymentView From(Payment p, bool voucherConfirmed, IReadOnlyList<Instrument>? instruments = null,
@@ -105,7 +109,7 @@ public sealed record PaymentView(
         p.Purpose, p.Reference1, p.Reference2, p.DepartmentId, p.RequesterName, p.Currency, p.Total, p.TotalRial, p.CashDeskId, p.Amount?.RateToRial,
         p.InstrumentIds.Count, p.State.ToString(), p.Note, p.Signers, NotePaymentTermsView.From(p.NoteTerms), voucherConfirmed,
         instruments?.Select(i => InstrumentView.From(i)).ToList(), p.Extras.CollectiveList, p.Extras.AdjustmentList, p.BankAccountId, p.Transfer?.Method.ToString(),
-        p.Transfer?.TrackingNumber, p.Transfer?.Destination, p.Transfer?.SourceCardNumber, statuses);
+        p.Transfer?.TrackingNumber, p.Transfer?.Destination, p.Transfer?.SourceCardNumber, statuses, p.PrintChoices);
 }
 
 /// <summary>
@@ -396,6 +400,7 @@ public sealed class PaymentUseCases(
         var user = currentUser.UserId;
         var books = new Dictionary<Guid, ChequeBook>();
         var created = new List<Instrument>();
+        var choices = new List<ChequePrintChoice>();
         foreach (var line in command.Cheques)
         {
             var account = await bankAccounts.GetAsync(line.BankAccountId, ct).ConfigureAwait(false)
@@ -454,13 +459,17 @@ public sealed class PaymentUseCases(
             // The cheque number keeps the leading zeros of the printed serial (owner, 12 Nov 2026).
             cheque.Issue(book.Id, book.SerialText(sheet), date, user);
             created.Add(cheque);
+            if (line.Texts is { Count: > 0 } || line.Unit != ChequeAmountUnit.Rial)
+            {
+                choices.Add(new ChequePrintChoice(cheque.Id, line.Texts ?? [], line.Unit));
+            }
         }
 
         var signers = await reference.FormSignersAsync(ChequePaymentOperation, ct).ConfigureAwait(false);
         var number = preview ? 1 : await payments.NextNumberAsync(date.JalaliYear, PaymentKind.Cheques, ct).ConfigureAwait(false);
         var extras = await ExtrasAsync(command.Collective, command.Adjustments, ct).ConfigureAwait(false);
         var bank = await reference.BeneficiaryBankAsync(request.BeneficiaryDetailCode, ct).ConfigureAwait(false);
-        var payment = Payment.RecordCheques(id, number, header, created, user, _clock.GetUtcNow(), signers, command.SignerIds, extras, bank);
+        var payment = Payment.RecordCheques(id, number, header, created, user, _clock.GetUtcNow(), signers, command.SignerIds, extras, bank, choices);
 
         // Owner's answer to QE3 (29 Nov 2026), old rule R8: a current cheque never makes its account negative; an account with a backup
         // account is topped up from it at delivery (QE4), so the two together must cover it. A post-dated cheque is not checked when

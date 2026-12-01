@@ -24,6 +24,8 @@ public static class Endpoints
         ["cities"] = CatalogueKind.City,
         ["banks"] = CatalogueKind.Bank,
         ["references"] = CatalogueKind.Reference,
+        // Owner's answer to Q14 (1 Dec 2026): the fixed texts printed on a cheque.
+        ["cheque-texts"] = CatalogueKind.ChequeText,
     };
 
     public static void MapCatalogueEndpoints(this IEndpointRouteBuilder app, bool requireAuthorization)

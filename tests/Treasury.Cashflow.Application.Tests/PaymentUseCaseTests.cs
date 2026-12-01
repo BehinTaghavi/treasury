@@ -123,6 +123,18 @@ public sealed class PaymentUseCaseTests : IDisposable
         Assert.True((await Pay("PostDated", "1405/09/10")).IsSuccess);
     }
 
+    // Owner's answers to Q14 and Q15 (1 Dec 2026): the texts and the unit chosen on the form are kept with the sheet for printing.
+    [Fact]
+    public async Task The_texts_and_unit_chosen_for_a_cheque_are_kept_with_the_sheet_Q14_Q15()
+    {
+        var r = await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 1_000), "1405/09/08",
+            [new(Banks.Mellat, _book, IssuedChequeKind.Current, 1_000, Texts: ["غیرقابل انتقال"], Unit: ChequeAmountUnit.Toman)]), CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+        var v = (await _payments.GetAsync(r.Value, CancellationToken.None))!;
+        var c = Assert.Single(v.PrintChoices!);
+        Assert.Equal((v.Instruments![0].Id, ChequeAmountUnit.Toman, "غیرقابل انتقال"), (c.InstrumentId, c.Unit, c.Texts.Single()));
+    }
+
     [Fact]
     public async Task The_voucher_of_a_cheque_sheet_follows_the_owner_table_and_is_confirmed_once()
     {

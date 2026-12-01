@@ -51,6 +51,8 @@ const lists: ListSpec[] = [
   { list: 'currencies', title: ['نوع ارز', 'Currencies'], singular: ['ارز', 'currency'], hasCode: true },
   { list: 'banks', title: ['نام بانک‌ها', 'Bank names'], singular: ['بانک', 'bank'] },
   { list: 'references', title: ['عطف‌ها', 'References'], singular: ['عطف', 'reference'] },
+  // Owner's answer to Q14 (1 Dec 2026): the fixed texts the issuer chooses for each cheque; editable, new ones may be added.
+  { list: 'cheque-texts', title: ['عبارت‌های چاپ روی چک', 'Texts printed on cheques'], singular: ['عبارت', 'text'] },
 ]
 
 const selected = ref(sections[0]!.items[0]!.id)

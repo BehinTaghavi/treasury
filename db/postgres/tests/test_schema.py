@@ -209,6 +209,9 @@ def test_the_scripts_can_run_again_over_data_that_uses_the_newest_states_account
             c.execute(                                                                     # voucher source of 054
                 """INSERT INTO cashflow.voucher (fiscal_year, id, source, source_id, step, operation, voucher_date, lines, total_rial, confirmed_by, confirmed_at)
                    VALUES (1405, %s, 'PettyCash', %s, 0, 'پرداخت تنخواه گردان', '2026-11-29', '[]', 1, 'test', now())""", (uuid.uuid4(), uuid.uuid4()))
+        with psycopg.connect(psycopg.conninfo.make_conninfo(db, dbname=name), autocommit=True) as c:
+            c.execute("SET ROLE reference_svc")                                            # catalogue kind of 062
+            c.execute("""INSERT INTO reference.catalogue_item (id, kind, name, name_key) VALUES (gen_random_uuid(), 'ChequeText', 'غیرقابل انتقال', 'غیرقابلانتقال')""")
         again = subprocess.run([str(HERE / "apply.sh"), name], env=env, capture_output=True, text=True)
         assert again.returncode == 0, again.stderr
         with psycopg.connect(psycopg.conninfo.make_conninfo(db, dbname=name)) as c:

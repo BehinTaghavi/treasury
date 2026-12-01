@@ -27,6 +27,8 @@ export const sections: readonly MenuGroup[] = [
     { id: 'bank-accounts', title: ['حساب‌های بانکی', 'Bank accounts'] },
     // Owner, 14 Nov 2026: cheque types first; cheque books choose from them.
     { id: 'cheque-formats', title: ['انواع چک و چاپ', 'Cheque types and printing'] },
+    // Owner's answer to Q14 (1 Dec 2026): the fixed texts chosen for each cheque, edited here.
+    { id: 'cheque-texts', title: ['عبارت‌های چاپ روی چک', 'Texts printed on cheques'] },
     { id: 'cheque-books', title: ['دسته چک‌ها', 'Cheque books'] },
     // Owner's answer to QE10 (29 Nov 2026): the blank promissory notes the company bought.
     { id: 'blank-notes', title: ['دفتر سفته‌های سفید', 'Blank promissory notes'] },
