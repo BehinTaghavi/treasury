@@ -3,7 +3,7 @@
 #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 # Checked end to end by deploy/smoke-test.sh (also on every pull request, CI job "compose").
 # Every long-running service has "restart: unless-stopped": it comes back by itself after a crash or a reboot of the server
-# (Docker itself starts at boot), unless someone stopped it on purpose ('docker compose stop'). db-init runs once per 'up'.
+# (Docker itself starts at boot), unless someone stopped it on purpose ('docker compose stop'). db-init runs once per 'up' and never resets the data (deploy/db-init.sh).
 # Pilot server on Linux: docs/pilot-server-linux.fa.md.
 name: treasury
 
@@ -52,21 +52,15 @@ services:
       ACCOUNTS_DB_PASSWORD: ${ACCOUNTS_DB_PASSWORD:?set in .env}
       REQUESTS_DB_PASSWORD: ${REQUESTS_DB_PASSWORD:?set in .env}
       FISCAL_YEARS: ${FISCAL_YEARS:-1404:2025-03-21:2026-03-20 1405:2026-03-21:2027-03-20}
+      BACKUPS_TO_KEEP: ${BACKUPS_TO_KEEP:-10}
+    # deploy/db-init.sh keeps the data at every start (owner, 1 Dec 2026): a backup first, then a data file placed in
+    # <data folder>/import if there is one, then the schema of this version. The data folder is on the computer, outside
+    # Docker: deploy/data by default (in .gitignore), or TREASURY_DATA_DIR in .env (the Windows test PC sets it).
     volumes:
       - ../db/postgres:/db:ro
-    entrypoint: ["bash", "-c"]
-    command:
-      - |
-        set -e
-        bash /db/apply.sh treasury
-        psql -v ON_ERROR_STOP=1 -d treasury -c "ALTER ROLE cashflow_svc PASSWORD '$${CASHFLOW_DB_PASSWORD}'"
-        psql -v ON_ERROR_STOP=1 -d treasury -c "ALTER ROLE reference_svc PASSWORD '$${REFERENCE_DB_PASSWORD}'"
-        psql -v ON_ERROR_STOP=1 -d treasury -c "ALTER ROLE accounts_svc PASSWORD '$${ACCOUNTS_DB_PASSWORD}'"
-        psql -v ON_ERROR_STOP=1 -d treasury -c "ALTER ROLE requests_svc PASSWORD '$${REQUESTS_DB_PASSWORD}'"
-        for fy in $${FISCAL_YEARS}; do
-          IFS=: read y s e <<< "$$fy"
-          psql -v ON_ERROR_STOP=1 -d treasury -c "SELECT cashflow.open_fiscal_year($$y, '$$s', '$$e')"
-        done
+      - ./db-init.sh:/db-init.sh:ro
+      - ${TREASURY_DATA_DIR:-./data}:/data
+    entrypoint: ["bash", "/db-init.sh"]
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.4

@@ -17,3 +17,7 @@ deploy/.env
 *.xls
 *.xlsx
 !tests/**/Fixtures/*.xls
+# Data files of the test and pilot servers (backups, exports, imports): test or client data never goes to GitHub.
+deploy/data/
+*.dump
+*.dump.imported-*
