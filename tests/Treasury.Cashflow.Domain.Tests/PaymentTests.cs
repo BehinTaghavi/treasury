@@ -180,6 +180,20 @@ public sealed class PaymentTests
             cardDeposit: new TransferDetails(TransferMethod.CashDeskToCard, "1", "6037991234567890")).Transfer);
     }
 
+    // Owner's answer to QK2 (1 Dec 2026): several cheques — post-dated with different due dates, or current — from one or more accounts,
+    // issued the same day, «که جمع آن برابر درخواست است».
+    [Fact]
+    public void The_cheques_of_a_sheet_make_exactly_what_remains_of_the_request_answer_to_QK2()
+    {
+        var id = Guid.NewGuid();
+        var later = Cheque(id, InstrumentKind.PostDatedCheque, 40_000_000, due: "1405/11/01", number: "000102");
+        var latest = Cheque(id, InstrumentKind.PostDatedCheque, 60_000_000, due: "1405/12/01", number: "000103");
+        Assert.Equal(100_000_000m, Payment.RecordCheques(id, 1, Header(Request("PostDatedCheque")), [later, latest], User, TickedAt).Total);
+        Assert.Equal("Payment.ChequesNotEqualRequest", Code(() => Payment.RecordCheques(id, 1, Header(Request("PostDatedCheque")), [later], User, TickedAt)));
+        // After a cancelled cheque gave its amount back (QE12), the new sheet makes what remains.
+        Assert.Equal(40_000_000m, Payment.RecordCheques(id, 1, Header(Request("PostDatedCheque", paid: 60_000_000)), [later], User, TickedAt).Total);
+    }
+
     // Report no. 3, item 3: the bank details of a beneficiary are optional in Basic Information and asked for when cheques are issued.
     [Fact]
     public void Cheques_are_issued_once_the_beneficiary_has_bank_account_number_and_sheba_cloud_report_3_item_3()

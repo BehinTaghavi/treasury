@@ -413,6 +413,11 @@ public sealed class Payment : AggregateRoot<Guid>
 
         var payment = new Payment(id, PaymentKind.Cheques, number, header, userId, at) { Signers = (signers ?? FormSigners.None).Choose(signerIds) };
         payment.AddInstruments(cheques, header, extras);
+        // Owner's answer to QK2 (1 Dec 2026): a request is paid by cheque in one go — several post-dated cheques with different due dates,
+        // or several current cheques, from one or more of the company's bank accounts, issued the same day — «که جمع آن برابر درخواست است».
+        // So the cheques of one sheet make exactly what remains of the request (all of it, or what a cancelled cheque gave back, QE12).
+        Require(payment.Total == header.Request.Remaining, "Payment.ChequesNotEqualRequest",
+            "The cheques of one sheet add up to exactly what remains to be paid on the request.");
         return payment;
     }
 

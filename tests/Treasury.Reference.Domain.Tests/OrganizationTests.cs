@@ -209,7 +209,7 @@ public sealed class OrganizationTests
     // Items 8 and 12: «کد های ملی، شناسه ملی، شماره حساب بانکی، شماره شبا، کد پستی تکراری نباید ... وجود داشته باشد»; «امکان تعریف
     // ذینفعان / متعهدین / ضامنین و درخواست کنندگان وجه بصورت تکراری نباید فراهم باشد».
     [Fact]
-    public void Two_persons_never_share_a_national_code_account_sheba_card_or_postal_code_cloud_report_3_items_8_12()
+    public void Two_persons_never_share_a_national_code_account_sheba_or_card_cloud_report_3_items_8_12()
     {
         var first = Beneficiary.Register(Guid.NewGuid(), "111078", Facts["111078"], null, FullBank() with { CardNumber = "6037991234567893" }, Mellat, null,
             Person with { PostalCode = "1234567890" });
@@ -222,12 +222,13 @@ public sealed class OrganizationTests
         Assert.Equal("Beneficiary.AccountNumberTaken", Clash(new(Mellat.Id, null, "0101/55", null), other));
         Assert.Equal("Beneficiary.ShebaTaken", Clash(new(null, null, null, "IR460120000000003123456789"), other));
         Assert.Equal("Beneficiary.CardNumberTaken", Clash(new(null, null, null, null, "6037991234567893"), other));
-        Assert.Equal("Beneficiary.PostalCodeTaken", Clash(new(null, null, null, null), other with { PostalCode = "1234567890" }));
 
         // The same account number at another bank is another account; empty fields are never duplicates; an entry is not its own duplicate.
         var tejarat = CatalogueItem.Add(Guid.NewGuid(), CatalogueKind.Bank, "بانک تجارت");
         Beneficiary.Register(Guid.NewGuid(), "300010", Facts["300010"], null, new(tejarat.Id, null, "0101-55", null), tejarat, null, other).CheckNotDuplicateOf([first]);
         Second(new(null, null, null, null), other).CheckNotDuplicateOf([first]);
+        // Answer to QK3: the postal code may repeat (two people at one address).
+        Second(new(null, null, null, null), other with { PostalCode = "1234567890" }).CheckNotDuplicateOf([first]);
         first.CheckNotDuplicateOf([first]);
     }
 

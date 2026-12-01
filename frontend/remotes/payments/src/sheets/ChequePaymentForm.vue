@@ -8,7 +8,8 @@
  * handed to its beneficiary; the sheet can be printed for the signatures.
  * Owner's report no. 3 on the cloud treasury (30 Nov 2026):
  * - item 13: when the amount of a cheque is changed, what is left of the request moves to the next cheque by itself (a new cheque is
- *   added when there is none), and so on down the cheques (`rebalance`);
+ *   added when there is none), and so on down the cheques (`rebalance`); the cheques of a sheet make exactly what remains of the request
+ *   (answer to QK2);
  * - item 3: cheques are issued only once the beneficiary's bank name, account number and Sheba are in Basic Information; the form says
  *   so and F4 opens the beneficiary's form at its bank details.
  */
@@ -109,6 +110,8 @@ function body(): { body: Record<string, unknown> } | { error: string } {
   if (hasCollective.value && !collective.value.length) return { error: 'Payment.CollectiveRequired' }
   if (!normaliseJalali(date.value)) return { error: 'FiscalDate.Invalid' }
   if (!lines.value.length) return { error: 'Payment.NoCheques' }
+  // Owner's answer to QK2: the cheques make exactly what remains of the request.
+  if (Math.abs(left.value) > 0.004) return { error: 'Payment.ChequesNotEqualRequest' }
   for (const l of lines.value) {
     if (!l.accountId) return { error: 'Payment.BankAccountNotFound' }
     if (!l.bookId) return { error: 'Payment.ChequeBookNotFound' }
@@ -259,8 +262,8 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
         <span><span class="muted">{{ t('جمع چک‌ها:', 'Total:') }}</span> <strong class="num">{{ money(total) }} {{ request.currency }}</strong></span>
         <span><span class="muted">{{ t('باقیماندهٔ درخواست پس از این برگ:', 'Left on the request after this sheet:') }}</span>
           <strong :class="['num', { 'tr-missing': left < 0 }]">{{ money(left) }}</strong></span>
-        <span v-if="left > 0" class="wide3 tr-left-note">{{ t(`جمع چک‌ها ${money(left)} کمتر از مانده درخواست است؛ با «ثبت چک بعدی» آن را هم پرداخت کنید، وگرنه این مبلغ برای پرداخت بعدی می‌ماند.`,
-          `The cheques are ${money(left)} short of the request; add it with «Next cheque», or it is left for a later payment.`) }}</span>
+        <span v-if="left > 0" class="wide3 tr-left-note">{{ t(`جمع چک‌ها ${money(left)} کمتر از مانده درخواست است؛ جمع چک‌ها باید برابر مانده درخواست باشد.`,
+          `The cheques are ${money(left)} short of the request; together they must make what remains of it.`) }}</span>
         <span class="wide3"><span class="muted">{{ t('جمع به حروف:', 'In words:') }}</span> <strong>{{ amountInWords(total) }} {{ request.currency === 'IRR' ? t('ریال', 'Rial') : request.currency }}</strong></span>
       </div>
     </fieldset>

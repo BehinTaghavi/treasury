@@ -13,7 +13,7 @@
  * - Ctrl+Enter saves, Esc cancels.
  * - Owner's report no. 3 on the cloud treasury (30 Nov 2026): bank, branch, account number and Sheba are optional (item 3; they are asked
  *   for when a payment needs them — the payment forms open this form with F4, `focus="bank"`); the beneficiary's bank card number, 16
- *   digits (item 6); the same national code or ID, account number, Sheba, card or postal code as another entry is refused (items 8, 12).
+ *   digits (item 6); the same national code or ID, account number, Sheba or card as another entry is refused (items 8, 12; the postal code may repeat, answer to QK3).
  */
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { createApi } from './api'
@@ -88,7 +88,7 @@ const fieldOf: Record<string, string> = {
   'Beneficiary.BankRequired': 'bank', 'Beneficiary.BankNotFound': 'bank', 'Beneficiary.BankInactive': 'bank', 'Beneficiary.AccountNumberInvalid': 'account',
   'Beneficiary.ShebaInvalid': 'sheba', 'Beneficiary.ShebaCheckDigits': 'sheba', 'Beneficiary.ShebaRequired': 'sheba',
   'Beneficiary.BranchRequired': 'branch', 'Beneficiary.AccountNumberRequired': 'account',
-  'Beneficiary.NationalIdTaken': 'national', 'Beneficiary.PostalCodeTaken': 'postal', 'Beneficiary.AccountNumberTaken': 'account',
+  'Beneficiary.NationalIdTaken': 'national', 'Beneficiary.AccountNumberTaken': 'account',
   'Beneficiary.ShebaTaken': 'sheba', 'Beneficiary.CardNumberInvalid': 'card', 'Beneficiary.CardNumberTaken': 'card',
   'Beneficiary.AreaCodeInvalid': 'area', 'Beneficiary.PhoneInvalid': 'phone', 'Beneficiary.MobileInvalid': 'mobile',
 }

@@ -84,7 +84,7 @@ public sealed class PaymentUseCaseTests : IDisposable
         Assert.Contains(Banks.Mellat, _banks.InUse);
 
         // The next sheet of the cheque books is the one after.
-        var next = await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque"), "1405/09/06", [new(Banks.Mellat, _book, IssuedChequeKind.Current, 1_000)]),
+        var next = await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 1_000), "1405/09/06", [new(Banks.Mellat, _book, IssuedChequeKind.Current, 1_000)]),
             CancellationToken.None);
         var second = (await _payments.GetAsync(next.Value, CancellationToken.None))!;
         Assert.Equal((2, "100101"), (second.Number, second.Instruments![0].Number));
@@ -132,10 +132,13 @@ public sealed class PaymentUseCaseTests : IDisposable
     {
         async Task<string?> Pay(Guid request, params ChequeLineInput[] lines) =>
             (await _payments.PayChequesAsync(new(Key(), request, "1405/09/05", lines), CancellationToken.None)).ErrorCode;
-        var request = Request("CurrentCheque");
+        var request = Request("CurrentCheque", 1);
         Assert.Equal("Payment.RequestNotApproved", await Pay(Request("CurrentCheque", state: "Registered"), Line(Banks.Mellat, _book, IssuedChequeKind.Current, 1)));
         Assert.Equal("Payment.MethodMismatch", await Pay(Request("Cash"), Line(Banks.Mellat, _book, IssuedChequeKind.Current, 1)));
-        Assert.Equal("Payment.MoreThanRemaining", await Pay(request, Line(Banks.Mellat, _book, IssuedChequeKind.Current, 100_000_001)));
+        Assert.Equal("Payment.MoreThanRemaining", await Pay(request, Line(Banks.Mellat, _book, IssuedChequeKind.Current, 2)));
+        // Answer to QK2: the cheques of a sheet make exactly what remains of the request (here 60 + 30 of 100 million).
+        Assert.Equal("Payment.ChequesNotEqualRequest", await Pay(Request("CurrentCheque"),
+            Line(Banks.Mellat, _book, IssuedChequeKind.Current, 60_000_000), Line(Banks.Mellat, _book, IssuedChequeKind.Current, 30_000_000)));
         Assert.Equal("Payment.PostDatedDueDate", await Pay(request, Line(Banks.Mellat, _book, IssuedChequeKind.PostDated, 1, "1405/09/05")));
         Assert.Equal("ChequeBook.WrongAccount", await Pay(request, Line(Banks.Melli, _book, IssuedChequeKind.Current, 1)));
         Assert.Equal("Payment.BankAccountInactive", await Pay(request, Line(Banks.Closed, _book, IssuedChequeKind.Current, 1)));
@@ -288,7 +291,7 @@ public sealed class PaymentUseCaseTests : IDisposable
     [Fact]
     public async Task Requests_service_refusals_stop_the_whole_sheet()
     {
-        var request = Request("CurrentCheque");
+        var request = Request("CurrentCheque", 1);
         _requests.Refuse = "PaymentRequest.Overpaid";
         var r = await _payments.PayChequesAsync(new(Key(), request, null, [new(Banks.Mellat, _book, IssuedChequeKind.Current, 1)]), CancellationToken.None);
         Assert.Equal("PaymentRequest.Overpaid", r.ErrorCode);
@@ -364,11 +367,10 @@ public sealed class PaymentUseCaseTests : IDisposable
 
         // Melli: no backup. A current cheque beyond the balance is refused; a post-dated one is not checked when written.
         _openings.Amounts[Banks.Melli] = 10_000_000;
-        var cheques = Request("CurrentCheque", 50_000_000);
         Assert.Equal("Payment.InsufficientBalance",
-            (await _payments.PayChequesAsync(new(Key(), cheques, null, [Line(Banks.Melli, _book2, IssuedChequeKind.Current, 10_000_001)]), CancellationToken.None)).ErrorCode);
-        Assert.True((await _payments.PayChequesAsync(new(Key(), cheques, null, [Line(Banks.Melli, _book2, IssuedChequeKind.Current, 10_000_000)]), CancellationToken.None)).IsSuccess);
-        Assert.True((await _payments.PayChequesAsync(new(Key(), Request("PostDatedCheque"), null, [Line(Banks.Melli, _book2, IssuedChequeKind.PostDated, 5_000_000, "1405/12/01")]),
+            (await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 10_000_001), null, [Line(Banks.Melli, _book2, IssuedChequeKind.Current, 10_000_001)]), CancellationToken.None)).ErrorCode);
+        Assert.True((await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 10_000_000), null, [Line(Banks.Melli, _book2, IssuedChequeKind.Current, 10_000_000)]), CancellationToken.None)).IsSuccess);
+        Assert.True((await _payments.PayChequesAsync(new(Key(), Request("PostDatedCheque", 5_000_000), null, [Line(Banks.Melli, _book2, IssuedChequeKind.PostDated, 5_000_000, "1405/12/01")]),
             CancellationToken.None)).IsSuccess);
     }
 
@@ -418,10 +420,9 @@ public sealed class PaymentUseCaseTests : IDisposable
     public async Task A_current_cheque_on_an_account_with_a_backup_is_drawn_from_the_backup_at_delivery_owner_answer_QE4()
     {
         // Mellat 50 million + backup 300 million: a cheque of 200 million is covered by the two together.
-        var request = Request("CurrentCheque", 400_000_000);
         Assert.Equal("Payment.InsufficientBalance",
-            (await _payments.PayChequesAsync(new(Key(), request, null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 350_000_001)]), CancellationToken.None)).ErrorCode);
-        var sheet = await _payments.PayChequesAsync(new(Key(), request, null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 200_000_000)]), CancellationToken.None);
+            (await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 350_000_001), null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 350_000_001)]), CancellationToken.None)).ErrorCode);
+        var sheet = await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 200_000_000), null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 200_000_000)]), CancellationToken.None);
         Assert.True(sheet.IsSuccess, sheet.ErrorCode);
         var chequeId = (await _payments.GetAsync(sheet.Value, CancellationToken.None))!.Instruments![0].Id;
 
@@ -443,7 +444,7 @@ public sealed class PaymentUseCaseTests : IDisposable
 
         // A second cheque the backup cannot cover any more is refused at writing.
         Assert.Equal("Payment.InsufficientBalance",
-            (await _payments.PayChequesAsync(new(Key(), request, null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 150_000_001)]), CancellationToken.None)).ErrorCode);
+            (await _payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 150_000_001), null, [Line(Banks.Mellat, _book, IssuedChequeKind.Current, 150_000_001)]), CancellationToken.None)).ErrorCode);
     }
 
     [Fact]

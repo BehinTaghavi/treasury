@@ -552,8 +552,9 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
     /// <summary>
     /// Owner's report no. 3 on the cloud treasury (30 Nov 2026), items 8 and 12: «کد های ملی، شناسه ملی، شماره حساب بانکی، شماره شبا، کد
     /// پستی تکراری نباید ... وجود داشته باشد» and «امکان تعریف ذینفعان / متعهدین / ضامنین ... بصورت تکراری نباید فراهم باشد». One person is
-    /// one entry: another entry with the same national code or ID, the same account number at the same bank, the same Sheba, the same card
-    /// or the same postal code is refused (the تفصیل itself is checked by the use case, Beneficiary.DetailTaken). An account number is
+    /// one entry: another entry with the same national code or ID, the same account number at the same bank, the same Sheba or the same card
+    /// is refused (the تفصیل itself is checked by the use case, Beneficiary.DetailTaken). The postal code may repeat (owner's answer to
+    /// QK3, 1 Dec 2026: «موضوع تکرار کدپستی منتفی است. میتواند تکرار شود» — two people at one address share it). An account number is
     /// compared within its bank: two banks may give the same number to different people. Entries saved before this rule are not changed;
     /// the rule applies when one of them is saved again.
     /// </summary>
@@ -568,7 +569,6 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
                 $"'{other.LegalName}' already has this account number at this bank.");
             Rules.Require(!Same(Bank.Sheba, other.Bank.Sheba), "Beneficiary.ShebaTaken", $"'{other.LegalName}' already has this Sheba number.");
             Rules.Require(!Same(Bank.CardNumber, other.Bank.CardNumber), "Beneficiary.CardNumberTaken", $"'{other.LegalName}' already has this card number.");
-            Rules.Require(!Same(Identity?.PostalCode, other.Identity?.PostalCode), "Beneficiary.PostalCodeTaken", $"'{other.LegalName}' already has this postal code.");
         }
 
         static bool Same(string? a, string? b) => !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.Ordinal);
