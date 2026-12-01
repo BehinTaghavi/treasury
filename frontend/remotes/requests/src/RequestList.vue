@@ -18,6 +18,7 @@ interface Request {
   cardNumber: string | null; payFromKind: string | null; payFromId: string | null; dueDate: string | null; hasMainBeneficiaries: boolean
   attachments: number; note: string | null; state: string; recordedBy: string; approvedBy: string | null; cancelReason: string | null; version: number
   returnReason: string | null; returnedBy: string | null; returnedAt: string | null
+  returns: { reason: string; returnedBy: string; returnedAt: string; correctedBy: string | null; correctedAt: string | null }[] | null
   files: RequestFile[] | null
   paidAmount: number; payments: { key: string; kind: string; reference: string | null; amount: number; date: string; userId: string }[] | null
 }
@@ -197,10 +198,21 @@ onMounted(async () => { await L.load(); await load() })
         </ul>
         <span>{{ t(`جمع پرداخت ${money(selected.paidAmount)} – مانده ${money(selected.amount - selected.paidAmount)}`, `Paid ${money(selected.paidAmount)} – left ${money(selected.amount - selected.paidAmount)}`) }}</span>
       </div>
-      <p v-if="selected.returnReason" :class="['tr-msg', selected.state === 'Returned' ? 'error' : 'ok']">
-        {{ selected.state === 'Returned' ? t('عودت شده برای اصلاح', 'Returned for correction') : t('آخرین عودت (اصلاح شده)', 'Last returned (corrected since)') }}:
-        {{ selected.returnReason }} <span class="small">({{ selected.returnedBy }}<template v-if="selected.returnedAt"> – <span class="num">{{ returnedOn(selected.returnedAt) }}</span></template>)</span>
+      <p v-if="selected.state === 'Returned'" class="tr-msg error">
+        {{ t('عودت شده برای اصلاح', 'Returned for correction') }}: {{ selected.returnReason }}
+        <span class="small">({{ selected.returnedBy }}<template v-if="selected.returnedAt"> – <span class="num">{{ returnedOn(selected.returnedAt) }}</span></template>)</span>
       </p>
+      <!-- The whole history of returns (owner's answer to QR3, 1 Dec 2026). -->
+      <div v-if="selected.returns?.length" class="small">
+        <strong>{{ t('سابقهٔ عودت‌ها', 'Returns') }}</strong>
+        <ol>
+          <li v-for="(x, i) in selected.returns" :key="i">
+            <span class="num">{{ returnedOn(x.returnedAt) }}</span> – {{ t('عودت توسط', 'returned by') }} {{ x.returnedBy }}: {{ x.reason }}
+            <template v-if="x.correctedAt"> – {{ t('اصلاح توسط', 'corrected by') }} {{ x.correctedBy }} (<span class="num">{{ returnedOn(x.correctedAt) }}</span>)</template>
+            <span v-else class="muted"> – {{ t('در انتظار اصلاح', 'waiting for correction') }}</span>
+          </li>
+        </ol>
+      </div>
       <p v-if="selected.cancelReason" class="tr-msg error">{{ t('علت ابطال', 'Reason') }}: {{ selected.cancelReason }}</p>
       <div v-if="selected.state === 'Registered' && !cancel.open" class="tr-buttons">
         <button v-if="!sendBack.open" type="button" class="tr-secondary" @click="openReturn(selected)">{{ t('عودت به درخواست‌کننده', 'Return to requester') }}</button>

@@ -234,6 +234,23 @@ public sealed class PaymentRequestTests
         Assert.Equal(PaymentRequestState.Approved, r.State);
     }
 
+    // Owner's answer to QR3 (1 Dec 2026): the whole history of returns is kept, each with who corrected it and when.
+    [Fact]
+    public void Every_return_and_its_correction_is_kept_in_the_history()
+    {
+        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(), User);
+        var t1 = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+        r.Return("بدون فاکتور", "manager", t1);
+        r.Edit(Form(), User, t1.AddHours(1));
+        r.Return("مبلغ اشتباه", "treasurer", t1.AddHours(2));
+        Assert.Equal(
+            [new RequestReturn("بدون فاکتور", "manager", t1, User, t1.AddHours(1)), new RequestReturn("مبلغ اشتباه", "treasurer", t1.AddHours(2))],
+            r.Returns);
+        Assert.Equal(("مبلغ اشتباه", "treasurer"), (r.ReturnReason, r.ReturnedBy));
+        var copy = PaymentRequest.Restore(r.Id, r.Number, r.FiscalYear, r.RecordedBy, r.Data(), 4);
+        Assert.Equal(r.Returns, copy.Returns);
+    }
+
     [Fact]
     public void An_approved_request_is_not_returned_until_its_approval_is_withdrawn()
     {

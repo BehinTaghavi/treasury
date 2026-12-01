@@ -48,7 +48,7 @@ public sealed record PaymentRequestView(
     string? PayFromKind, Guid? PayFromId, string? DueDate, Guid? DepartmentId, bool HasMainBeneficiaries, int Attachments, string? Note,
     string State, string RecordedBy, string? ApprovedBy, DateTimeOffset? ApprovedAt, string? CancelReason, long Version,
     IReadOnlyList<RequestAttachment>? Files = null, decimal PaidAmount = 0, IReadOnlyList<RequestPaymentView>? Payments = null,
-    string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null)
+    string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null, IReadOnlyList<RequestReturn>? Returns = null)
 {
     public static PaymentRequestView From(PaymentRequest r) => new(
         r.Id, r.FiscalYear, r.Number, r.Date.ToJalaliString(), r.RequesterId, r.RequesterName, r.RequesterDepartmentId, r.CostCenterCode,
@@ -57,7 +57,7 @@ public sealed record PaymentRequestView(
         r.DueDate?.ToJalaliString(), r.DepartmentId, r.HasMainBeneficiaries, r.Attachments, r.Note, r.State.ToString(), r.RecordedBy, r.ApprovedBy,
         r.ApprovedAt, r.CancelReason, r.Version, r.Files, r.PaidAmount,
         r.Payments.Select(p => new RequestPaymentView(p.Key, p.Kind, p.InstrumentId, p.Reference, p.Amount, p.Date.ToJalaliString(), p.UserId)).ToList(),
-        r.ReturnReason, r.ReturnedBy, r.ReturnedAt);
+        r.ReturnReason, r.ReturnedBy, r.ReturnedAt, r.Returns);
 }
 
 /// <summary>
@@ -92,7 +92,7 @@ public sealed class PaymentRequestUseCases(
         {
             var request = await LoadAsync(command.Id, command.ExpectedVersion, ct).ConfigureAwait(false);
             var form = await FormAsync(command.Input, ct).ConfigureAwait(false);
-            request.Edit(form, currentUser.UserId);
+            request.Edit(form, currentUser.UserId, clock.GetUtcNow());
             await MarkInUseAsync(form, ct).ConfigureAwait(false);
             await requests.SaveAsync(request, ct).ConfigureAwait(false);
             return Result<Guid>.Ok(request.Id);

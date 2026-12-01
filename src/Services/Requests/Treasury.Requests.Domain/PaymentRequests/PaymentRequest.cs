@@ -32,6 +32,12 @@ public sealed record RequestAttachment(Guid Id, string FileName, string ContentT
 public sealed record RequestPayment(string Key, string Kind, Guid? InstrumentId, string? Reference, decimal Amount, FiscalDate Date, string UserId);
 
 /// <summary>
+/// One return of a request to its requester («عودت درخواست وجه», owner 1 Dec 2026), with its correction once saved. The whole history is
+/// kept (owner's answer to QR3, 1 Dec 2026).
+/// </summary>
+public sealed record RequestReturn(string Reason, string ReturnedBy, DateTimeOffset ReturnedAt, string? CorrectedBy = null, DateTimeOffset? CorrectedAt = null);
+
+/// <summary>
 /// Registered by the requester, returned to the requester for correction («عودت درخواست وجه», owner 1 Dec 2026: only before approval),
 /// approved for payment, paid by treasury (Phase E), or cancelled.
 /// </summary>
@@ -105,6 +111,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
 
     private readonly List<RequestAttachment> _files = [];
     private readonly List<RequestPayment> _payments = [];
+    private readonly List<RequestReturn> _returns = [];
 
     private PaymentRequest(Guid id, int number, int fiscalYear, string recordedBy)
         : base(id)
@@ -186,12 +193,15 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
 
     public string? CancelReason { get; private set; }
 
-    /// <summary>Why the request was last returned to the requester («علت عودت»); kept after the correction so the approver sees it.</summary>
-    public string? ReturnReason { get; private set; }
+    /// <summary>Every return of the request to its requester, oldest first, with its correction (owner's answer to QR3: the whole history).</summary>
+    public IReadOnlyList<RequestReturn> Returns => _returns;
 
-    public string? ReturnedBy { get; private set; }
+    /// <summary>Why the request was last returned («علت عودت»); kept after the correction so the approver sees it.</summary>
+    public string? ReturnReason => _returns.LastOrDefault()?.Reason;
 
-    public DateTimeOffset? ReturnedAt { get; private set; }
+    public string? ReturnedBy => _returns.LastOrDefault()?.ReturnedBy;
+
+    public DateTimeOffset? ReturnedAt => _returns.LastOrDefault()?.ReturnedAt;
 
     /// <summary>Not yet approved: registered, or returned to the requester. Only such a request is corrected or gets scans.</summary>
     public bool IsOpenForCorrection => State is PaymentRequestState.Registered or PaymentRequestState.Returned;
@@ -219,10 +229,11 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Corrected while it is not yet approved; the date keeps the request in its fiscal year. A returned request, once corrected, goes back
-    /// to the approver («ارسال مجدد»): it is registered again and waits for approval.
+    /// Corrected while it is not yet approved; the date keeps the request in its fiscal year. A returned request, once corrected, goes
+    /// straight back to the approver (owner's answer to QR1, 1 Dec 2026): it is registered again and waits for approval; the return in its
+    /// history records who corrected it and when (<paramref name="at"/>).
     /// </summary>
-    public void Edit(PaymentRequestForm form, string userId)
+    public void Edit(PaymentRequestForm form, string userId, DateTimeOffset? at = null)
     {
         ArgumentNullException.ThrowIfNull(form);
         Require(IsOpenForCorrection, "PaymentRequest.NotEditable", "Only a request that is not yet approved can be changed.");
@@ -232,14 +243,15 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         if (State == PaymentRequestState.Returned)
         {
             State = PaymentRequestState.Registered;
+            _returns[^1] = _returns[^1] with { CorrectedBy = userId, CorrectedAt = at };
             Raise(new PaymentRequestResubmitted(Id, userId));
         }
     }
 
     /// <summary>
     /// «عودت درخواست وجه» (owner, 1 Dec 2026): the approver sends the request back to the requester for correction, with the reason. Only
-    /// before approval; an approved request has its approval withdrawn first («برداشتن تایید»). A returned request is not approved until it is
-    /// corrected; it may also be cancelled.
+    /// before approval; an approved request has its approval withdrawn first («برداشتن تایید»). Anyone using the system may return a request
+    /// (QR2). A returned request is not approved until it is corrected; it may also be cancelled (QR3). Every return is kept.
     /// </summary>
     public void Return(string reason, string userId, DateTimeOffset at)
     {
@@ -249,8 +261,9 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         Require(!string.IsNullOrWhiteSpace(reason), "PaymentRequest.ReturnReasonRequired", "Give the reason for returning the request.");
         Require(reason.Trim().Length <= MaxPurposeLength, "PaymentRequest.ReturnReasonTooLong", "The reason is too long.");
         Require(!string.IsNullOrWhiteSpace(userId), "PaymentRequest.UserRequired", "User is required.");
-        (State, ReturnReason, ReturnedBy, ReturnedAt) = (PaymentRequestState.Returned, reason.Trim(), userId, at);
-        Raise(new PaymentRequestReturned(Id, ReturnReason, userId));
+        _returns.Add(new RequestReturn(reason.Trim(), userId, at));
+        State = PaymentRequestState.Returned;
+        Raise(new PaymentRequestReturned(Id, reason.Trim(), userId));
     }
 
     /// <summary>
@@ -368,10 +381,10 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
             TransferAccount = d.TransferAccount, CardNumber = d.CardNumber, PayFromKind = d.PayFromKind, PayFromId = d.PayFromId, DueDate = d.DueDate,
             DepartmentId = d.DepartmentId, HasMainBeneficiaries = d.HasMainBeneficiaries, Attachments = d.Attachments, Note = d.Note,
             State = d.State, ApprovedBy = d.ApprovedBy, ApprovedAt = d.ApprovedAt, CancelReason = d.CancelReason,
-            ReturnReason = d.ReturnReason, ReturnedBy = d.ReturnedBy, ReturnedAt = d.ReturnedAt,
         };
         r._files.AddRange(files ?? []);
         r._payments.AddRange(d.Payments ?? []);
+        r._returns.AddRange(d.Returns ?? []);
         r.SetLoadedVersion(version);
         return r;
     }
@@ -380,7 +393,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         Date, RequesterId, RequesterName, RequesterDepartmentId, CostCenterCode, BeneficiaryId, BeneficiaryDetailCode, BeneficiaryName,
         PurposeGroupId, PurposeGroupName, Purpose, Reference1, Reference2, Amount, Currency, Method, Priority, TransferAccount, CardNumber,
         PayFromKind, PayFromId, DueDate, DepartmentId, HasMainBeneficiaries, Attachments, Note, State, ApprovedBy, ApprovedAt, CancelReason, [.. _payments],
-        ReturnReason, ReturnedBy, ReturnedAt);
+        [.. _returns]);
 
     private void Apply(PaymentRequestForm f)
     {
@@ -509,7 +522,7 @@ public sealed record PaymentRequestSnapshotData(
     string? Reference2, decimal Amount, string Currency, PaymentMethod Method, int Priority, string? TransferAccount, string? CardNumber,
     PayFromKind? PayFromKind, Guid? PayFromId, FiscalDate? DueDate, Guid? DepartmentId, bool HasMainBeneficiaries, int Attachments, string? Note,
     PaymentRequestState State, string? ApprovedBy, DateTimeOffset? ApprovedAt, string? CancelReason, IReadOnlyList<RequestPayment>? Payments = null,
-    string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null);
+    IReadOnlyList<RequestReturn>? Returns = null);
 
 public sealed record PaymentRequestRegistered(
     Guid PaymentRequestId, int Number, int FiscalYear, string BeneficiaryDetailCode, decimal Amount, string Currency, PaymentMethod Method, string UserId) : DomainEvent;

@@ -885,20 +885,24 @@ def test_a_returned_payment_request_keeps_why_it_came_back(db):
     # 043_requests_return.sql (owner, 1 Dec 2026: «عودت درخواست وجه» before approval).
     add = """INSERT INTO requests.payment_request (fiscal_year, id, number, request_date, requester_id, requester_name, beneficiary_id,
                  beneficiary_detail_code, beneficiary_name, purpose_group_id, purpose_group_name, purpose, amount, currency, method, priority,
-                 state, recorded_by, return_reason, returned_by, returned_at)
-             VALUES (1405, %s, %s, '2026-12-01', %s, 'الف', %s, '300200', 'ب', %s, 'خرید', 'خرید', 1000, 'IRR', 'Cash', 1, %s, 'test', %s, %s, %s)"""
+                 state, recorded_by, returns)
+             VALUES (1405, %s, %s, '2026-12-01', %s, 'الف', %s, '300200', 'ب', %s, 'خرید', 'خرید', 1000, 'IRR', 'Cash', 1, %s, 'test', %s)"""
+    one = '[{"reason": "مبلغ با فاکتور نمی‌خواند", "returnedBy": "approver", "returnedAt": "2026-12-01T10:00:00+00:00"}]'
     with psycopg.connect(db) as c:
         c.execute("SET ROLE requests_svc")
 
-        def request(number, state, reason, by="approver", at="2026-12-01T10:00:00Z"):
-            c.execute(add, (uuid.uuid4(), number, uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), state, reason, by if reason else None, at if reason else None))
+        def request(number, state, returns="[]"):
+            c.execute(add, (uuid.uuid4(), number, uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), state, returns))
 
-        request(9001, "Returned", "مبلغ با فاکتور نمی‌خواند")
-        request(9002, "Registered", "مبلغ با فاکتور نمی‌خواند")  # corrected and waiting for approval again: the last return stays
+        request(9001, "Returned", one)
+        request(9002, "Registered", one)  # corrected and waiting for approval again: its history stays (QR3)
+        cols = {r[0] for r in c.execute("""SELECT column_name FROM information_schema.columns
+                                            WHERE table_schema = 'requests' AND table_name = 'payment_request'""")}
+        assert "returns" in cols and "return_reason" not in cols
         for bad in (
-            lambda: request(9003, "Returned", None),                    # a returned request has its reason
-            lambda: request(9004, "Returned", "x", by=None),            # and who returned it
-            lambda: request(9005, "SentBack", None),                    # no unknown state
+            lambda: request(9003, "Returned"),           # a returned request has at least one return in its history
+            lambda: request(9004, "Registered", "{}"),   # the history is a list
+            lambda: request(9005, "SentBack"),           # no unknown state
         ):
             with pytest.raises(psycopg.errors.CheckViolation):
                 with c.transaction():

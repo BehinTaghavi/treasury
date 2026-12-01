@@ -69,6 +69,15 @@ public sealed class PaymentRequestPostgresTests : IDisposable
         Assert.True((await _requests.EditAsync(new(Key(), id, Input(), 2), CancellationToken.None)).IsSuccess);
         v = (await _requests.GetAsync(id, CancellationToken.None))!;
         Assert.Equal(("Registered", "شبا اشتباه است", 3L), (v.State, v.ReturnReason, v.Version));
+        var back = Assert.Single(v.Returns!);
+        Assert.Equal(("manager", "requester-1"), (back.ReturnedBy, back.CorrectedBy));
+        Assert.NotNull(back.CorrectedAt);
+
+        // Returned again: the history keeps both (owner's answer to QR3).
+        _user.UserId = "manager";
+        Assert.True((await _requests.ChangeAsync(new(Key(), id, "return", 3, "تاریخ سررسید"), CancellationToken.None)).IsSuccess);
+        v = (await _requests.GetAsync(id, CancellationToken.None))!;
+        Assert.Equal(["شبا اشتباه است", "تاریخ سررسید"], v.Returns!.Select(x => x.Reason));
     }
 
     [Fact]
