@@ -93,9 +93,9 @@ public sealed class HttpReplenishmentRequests(HttpClient http) : IReplenishmentR
 /// <summary>Opening balances («موجودی اول دوره») from accounts-svc (Services:Accounts): the year's entry, or the latest earlier one carried.</summary>
 public sealed class HttpOpeningBalanceLookup(HttpClient http) : IOpeningBalanceLookup
 {
-    private sealed record Entry(string Date, decimal Amount);
+    private sealed record Entry(string Date, decimal Amount, decimal? RialEquivalent = null);
 
-    private sealed record Carried(int FromYear, decimal Amount, string? Date);
+    private sealed record Carried(int FromYear, decimal Amount, string? Date, decimal? RialEquivalent = null);
 
     private sealed record Row(string Kind, Guid AccountId, Entry? Entry, Carried? Carried);
 
@@ -105,9 +105,9 @@ public sealed class HttpOpeningBalanceLookup(HttpClient http) : IOpeningBalanceL
         var row = rows.FirstOrDefault(r => r.AccountId == accountId && r.Kind == kind.ToString());
         if (row?.Entry is { } e)
         {
-            return new OpeningBalanceFact(e.Amount, FiscalDate.ParseJalali(e.Date));
+            return new OpeningBalanceFact(e.Amount, FiscalDate.ParseJalali(e.Date), e.RialEquivalent);
         }
 
-        return row?.Carried is { Date: { } d } c ? new OpeningBalanceFact(c.Amount, FiscalDate.ParseJalali(d)) : null;
+        return row?.Carried is { Date: { } d } c ? new OpeningBalanceFact(c.Amount, FiscalDate.ParseJalali(d), c.RialEquivalent) : null;
     }
 }

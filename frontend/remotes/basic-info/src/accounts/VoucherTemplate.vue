@@ -89,6 +89,12 @@ const names: Record<string, { title: [string, string]; use: [string, string] }> 
     title: ['چک انتظامی به عهده شرکت', 'Guarantee cheques issued by the company'],
     use: ['بستانکار هنگام صدور چک تضمینی، در مقابل بدهکار «طرف حساب انتظامی»؛ تفصیل: ذینفع', 'Credited when a guarantee cheque is issued, against the guarantee counterpart; detail: the beneficiary'],
   },
+  // Owner, 1 Dec 2026 (answers to QV4–QV6): the exchange result of foreign-currency payments, without تفصیل.
+  FxGainLoss: {
+    title: ['سود و زیان تسعیر نرخ ارز', 'Exchange gain or loss'],
+    use: ['پرداخت ارزی بانک یا صندوق: ارز با نرخ میانگین موزون حساب خارج می‌شود و تفاوت آن با نرخ روز به این حساب می‌رود؛ زیان بدهکار، سود بستانکار. بدون تفصیل',
+      "A foreign-currency payment of a bank account or cash desk: the currency leaves at the account's weighted average and the difference from the day rate goes here; a loss is debited, a gain credited. No detail account"],
+  },
   GuaranteeNotesByCompany: {
     title: ['سفته انتظامی به عهده شرکت', 'Guarantee notes issued by the company'],
     use: ['بستانکار هنگام صدور سفتهٔ تضمینی، در مقابل بدهکار «طرف حساب انتظامی»؛ تفصیل: ذینفع', 'Credited when a guarantee note is issued, against the guarantee counterpart; detail: the beneficiary'],

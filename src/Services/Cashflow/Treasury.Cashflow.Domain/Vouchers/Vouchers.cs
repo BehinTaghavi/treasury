@@ -71,6 +71,13 @@ public enum FixedAccount
 
     /// <summary>«سفته انتظامی به عهده شرکت»: guarantee notes the company issued (owner's table «پرداخت سفته انتظامی»).</summary>
     GuaranteeNotesByCompany,
+
+    /// <summary>
+    /// «سود و زیان تسعیر نرخ ارز», without تفصیل: the difference between what a foreign-currency payment of a bank account or cash desk is
+    /// worth at the day rate and what the currency leaves the account at, its weighted average (owner, 1 Dec 2026, answer to QV4: debited
+    /// with a loss, credited with a gain; <see cref="ExchangeResults"/>).
+    /// </summary>
+    FxGainLoss,
 }
 
 /// <summary>
@@ -250,6 +257,7 @@ public static class FixedAccountTitles
         [FixedAccount.NotesPayable] = "اسناد پرداختنی",
         [FixedAccount.GuaranteeChequesByCompany] = "چک انتظامی به عهده شرکت",
         [FixedAccount.GuaranteeNotesByCompany] = "سفته انتظامی به عهده شرکت",
+        [FixedAccount.FxGainLoss] = "سود و زیان تسعیر نرخ ارز",
     };
 
     public static string Of(FixedAccount account) => Titles.GetValueOrDefault(account, account.ToString());

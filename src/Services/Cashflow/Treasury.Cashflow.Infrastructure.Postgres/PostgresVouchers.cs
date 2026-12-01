@@ -124,6 +124,24 @@ public sealed class PostgresConfirmedVoucherRepository : IConfirmedVoucherReposi
         voucher.MarkSaved(1);
     }
 
+    public async Task<(decimal Amount, decimal Rial)> ForeignTurnoverAsync(LedgerSide side, string currency, FiscalDate since, FiscalDate until, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(side);
+        await using var cmd = PostgresUnitOfWork.Current.Command(
+            "SELECT coalesce(sum(CASE WHEN (l->>'isDebit')::boolean THEN 1 ELSE -1 END * coalesce((l->>'foreignAmount')::numeric, 0)), 0), " +
+            "       coalesce(sum(CASE WHEN (l->>'isDebit')::boolean THEN 1 ELSE -1 END * (l->>'amountRial')::numeric), 0) " +
+            "FROM cashflow.voucher v CROSS JOIN LATERAL jsonb_array_elements(v.lines) l " +
+            "WHERE v.voucher_date BETWEEN @from AND @to AND l->>'accountCode' = @code AND l->>'detailCode' IS NOT DISTINCT FROM @detail AND l->>'currency' = @currency");
+        cmd.Parameters.AddWithValue("from", since.Value);
+        cmd.Parameters.AddWithValue("to", until.Value);
+        cmd.Parameters.Add(new NpgsqlParameter("code", NpgsqlDbType.Text) { Value = (object?)side.AccountCode ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("detail", NpgsqlDbType.Text) { Value = (object?)side.DetailCode ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("currency", currency);
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await r.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return (r.GetDecimal(0), r.GetDecimal(1));
+    }
+
     public async Task<IReadOnlySet<string>> AccountsWithTurnoverAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(codes);

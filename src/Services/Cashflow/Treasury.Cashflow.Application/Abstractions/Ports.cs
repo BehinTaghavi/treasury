@@ -154,6 +154,13 @@ public interface IConfirmedVoucherRepository
 
     /// <summary>Which of these account codes have turnover: they are on a line of a confirmed voucher (owner, 30 Nov 2026).</summary>
     Task<IReadOnlySet<string>> AccountsWithTurnoverAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The foreign currency and its Rial value the confirmed vouchers dated <paramref name="since"/> to <paramref name="until"/> moved on one
+    /// معین and تفصیل in <paramref name="currency"/>, debits less credits (for its weighted average; owner, 1 Dec 2026, answer to QV4).
+    /// </summary>
+    Task<(decimal Amount, decimal Rial)> ForeignTurnoverAsync(
+        Treasury.Cashflow.Domain.Vouchers.LedgerSide side, string currency, FiscalDate since, FiscalDate until, CancellationToken cancellationToken);
 }
 
 /// <summary>Answered by accounts-svc (ADR 0001): a cash desk or bank account a receipt is booked to; null when unknown.</summary>
@@ -390,7 +397,8 @@ public interface IReplenishmentRequests
 }
 
 /// <summary>The opening balance («موجودی اول دوره») accounts-svc keeps for an account: for the year, or carried from the latest earlier one.</summary>
-public sealed record OpeningBalanceFact(decimal Amount, FiscalDate Date);
+/// <param name="RialEquivalent">For a foreign-currency account, the Rial value of the balance («مبلغ هم ارز ریالی موجودی اول دوره»).</param>
+public sealed record OpeningBalanceFact(decimal Amount, FiscalDate Date, decimal? RialEquivalent = null);
 
 /// <summary>Answered by accounts-svc. Null: no opening balance was ever entered for the account.</summary>
 public interface IOpeningBalanceLookup

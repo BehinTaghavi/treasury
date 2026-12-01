@@ -226,8 +226,16 @@ public sealed class ReceiptPostgresTests : IDisposable
         var r = await _receipts.RecordInstrumentsAsync(new(Key(), Header(),
             [new(InstrumentKind.OrdinaryCheque, number, "1405/12/01", new MoneyInput(500, "EUR", 700_000), Bank, SayadId: "1234567890123456")]), CancellationToken.None);
         Assert.True(r.IsSuccess, r.ErrorCode);
+        // Owner, 1 Dec 2026 (QV4): the foreign currency a معین and تفصیل holds, from the confirmed vouchers, for the weighted average.
+        var side = new Treasury.Cashflow.Domain.Vouchers.LedgerSide("1201", "200015");
+        var day = Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali("1405/08/23");
+        async Task<(decimal, decimal)> Held() => await new PostgresUnitOfWork(_dataSource).ExecuteAsync(
+            ct => new PostgresConfirmedVoucherRepository().ForeignTurnoverAsync(side, "EUR", day, day, ct), CancellationToken.None);
+        var before = await Held();
         var confirmed = await vouchers.ConfirmReceiptVoucherAsync(Key(), r.Value, CancellationToken.None);
         Assert.True(confirmed.IsSuccess, confirmed.ErrorCode);
+        var after = await Held();
+        Assert.Equal((500m, 350_000_000m), (after.Item1 - before.Item1, after.Item2 - before.Item2));
 
         var v = (await vouchers.ReceiptVoucherAsync(r.Value, CancellationToken.None))!;
         Assert.Equal(("clerk-1", "1405/08/23", 350_000_000m), (v.ConfirmedBy, v.Date, v.TotalDebit));

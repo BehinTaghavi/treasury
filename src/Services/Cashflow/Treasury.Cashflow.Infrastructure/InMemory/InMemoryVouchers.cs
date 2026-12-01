@@ -74,6 +74,19 @@ public sealed class InMemoryConfirmedVoucherRepository(InMemoryVoucherStore stor
         return Task.CompletedTask;
     }
 
+    public Task<(decimal Amount, decimal Rial)> ForeignTurnoverAsync(LedgerSide side, string currency, Treasury.BuildingBlocks.Domain.FiscalDate since,
+        Treasury.BuildingBlocks.Domain.FiscalDate until, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(side);
+        lock (store.Gate)
+        {
+            var lines = store.Confirmed.Where(v => v.Voucher.Date >= since && v.Voucher.Date <= until).SelectMany(v => v.Voucher.Lines)
+                .Where(l => l.AccountCode == side.AccountCode && l.DetailCode == side.DetailCode && l.Currency == currency).ToList();
+            decimal Signed(VoucherLine l, decimal x) => l.IsDebit ? x : -x;
+            return Task.FromResult((lines.Sum(l => Signed(l, l.ForeignAmount ?? 0)), lines.Sum(l => Signed(l, l.AmountRial))));
+        }
+    }
+
     public Task<IReadOnlySet<string>> AccountsWithTurnoverAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(codes);

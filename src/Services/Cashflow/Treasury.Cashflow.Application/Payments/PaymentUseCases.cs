@@ -652,7 +652,33 @@ public sealed class PaymentUseCases(
 
         var group = await reference.PurposeGroupAsync(payment.PurposeGroupId, ct).ConfigureAwait(false);
         var template = await templates.GetAsync(ct).ConfigureAwait(false);
-        return PaymentVouchers.ForPayment(payment, lines, desk, banks, group?.LedgerAccountCode, template);
+        var voucher = PaymentVouchers.ForPayment(payment, lines, desk, banks, group?.LedgerAccountCode, template);
+        return ExchangeResults.Apply(voucher, await HoldingsAsync(payment, desk, banks, ct).ConfigureAwait(false), template);
+    }
+
+    /// <summary>
+    /// The foreign currency held by the cash desk and bank accounts the payment draws on, for «سود و زیان تسعیر نرخ ارز» (owner, 1 Dec 2026,
+    /// answers to QV4–QV6): the currency leaves them at their weighted average.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<LedgerSide, ForeignHolding>> HoldingsAsync(Payment payment, LedgerSide? desk, IReadOnlyDictionary<Guid, LedgerSide> banks, CancellationToken ct)
+    {
+        var held = new Dictionary<LedgerSide, ForeignHolding>();
+        if (payment.CashDeskId is { } deskId && desk is not null && await accounts.CashDeskAsync(deskId, ct).ConfigureAwait(false) is { } d
+            && await balances.ForeignHoldingAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind.CashDesk, deskId, desk, d.CurrencyCode, payment.Date, vouchers, ct).ConfigureAwait(false) is { } h)
+        {
+            held[desk] = h;
+        }
+
+        foreach (var (bankId, side) in banks)
+        {
+            if (await bankAccounts.GetAsync(bankId, ct).ConfigureAwait(false) is { } b
+                && await balances.ForeignHoldingAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind.BankAccount, bankId, side, b.CurrencyCode, payment.Date, vouchers, ct).ConfigureAwait(false) is { } bh)
+            {
+                held[side] = bh;
+            }
+        }
+
+        return held;
     }
 
     /// <summary>

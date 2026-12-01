@@ -185,7 +185,8 @@ def test_the_scripts_can_run_again_over_data_that_uses_the_newest_states_account
             for key in ("ProtestedChequesInLegal", "GuaranteeChequesInLegal",              # fixed accounts of 035
                         "GuaranteeNotesForCompany", "NotesInCollection",                   # of 039 and 041
                         "FundsInTransit", "BankFees", "NotesPayable",                      # of 049 (transfers)
-                        "GuaranteeChequesByCompany", "GuaranteeNotesByCompany"):           # and of 053 (payments)
+                        "GuaranteeChequesByCompany", "GuaranteeNotesByCompany",            # of 053 (payments)
+                        "FxGainLoss"):                                                     # and of 061 (exchange result)
                 c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES (%s, '1')", (key,))
             c.execute(                                                                     # receipt kind of 039
                 """INSERT INTO cashflow.receipt (fiscal_year, id, kind, number, receipt_date, payer_id, payer_name, payer_detail_code,
@@ -1580,3 +1581,14 @@ def test_a_row_added_to_the_voucher_template_has_its_own_title(db):
                     c.execute(add, bad)
         c.execute("DELETE FROM cashflow.voucher_template_row WHERE ledger_account_code = '3105'")
         c.commit()
+
+
+def test_the_fx_gain_or_loss_account_is_a_fixed_account_of_the_template(db):
+    # 061_cashflow_fx_gain_loss.sql (owner, 1 Dec 2026, answers to QV4–QV6): «سود و زیان تسعیر نرخ ارز» joins the fixed accounts.
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE cashflow_svc")
+        c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES ('FxGainLoss', '8301') ON CONFLICT DO NOTHING")
+        with pytest.raises(psycopg.errors.CheckViolation):
+            with c.transaction():
+                c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES ('FxRevaluation', '8302')")
+        c.rollback()

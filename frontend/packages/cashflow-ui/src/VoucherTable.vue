@@ -56,6 +56,7 @@ const fixedNames: Record<string, [string, string]> = {
   BankFees: ['هزینه کارمزد خدمات بانکی', 'Bank service fees'],
   NotesPayable: ['اسناد پرداختنی', 'Notes payable'],
   GuaranteeChequesByCompany: ['چک انتظامی به عهده شرکت', 'Guarantee cheques issued by the company'],
+  FxGainLoss: ['سود و زیان تسعیر نرخ ارز', 'Exchange gain or loss'],
   GuaranteeNotesByCompany: ['سفته انتظامی به عهده شرکت', 'Guarantee notes issued by the company'],
 }
 const missingName = (k: string) => (fixedNames[k] ? (props.locale === 'fa' ? fixedNames[k][0] : fixedNames[k][1]) : k)
