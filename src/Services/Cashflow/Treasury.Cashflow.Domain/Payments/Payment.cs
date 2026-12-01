@@ -40,6 +40,15 @@ public enum TransferMethod
 
     /// <summary>«کارت به کارت»: from the company's bank card to the beneficiary's card.</summary>
     CardToCard,
+
+    /// <summary>
+    /// «بانک به کارت» (owner's report no. 3 on the cloud treasury, 30 Nov 2026, item 4): from a company bank account to the beneficiary's
+    /// card, on a transfer sheet; no company card is needed.
+    /// </summary>
+    BankToCard,
+
+    /// <summary>«صندوق به کارت» (same item): cash from a company cash desk paid into the beneficiary's card, on a cash sheet.</summary>
+    CashDeskToCard,
 }
 
 /// <summary>
@@ -47,6 +56,15 @@ public enum TransferMethod
 /// money went (a Sheba, an account number or a card number, from the request unless corrected); for card to card, the company's card.
 /// </summary>
 public sealed record TransferDetails(TransferMethod Method, string TrackingNumber, string Destination, string? SourceCardNumber = null);
+
+/// <summary>
+/// What Basic Information keeps of the request's beneficiary's bank: bank name, account number and Sheba (owner's report no. 3 on the cloud
+/// treasury, 30 Nov 2026, item 3: «در صورتیکه پرداخت به مرحله صدور چک رسید در آن زمان پیام درج نام بانک، شماره حساب و شماره شبا خواسته شود»).
+/// </summary>
+public sealed record BeneficiaryBankFact(bool HasBank, bool HasAccountNumber, bool HasSheba)
+{
+    public bool IsComplete => HasBank && HasAccountNumber && HasSheba;
+}
 
 public enum PaymentState
 {
@@ -100,9 +118,9 @@ public static class PaymentMethods
     public static PaymentKind? KindFor(string? method) => method switch
     {
         "CurrentCheque" or "PostDatedCheque" or "GuaranteeCheque" => PaymentKind.Cheques,
-        "Cash" => PaymentKind.Cash,
+        "Cash" or "CashDeskToCard" => PaymentKind.Cash,
         "PromissoryNote" or "GuaranteeNote" => PaymentKind.Notes,
-        "Transfer" or "CardToCard" => PaymentKind.Transfer,
+        "Transfer" or "CardToCard" or "BankToCard" => PaymentKind.Transfer,
         _ => null,
     };
 
@@ -289,9 +307,12 @@ public sealed class Payment : AggregateRoot<Guid>
     /// <summary>
     /// Cash from a cash desk (manual «پرداخت نقدی»: "پرداخت کننده تنها لازم است صندوق مربوط را … انتخاب نماید"). The amount defaults to what
     /// remains of the request; the cash desk must be switched on and in the request's currency.
+    /// A «صندوق به کارت» request (report no. 3 on the cloud treasury, items 4 and 5) is paid on this sheet too: the cash goes into the
+    /// beneficiary's card, so <paramref name="cardDeposit"/> names the card (16 digits) and the bank's tracking number; an ordinary cash
+    /// request has none.
     /// </summary>
     public static Payment RecordCash(Guid id, int number, PaymentHeader header, ReceiptAccountFact cashDesk, Money amount, string userId, DateTimeOffset at,
-        PaymentExtras? extras = null)
+        PaymentExtras? extras = null, TransferDetails? cardDeposit = null)
     {
         ArgumentNullException.ThrowIfNull(cashDesk);
         ArgumentNullException.ThrowIfNull(amount);
@@ -300,7 +321,19 @@ public sealed class Payment : AggregateRoot<Guid>
         Require(cashDesk.IsActive, "Payment.CashDeskInactive", "The cash desk is switched off.");
         Require(string.Equals(cashDesk.CurrencyCode.Trim(), amount.Currency, StringComparison.OrdinalIgnoreCase), "Payment.CurrencyMismatch",
             "The cash desk, the amount and the request must be in one currency.");
-        var payment = new Payment(id, PaymentKind.Cash, number, header, userId, at) { CashDeskId = cashDesk.Id, Amount = amount };
+        TransferDetails? deposit = null;
+        if (header.Request.Method == "CashDeskToCard")
+        {
+            Require(cardDeposit is not null, "Payment.DestinationRequired", "Enter the beneficiary's card number.");
+            var tracking = cardDeposit!.TrackingNumber?.Trim() ?? string.Empty;
+            Require(tracking.Length is > 0 and <= 40, "Payment.TrackingNumberRequired", "Enter the bank's tracking number of the deposit to the card.");
+            var card = Compact(cardDeposit.Destination);
+            Require(card.Length > 0, "Payment.DestinationRequired", "Enter the beneficiary's card number.");
+            Require(IsDigits(card, 16), "Payment.DestinationInvalid", "A card number has 16 digits.");
+            deposit = new TransferDetails(TransferMethod.CashDeskToCard, tracking, card);
+        }
+
+        var payment = new Payment(id, PaymentKind.Cash, number, header, userId, at) { CashDeskId = cashDesk.Id, Amount = amount, Transfer = deposit };
         payment.Settle(header.Request, [amount], extras);
         return payment;
     }
@@ -322,8 +355,14 @@ public sealed class Payment : AggregateRoot<Guid>
         Require(string.Equals(bankAccount.CurrencyCode.Trim(), amount.Currency, StringComparison.OrdinalIgnoreCase), "Payment.CurrencyMismatch",
             "The bank account, the amount and the request must be in one currency.");
         var card = header.Request.Method == "CardToCard";
-        Require(card == (details.Method == TransferMethod.CardToCard), "Payment.TransferMethodMismatch",
-            card ? "A card-to-card request is paid card to card." : "A transfer request is paid by Paya, Satna, Pol or an internal transfer.");
+        // Report no. 3, item 4: «بانک به کارت» goes from the account to the beneficiary's card without a company card.
+        var bankToCard = header.Request.Method == "BankToCard";
+        var wanted = card ? details.Method == TransferMethod.CardToCard
+            : bankToCard ? details.Method == TransferMethod.BankToCard
+            : details.Method is TransferMethod.Paya or TransferMethod.Satna or TransferMethod.Pol or TransferMethod.Internal;
+        Require(wanted, "Payment.TransferMethodMismatch",
+            card ? "A card-to-card request is paid card to card." : bankToCard ? "A bank-to-card request is paid bank to card."
+            : "A transfer request is paid by Paya, Satna, Pol or an internal transfer.");
         Require(!card || bankAccount.HasCards, "Payment.AccountHasNoCard", "Card to card is paid from a bank account that has a bank card.");
         var tracking = details.TrackingNumber?.Trim() ?? string.Empty;
         Require(tracking.Length is > 0 and <= 40, "Payment.TrackingNumberRequired", "Enter the bank's tracking number of the transfer.");
@@ -331,10 +370,10 @@ public sealed class Payment : AggregateRoot<Guid>
         Require(destination.Length > 0, "Payment.DestinationRequired", "Enter where the money is sent (Sheba, account or card number).");
         Require(details.Method switch
         {
-            TransferMethod.CardToCard => IsDigits(destination, 16),
+            TransferMethod.CardToCard or TransferMethod.BankToCard => IsDigits(destination, 16),
             TransferMethod.Internal => destination.Length <= 34,
             _ => destination.Length == 26 && destination.StartsWith("IR", StringComparison.Ordinal) && IsDigits(destination[2..], 24),
-        }, "Payment.DestinationInvalid", details.Method == TransferMethod.CardToCard ? "A card number has 16 digits." : "A Sheba is IR and 24 digits.");
+        }, "Payment.DestinationInvalid", details.Method is TransferMethod.CardToCard or TransferMethod.BankToCard ? "A card number has 16 digits." : "A Sheba is IR and 24 digits.");
         var source = string.IsNullOrWhiteSpace(details.SourceCardNumber) ? null : Compact(details.SourceCardNumber);
         Require(source is null || (card && IsDigits(source, 16)), "Payment.SourceCardInvalid", "The company's card number has 16 digits (card to card only).");
         var payment = new Payment(id, PaymentKind.Transfer, number, header, userId, at)
@@ -355,12 +394,16 @@ public sealed class Payment : AggregateRoot<Guid>
     /// some may be current and others post-dated). A request for a guarantee cheque is paid with guarantee cheques only. The cheques were
     /// created for this sheet and got their sheet numbers from their cheque books in the same command.
     /// </summary>
+    /// <param name="beneficiaryBank">The beneficiary's bank details in Basic Information; cheques are issued only once bank name, account
+    /// number and Sheba are there (report no. 3, item 3; they are optional in Basic Information). Null: not known (not checked).</param>
     public static Payment RecordCheques(Guid id, int number, PaymentHeader header, IReadOnlyList<Instrument> cheques, string userId, DateTimeOffset at,
-        FormSigners? signers = null, IReadOnlyList<Guid>? signerIds = null, PaymentExtras? extras = null)
+        FormSigners? signers = null, IReadOnlyList<Guid>? signerIds = null, PaymentExtras? extras = null, BeneficiaryBankFact? beneficiaryBank = null)
     {
         ArgumentNullException.ThrowIfNull(cheques);
         Validate(header, PaymentKind.Cheques, number, userId);
         Require(cheques.Count > 0, "Payment.NoCheques", "Enter at least one cheque.");
+        Require(beneficiaryBank is null || beneficiaryBank.IsComplete, "Payment.BeneficiaryBankMissing",
+            "Complete the beneficiary's bank name, account number and Sheba in Basic Information (F4) before the cheques are issued.");
         var guarantee = PaymentMethods.IsGuarantee(header.Request.Method);
         foreach (var c in cheques)
         {

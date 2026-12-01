@@ -7,10 +7,14 @@
  *   report no. 2 on the cloud treasury, items 10 and 11).
  * - «کسورات و اضافات»: extra voucher lines (e.g. 9 % VAT debited, 3 % withholding tax credited); the purpose group's debit takes the rest.
  * The parent sends both with the sheet; the voucher under the form shows the result.
+ * Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 10: «برای تعریف ذینفعان جدید به کلید فانکشن کی اف۲ نیاز است» — F2 in a
+ * main-beneficiary box (or its button) opens the beneficiary form of Basic Information; the new beneficiary is chosen in that row.
  */
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
-import { computed, ref, watchEffect } from 'vue'
+import { computed, ref, watch, watchEffect } from 'vue'
 import { formatAmount, parseAmount, type Locale } from '@treasury/ui-kit'
+import QuickAdd from '@treasury/ui-kit/QuickAdd.vue'
+import PartyForm from '@treasury/ui-kit/PartyForm.vue'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import type { LedgerAccount, Party, PurposeGroup } from '@treasury/cashflow-ui/lookups'
@@ -20,7 +24,10 @@ export interface AdjustmentRow { key: number; isDebit: boolean; accountCode: str
 
 const props = withDefaults(defineProps<{
   locale?: Locale; total: number; groups: PurposeGroup[]; ledger: LedgerAccount[]; beneficiaries: Party[]
-}>(), { locale: 'fa' })
+  apiBase?: string; token?: () => string | undefined
+}>(), { locale: 'fa', apiBase: '', token: undefined })
+/** A beneficiary was defined with F2: the parent reloads the beneficiaries of Basic Information. */
+const emit = defineEmits<{ added: [] }>()
 const collective = defineModel<CollectiveRow[]>('collective', { required: true })
 /** «پرداخت جمعی دارد» on this sheet; the parent starts it from the request's tick. */
 const hasCollective = defineModel<boolean>('hasCollective', { required: true })
@@ -50,6 +57,24 @@ function addCollective() {
 }
 // With the tick on, the table has at least one row to fill in (also when the request proposes it).
 watchEffect(() => { if (hasCollective.value && collective.value.length === 0) addCollective() })
+/** F2 (report no. 3, item 10): the row whose main beneficiary is being defined, and the new entry until the parent's list has it. */
+const adding = ref<CollectiveRow | null>(null)
+let pending: { row: CollectiveRow; id: string } | null = null
+function onF2(e: KeyboardEvent, c: CollectiveRow) {
+  if (e.key !== 'F2') return
+  e.preventDefault()
+  e.stopPropagation()
+  adding.value = c
+}
+function added(id: string) {
+  if (adding.value) pending = { row: adding.value, id }
+  adding.value = null
+  emit('added')
+}
+watch(() => props.beneficiaries, list => {
+  const b = pending && list.find(x => x.id === pending!.id)
+  if (b && pending) { pending.row.detailCode = b.detailCode; pending = null }
+})
 function addAdjustment() { open.value = true; adjustments.value.push({ key: nextKey++, isDebit: false, accountCode: '', detailCode: '', amount: '', description: '' }) }
 </script>
 
@@ -66,8 +91,13 @@ function addAdjustment() { open.value = true; adjustments.value.push({ key: next
           <th>{{ t('مبلغ (ریال)', 'Amount') }}</th><th>{{ t('عطف ۱', 'Ref. 1') }}</th><th>{{ t('عطف ۲', 'Ref. 2') }}</th><th /></tr></thead>
         <tbody>
           <tr v-for="(c, i) in collective" :key="c.key">
-            <td style="min-width: 13rem" class="req"><SearchSelect v-model="c.detailCode" :options="detailChoices(c)" required :aria-label="t(`ذینفع اصلی ردیف ${i + 1}`, `Main beneficiary ${i + 1}`)"
-                                                       :none-text="t('در اطلاعات پایه ذینفعی تعریف نشده است', 'No beneficiary in Basic Information')" /></td>
+            <td style="min-width: 15rem" class="req" @keydown="onF2($event, c)">
+              <span class="tr-f2">
+                <SearchSelect v-model="c.detailCode" :options="detailChoices(c)" required :aria-label="t(`ذینفع اصلی ردیف ${i + 1}`, `Main beneficiary ${i + 1}`)"
+                              :none-text="t('ذینفعی پیدا نشد؛ با کلید F2 تعریف کنید', 'Not found; define it with F2')" />
+                <button type="button" class="tr-link" :title="t('تعریف ذینفع جدید (F2)', 'New beneficiary (F2)')" @click="adding = c">{{ t('جدید (F2)', 'New (F2)') }}</button>
+              </span>
+            </td>
             <td style="min-width: 11rem" class="req"><SearchSelect v-model="c.groupId" :options="groupChoices" required :aria-label="t(`گروه بابت ردیف ${i + 1}`, `Purpose group ${i + 1}`)" /></td>
             <td class="req" style="min-width: 12rem"><VoiceInput v-model="c.purpose" maxlength="300" :locale="locale" :aria-label="t(`بابت پرداخت جمعی ${i + 1}`, `Purpose ${i + 1}`)" /></td>
             <td class="req" style="min-width: 9rem"><AmountInput v-model="c.amount" :decimals="0" :aria-label="t(`مبلغ پرداخت جمعی ${i + 1}`, `Amount ${i + 1}`)" /></td>
@@ -83,6 +113,12 @@ function addAdjustment() { open.value = true; adjustments.value.push({ key: next
       <span :class="['small', collectiveTotal === mainDebit ? 'muted' : 'tr-red']">{{ t(`جمع: ${money(collectiveTotal)} از ${money(mainDebit)} ریال`, `Total ${money(collectiveTotal)} of ${money(mainDebit)}`) }}</span>
     </div>
   </fieldset>
+
+  <QuickAdd v-if="adding" :title="t('تعریف ذینفع جدید', 'New beneficiary')"
+            :note="t('همان فرم اطلاعات پایه ← «ذینفعان»؛ ذینفع در آنجا هم ثبت می‌شود و در این ردیف انتخاب می‌شود.', 'The form of Basic Information → Beneficiaries; the beneficiary is saved there too and chosen in this row.')"
+            @close="adding = null">
+    <PartyForm :api-base="apiBase" :locale="locale" :token="token" :groups="{ isBeneficiary: true }" @saved="added" @cancel="adding = null" />
+  </QuickAdd>
 
   <fieldset class="tr-block">
     <legend>{{ t('کسورات و اضافات سند', 'Deductions and additions on the voucher') }}</legend>
@@ -113,5 +149,7 @@ function addAdjustment() { open.value = true; adjustments.value.push({ key: next
 
 <style scoped src="@treasury/cashflow-ui/forms.css"></style>
 <style scoped>
+.tr-f2 { display: flex; gap: .25rem; align-items: center; }
+.tr-f2 > :first-child { flex: 1 1 auto; min-width: 0; }
 .tr-red { color: #b42318; font-weight: 600; }
 </style>

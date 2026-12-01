@@ -135,6 +135,12 @@ public sealed class FakeReceiptReference : IReceiptReferenceLookup
 
     public Task<NotePartyFact?> NotePartyAsync(string detailCode, CancellationToken cancellationToken) => Check(Parties.GetValueOrDefault(detailCode));
 
+    /// <summary>Bank details of beneficiaries by تفصیل (report no. 3 on the cloud treasury, item 3); missing: not known.</summary>
+    public Dictionary<string, Treasury.Cashflow.Domain.Payments.BeneficiaryBankFact> BeneficiaryBanks { get; } = [];
+
+    public Task<Treasury.Cashflow.Domain.Payments.BeneficiaryBankFact?> BeneficiaryBankAsync(string detailCode, CancellationToken cancellationToken) =>
+        Check(BeneficiaryBanks.GetValueOrDefault(detailCode));
+
     public Task MarkInUseAsync(string list, Guid id, CancellationToken cancellationToken)
     {
         _ = Check<object>(null);

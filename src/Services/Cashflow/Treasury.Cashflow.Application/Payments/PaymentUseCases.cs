@@ -53,9 +53,11 @@ public sealed record PayTransferCommand(
     IReadOnlyList<AdjustmentInput>? Adjustments = null);
 
 /// <param name="Amount">Empty: what remains of the request.</param>
+/// <param name="CardNumber">«صندوق به کارت» (report no. 3 on the cloud treasury, item 4): the beneficiary's card; empty: the request's.</param>
+/// <param name="TrackingNumber">«صندوق به کارت»: the bank's tracking number of the deposit to the card.</param>
 public sealed record PayCashCommand(
     string IdempotencyKey, Guid PaymentRequestId, string? Date, Guid CashDeskId, decimal? Amount = null, decimal? RateToRial = null, string? Note = null,
-    IReadOnlyList<CollectiveInput>? Collective = null, IReadOnlyList<AdjustmentInput>? Adjustments = null);
+    IReadOnlyList<CollectiveInput>? Collective = null, IReadOnlyList<AdjustmentInput>? Adjustments = null, string? CardNumber = null, string? TrackingNumber = null);
 
 /// <summary>One note on the note payment form; the number is the one printed on the blank note («شماره خزانه»). Amounts in Rial.</summary>
 /// <param name="Number">The note's printed serial; empty with <paramref name="BlankNoteBookId"/>: the batch's next unused one.</param>
@@ -460,7 +462,8 @@ public sealed class PaymentUseCases(
         var signers = await reference.FormSignersAsync(ChequePaymentOperation, ct).ConfigureAwait(false);
         var number = preview ? 1 : await payments.NextNumberAsync(date.JalaliYear, PaymentKind.Cheques, ct).ConfigureAwait(false);
         var extras = await ExtrasAsync(command.Collective, command.Adjustments, ct).ConfigureAwait(false);
-        var payment = Payment.RecordCheques(id, number, header, created, user, _clock.GetUtcNow(), signers, command.SignerIds, extras);
+        var bank = await reference.BeneficiaryBankAsync(request.BeneficiaryDetailCode, ct).ConfigureAwait(false);
+        var payment = Payment.RecordCheques(id, number, header, created, user, _clock.GetUtcNow(), signers, command.SignerIds, extras, bank);
 
         // Owner's answer to QE3 (29 Nov 2026), old rule R8: a current cheque never makes its account negative; an account with a backup
         // account is topped up from it at delivery (QE4), so the two together must cover it. A post-dated cheque is not checked when
@@ -483,7 +486,11 @@ public sealed class PaymentUseCases(
 
         var number = preview ? 1 : await payments.NextNumberAsync(header.Date.JalaliYear, PaymentKind.Cash, ct).ConfigureAwait(false);
         var extras = await ExtrasAsync(command.Collective, command.Adjustments, ct).ConfigureAwait(false);
-        var payment = Payment.RecordCash(SheetIdOf(command.IdempotencyKey), number, header, desk, amount, currentUser.UserId, _clock.GetUtcNow(), extras);
+        var deposit = request.Method == "CashDeskToCard"
+            ? new TransferDetails(TransferMethod.CashDeskToCard, command.TrackingNumber ?? string.Empty,
+                string.IsNullOrWhiteSpace(command.CardNumber) ? request.CardNumber ?? string.Empty : command.CardNumber)
+            : null;
+        var payment = Payment.RecordCash(SheetIdOf(command.IdempotencyKey), number, header, desk, amount, currentUser.UserId, _clock.GetUtcNow(), extras, deposit);
 
         // Owner's answer to QE2 (29 Nov 2026): the cash desk never goes below zero.
         (await balances.OfAsync(Treasury.Cashflow.Domain.Balances.BalanceAccountKind.CashDesk, desk.Id, ct).ConfigureAwait(false)).EnsureCovers(amount.Amount);
@@ -497,7 +504,7 @@ public sealed class PaymentUseCases(
             ?? throw new DomainException("Payment.BankAccountNotFound", "Choose the bank account the money is paid from.");
         var amount = new MoneyInput(command.Amount ?? request.Remaining, account.CurrencyCode.Trim().ToUpperInvariant(), command.RateToRial).ToMoney();
         var destination = string.IsNullOrWhiteSpace(command.Destination)
-            ? (command.Method == TransferMethod.CardToCard ? request.CardNumber : request.TransferAccount) ?? string.Empty
+            ? (command.Method is TransferMethod.CardToCard or TransferMethod.BankToCard ? request.CardNumber : request.TransferAccount) ?? string.Empty
             : command.Destination;
         var details = new TransferDetails(command.Method, command.TrackingNumber ?? string.Empty, destination, command.SourceCardNumber);
 

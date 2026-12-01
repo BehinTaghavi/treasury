@@ -96,6 +96,19 @@ public sealed class PaymentUseCaseTests : IDisposable
         Assert.Equal([("100101", "Issued")], list[0].InstrumentStatuses!.Select(x => (x.Number!, x.State)));
     }
 
+    // Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 3: cheques wait for the beneficiary's bank name, account number and
+    // Sheba; the preview of the sheet says so already (the form then offers F4).
+    [Fact]
+    public async Task Cheques_wait_for_the_beneficiarys_bank_details_cloud_report_3_item_3()
+    {
+        _reference.BeneficiaryBanks["300001"] = new(HasBank: true, HasAccountNumber: true, HasSheba: false);
+        var cmd = new PayChequesCommand(Key(), Request("CurrentCheque"), "1405/09/05", [new(Banks.Mellat, _book, IssuedChequeKind.Current, 100_000_000)]);
+        Assert.Equal("Payment.BeneficiaryBankMissing", (await _payments.PreviewChequesAsync(cmd, CancellationToken.None)).ErrorCode);
+        Assert.Equal("Payment.BeneficiaryBankMissing", (await _payments.PayChequesAsync(cmd, CancellationToken.None)).ErrorCode);
+        _reference.BeneficiaryBanks["300001"] = new(true, true, true);
+        Assert.True((await _payments.PayChequesAsync(cmd with { IdempotencyKey = Key() }, CancellationToken.None)).IsSuccess);
+    }
+
     [Fact]
     public async Task The_voucher_of_a_cheque_sheet_follows_the_owner_table_and_is_confirmed_once()
     {

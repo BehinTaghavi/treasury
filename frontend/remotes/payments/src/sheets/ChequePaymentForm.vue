@@ -6,6 +6,11 @@
  * the chosen cheque book unless a sheet number is typed. The date is today's and may be moved back no earlier than the last cheque sheet
  * and the request. The voucher is shown under the form while it is filled. After saving, each cheque is ticked «ثبت صیادی شد» and then
  * handed to its beneficiary; the sheet can be printed for the signatures.
+ * Owner's report no. 3 on the cloud treasury (30 Nov 2026):
+ * - item 13: when the amount of a cheque is changed, what is left of the request moves to the next cheque by itself (a new cheque is
+ *   added when there is none), and so on down the cheques (`rebalance`);
+ * - item 3: cheques are issued only once the beneficiary's bank name, account number and Sheba are in Basic Information; the form says
+ *   so and F4 opens the beneficiary's form at its bank details.
  */
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -20,7 +25,9 @@ import IssuedInstruments from './IssuedInstruments.vue'
 import PaymentPrint from './PaymentPrint.vue'
 import BalanceBar from './BalanceBar.vue'
 import PaymentExtras, { type AdjustmentRow, type CollectiveRow } from './PaymentExtras.vue'
-import { chequeKindNames, remainingOf, useApproved, type PaymentSheet, extrasBody } from './payments'
+import { chequeKindNames, rebalance, remainingOf, useApproved, type PaymentSheet, extrasBody } from './payments'
+import QuickAdd from '@treasury/ui-kit/QuickAdd.vue'
+import PartyForm from '@treasury/ui-kit/PartyForm.vue'
 
 interface Book { id: string; bankAccountId: string; serial: string; nextSheet: number | null; remainingSheets: number; isActive: boolean; serialDigits: number }
 interface Line { key: number; accountId: string; bookId: string; kind: string; dueDate: string; amount: string; sheet: string; rate: string }
@@ -82,6 +89,13 @@ function nextLine() {
   const l = blank(left.value)
   if (last) Object.assign(l, { accountId: last.accountId, bookId: last.bookId, kind: last.kind, rate: last.rate })
   lines.value.push(l)
+}
+/** Report no. 3, item 13: once a cheque's amount is left, the next cheque takes what is left of the request. */
+function settle(i: number) {
+  if (!request.value) return
+  const r = rebalance(lines.value.map(l => parseAmount(l.amount) ?? 0), i, remainingOf(request.value))
+  r.amounts.forEach((a, j) => { if (j > i && (parseAmount(lines.value[j]!.amount) ?? 0) !== a) lines.value[j]!.amount = a > 0 ? String(a) : '' })
+  if (r.add > 0) nextLine()
 }
 function onAccount(l: Line, id: string) {
   l.accountId = id
@@ -171,7 +185,23 @@ async function loadBooks() {
   const r = await api.get<Book[]>('/api/cashflow/cheque-books')
   if (r.ok) books.value = r.value
 }
-function onKey(e: KeyboardEvent) { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void save() } }
+/** Report no. 3, item 3: the beneficiary's form at its bank details (F4), when the cheques wait for them. */
+const bankMissing = computed(() => previewHint.value === translate('Payment.BeneficiaryBankMissing', props.locale) || message.value?.text === translate('Payment.BeneficiaryBankMissing', props.locale))
+const beneficiaryEntry = ref<Record<string, unknown> | null>(null)
+async function openBankDetails() {
+  if (!request.value) return
+  const r = await api.get<Record<string, unknown>[]>('/api/reference/beneficiaries?includeInactive=true&role=Beneficiary')
+  beneficiaryEntry.value = r.ok ? r.value.find(b => b.detailCode === request.value!.beneficiaryDetailCode) ?? null : null
+}
+function bankSaved() {
+  beneficiaryEntry.value = null
+  message.value = { kind: 'ok', text: t('اطلاعات بانکی ذینفع در اطلاعات پایه تکمیل شد.', "The beneficiary's bank details are completed in Basic Information.") }
+  void refreshPreview()
+}
+function onKey(e: KeyboardEvent) {
+  if (e.key === 'F4') { e.preventDefault(); void openBankDetails(); return }
+  if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void save() }
+}
 onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBooks()]); if (request.value) lines.value = [blank(remainingOf(request.value))] })
 </script>
 
@@ -210,7 +240,7 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
                 <input v-if="l.kind === 'PostDated'" v-model="l.dueDate" dir="ltr" placeholder="1405/12/01" :aria-label="t(`سررسید ردیف ${num(i + 1)}`, `Due date of cheque ${i + 1}`)" />
                 <input v-else class="ro" disabled :value="l.kind === 'Current' ? (normaliseJalali(date) ?? date) : t('ندارد', 'none')" />
               </td>
-              <td class="req"><AmountInput v-model="l.amount" :decimals="foreign ? 2 : 0" :aria-label="t(`مبلغ ردیف ${num(i + 1)}`, `Amount of cheque ${i + 1}`)" /></td>
+              <td class="req" @focusout="settle(i)"><AmountInput v-model="l.amount" :decimals="foreign ? 2 : 0" :aria-label="t(`مبلغ ردیف ${num(i + 1)}`, `Amount of cheque ${i + 1}`)" /></td>
               <td v-if="foreign" class="req"><AmountInput v-model="l.rate" :decimals="0" :aria-label="t(`نرخ ارز ردیف ${num(i + 1)}`, `Rate of cheque ${i + 1}`)" /></td>
               <td><button type="button" class="tr-link danger" @click="lines.splice(i, 1)">{{ t('حذف', 'Remove') }}</button></td>
             </tr>
@@ -229,11 +259,13 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
         <span><span class="muted">{{ t('جمع چک‌ها:', 'Total:') }}</span> <strong class="num">{{ money(total) }} {{ request.currency }}</strong></span>
         <span><span class="muted">{{ t('باقیماندهٔ درخواست پس از این برگ:', 'Left on the request after this sheet:') }}</span>
           <strong :class="['num', { 'tr-missing': left < 0 }]">{{ money(left) }}</strong></span>
+        <span v-if="left > 0" class="wide3 tr-left-note">{{ t(`جمع چک‌ها ${money(left)} کمتر از مانده درخواست است؛ با «ثبت چک بعدی» آن را هم پرداخت کنید، وگرنه این مبلغ برای پرداخت بعدی می‌ماند.`,
+          `The cheques are ${money(left)} short of the request; add it with «Next cheque», or it is left for a later payment.`) }}</span>
         <span class="wide3"><span class="muted">{{ t('جمع به حروف:', 'In words:') }}</span> <strong>{{ amountInWords(total) }} {{ request.currency === 'IRR' ? t('ریال', 'Rial') : request.currency }}</strong></span>
       </div>
     </fieldset>
 
-    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" v-model:has-collective="hasCollective" :beneficiaries="L.beneficiaries.value"
+    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" v-model:has-collective="hasCollective" :beneficiaries="L.beneficiaries.value" :api-base="apiBase" :token="token" @added="L.load()"
                    :total="total" :groups="L.groups.value" :ledger="L.ledger.value" />
     <fieldset class="tr-block">
       <legend>{{ t('امضا و توضیحات', 'Signatures and remarks') }}</legend>
@@ -243,6 +275,13 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
         'Printing on the cheque itself (bearer, not transferable …) comes with cheque printing.') }}</p>
     </fieldset>
 
+    <p v-if="bankMissing" class="tr-msg error" role="alert">{{ translate('Payment.BeneficiaryBankMissing', locale) }}
+      <button type="button" class="tr-link" @click="openBankDetails">{{ t('تکمیل اطلاعات بانکی ذینفع (F4)', "Complete the beneficiary's bank details (F4)") }}</button></p>
+    <QuickAdd v-if="beneficiaryEntry" :title="t('تکمیل اطلاعات بانکی ذینفع (F4)', 'Complete the beneficiary’s bank details (F4)')"
+              :note="t('همان فرم اطلاعات پایه ← «ذینفعان»؛ آنچه اینجا ثبت شود در اطلاعات پایه هم ثبت می‌شود.', 'The form of Basic Information → Beneficiaries; what is saved here is saved there too.')"
+              @close="beneficiaryEntry = null">
+      <PartyForm :api-base="apiBase" :locale="locale" :token="token" :editing="beneficiaryEntry as any" focus="bank" @saved="bankSaved" @cancel="beneficiaryEntry = null" />
+    </QuickAdd>
     <div class="tr-buttons">
       <button type="submit" :disabled="saving">{{ t('ثبت برگ پرداخت (Ctrl+Enter)', 'Save sheet (Ctrl+Enter)') }}</button>
       <button type="button" class="tr-secondary" :disabled="saving" @click="save(true)">{{ t('ثبت و چاپ برگ پرداخت', 'Save and print') }}</button>
@@ -264,5 +303,6 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
 <style scoped src="@treasury/cashflow-ui/forms.css"></style>
 <style scoped>
 .tr-missing { color: #b42318; }
+.tr-left-note { color: #7a5200; font-size: .85rem; }
 .bars { display: grid; gap: .4rem; margin-top: .6rem; }
 </style>

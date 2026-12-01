@@ -150,6 +150,50 @@ public sealed class PaymentTests
         Assert.Equal(1_000m, Pay(Header(Request("Cash"), last: "1405/09/05")).Total);
     }
 
+    // Owner's report no. 3 on the cloud treasury (30 Nov 2026), items 4 and 5: «بانک به کارت» is paid on a transfer sheet from any bank
+    // account to the beneficiary's card; «صندوق به کارت» on a cash sheet, with the card and the bank's tracking number.
+    [Fact]
+    public void Bank_to_card_is_a_transfer_sheet_and_cash_desk_to_card_a_cash_sheet_cloud_report_3_items_4_5()
+    {
+        Assert.Equal(PaymentKind.Transfer, PaymentMethods.KindFor("BankToCard"));
+        Assert.Equal(PaymentKind.Cash, PaymentMethods.KindFor("CashDeskToCard"));
+
+        var bank = Payment.RecordTransfer(Guid.NewGuid(), 1, Header(Request("BankToCard")), Mellat with { HasCards = false }, Money.Rials(5_000_000),
+            new TransferDetails(TransferMethod.BankToCard, "887766", "6037-9912-3456-7890"), User, TickedAt);
+        Assert.Equal((TransferMethod.BankToCard, "6037991234567890"), (bank.Transfer!.Method, bank.Transfer.Destination));
+        Assert.StartsWith("بانک به کارت – پیگیری 887766", PaymentVouchers.TransferName(bank), StringComparison.Ordinal);
+        Assert.Equal("Payment.TransferMethodMismatch", Code(() => Payment.RecordTransfer(Guid.NewGuid(), 1, Header(Request("BankToCard")), Mellat, Money.Rials(1),
+            new TransferDetails(TransferMethod.CardToCard, "1", "6037991234567890"), User, TickedAt)));
+        Assert.Equal("Payment.TransferMethodMismatch", Code(() => Payment.RecordTransfer(Guid.NewGuid(), 1, Header(Request("CardToCard")), Mellat, Money.Rials(1),
+            new TransferDetails(TransferMethod.BankToCard, "1", "6037991234567890"), User, TickedAt)));
+
+        var desk = Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("CashDeskToCard")), Desk, Money.Rials(2_000_000), User, TickedAt,
+            cardDeposit: new TransferDetails(TransferMethod.CashDeskToCard, " 5544 ", "6037991234567890"));
+        Assert.Equal((PaymentKind.Cash, TransferMethod.CashDeskToCard, "5544", "6037991234567890"), (desk.Kind, desk.Transfer!.Method, desk.Transfer.TrackingNumber, desk.Transfer.Destination));
+        Assert.Equal("Payment.DestinationRequired", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("CashDeskToCard")), Desk, Money.Rials(1), User, TickedAt)));
+        Assert.Equal("Payment.TrackingNumberRequired", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("CashDeskToCard")), Desk, Money.Rials(1), User, TickedAt,
+            cardDeposit: new TransferDetails(TransferMethod.CashDeskToCard, "", "6037991234567890"))));
+        Assert.Equal("Payment.DestinationInvalid", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("CashDeskToCard")), Desk, Money.Rials(1), User, TickedAt,
+            cardDeposit: new TransferDetails(TransferMethod.CashDeskToCard, "1", "6037"))));
+        // An ordinary cash payment keeps no card.
+        Assert.Null(Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk, Money.Rials(1), User, TickedAt,
+            cardDeposit: new TransferDetails(TransferMethod.CashDeskToCard, "1", "6037991234567890")).Transfer);
+    }
+
+    // Report no. 3, item 3: the bank details of a beneficiary are optional in Basic Information and asked for when cheques are issued.
+    [Fact]
+    public void Cheques_are_issued_once_the_beneficiary_has_bank_account_number_and_sheba_cloud_report_3_item_3()
+    {
+        var id = Guid.NewGuid();
+        Payment Pay(BeneficiaryBankFact? bank) => Payment.RecordCheques(id, 1, Header(Request("CurrentCheque", amount: 60_000_000)), [Cheque(id)], User, TickedAt,
+            beneficiaryBank: bank);
+        Assert.Equal("Payment.BeneficiaryBankMissing", Code(() => Pay(new(true, true, false))));
+        Assert.Equal("Payment.BeneficiaryBankMissing", Code(() => Pay(new(false, true, true))));
+        Assert.Equal("Payment.BeneficiaryBankMissing", Code(() => Pay(new(true, false, true))));
+        Assert.Equal(60_000_000m, Pay(new(true, true, true)).Total);
+        Assert.Equal(60_000_000m, Pay(null).Total); // not known: not checked
+    }
+
     [Fact]
     public void Several_cheques_from_several_accounts_pay_one_request_current_to_the_bank_post_dated_to_notes_payable_owner_table()
     {

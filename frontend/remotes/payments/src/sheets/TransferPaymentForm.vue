@@ -5,6 +5,9 @@
  * Pol or an internal transfer to the Sheba or account on the request; card to card from one of the account's cards to the beneficiary's
  * card on the request. The bank's tracking number is entered; the account's balance is shown live and may not go below zero (QE2, QE3).
  * Voucher: Dr the purpose group (beneficiary) / Cr the bank account.
+ * Owner's report no. 3 on the cloud treasury (30 Nov 2026), items 4 and 5: «بانک به کارت» is paid here too, from any of the company's bank
+ * accounts to the beneficiary's card; the kind of transfer (Paya, Satna, Pol, internal) and the company's card of a card-to-card request
+ * come from «نحوه پرداخت».
  */
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -35,6 +38,8 @@ const year = computed(() => props.fiscalYear ?? Number(todayJalali().slice(0, 4)
 const requestId = ref(props.requestId)
 const request = computed(() => A.approved.value.find(r => r.id === requestId.value) ?? null)
 const card = computed(() => request.value?.method === 'CardToCard')
+/** «بانک به کارت»: to the beneficiary's card, from any bank account, no company card. */
+const bankToCard = computed(() => request.value?.method === 'BankToCard')
 const date = ref(todayJalali())
 const accountId = ref('')
 const method = ref('Paya')
@@ -52,11 +57,12 @@ const account = computed(() => L.bankAccounts.value.find(a => a.id === accountId
 const accountChoices = computed<Choice[]>(() => L.bankAccounts.value
   .filter(a => (a.isActive && (!request.value || a.currencyCode === request.value.currency) && (!card.value || (a.cards?.length ?? 0) > 0)) || a.id === accountId.value)
   .map(a => ({ value: a.id, label: L.accountTitle(a), hint: a.currencyCode, muted: !a.isActive })))
-const methodChoices = computed<Choice[]>(() => Object.keys(transferMethodNames).filter(k => (k === 'CardToCard') === card.value)
+const methodChoices = computed<Choice[]>(() => Object.keys(transferMethodNames)
+  .filter(k => k !== 'CashDeskToCard' && (card.value ? k === 'CardToCard' : bankToCard.value ? k === 'BankToCard' : k !== 'CardToCard' && k !== 'BankToCard'))
   .map(k => ({ value: k, label: pick(transferMethodNames, k) })))
 const cardChoices = computed<Choice[]>(() => (account.value?.cards ?? []).map(c => ({ value: c.number, label: c.number, hint: c.holderName ?? '' })))
 const foreign = computed(() => !!request.value && request.value.currency !== 'IRR')
-const destinationLabel = computed(() => card.value ? t('شمارهٔ کارت ذینفع (۱۶ رقم)', "Beneficiary's card (16 digits)")
+const destinationLabel = computed(() => card.value || bankToCard.value ? t('شمارهٔ کارت ذینفع (۱۶ رقم)', "Beneficiary's card (16 digits)")
   : method.value === 'Internal' ? t('شمارهٔ حساب ذینفع (همان بانک)', "Beneficiary's account (same bank)") : t('شبای ذینفع (IR و ۲۴ رقم)', "Beneficiary's Sheba (IR and 24 digits)"))
 
 function fill() {
@@ -64,15 +70,19 @@ function fill() {
   collective.value = []; hasCollective.value = !!request.value?.hasMainBeneficiaries
   adjustments.value = []
   amount.value = r ? String(remainingOf(r)) : ''
-  method.value = r?.method === 'CardToCard' ? 'CardToCard' : 'Paya'
-  destination.value = (r?.method === 'CardToCard' ? r.cardNumber : r?.transferAccount) ?? ''
+  method.value = r?.method === 'CardToCard' ? 'CardToCard' : r?.method === 'BankToCard' ? 'BankToCard' : r?.transferKind ?? 'Paya'
+  destination.value = (r?.method === 'CardToCard' || r?.method === 'BankToCard' ? r.cardNumber : r?.transferAccount) ?? ''
   tracking.value = ''
   // The bank account named on the request («پرداخت از حساب بانکی»), when there is one.
   if (r?.payFromKind === 'BankAccount' && r.payFromId) accountId.value = r.payFromId
   else if (!accountChoices.value.some(c => c.value === accountId.value)) accountId.value = accountChoices.value[0]?.value ?? ''
 }
 watch(request, fill)
-watch(accountId, () => { sourceCard.value = account.value?.cards?.[0]?.number ?? '' })
+watch(accountId, () => {
+  // The company's card chosen in «نحوه پرداخت» when it is on this account, else the account's first card.
+  const chosen = request.value?.sourceCard
+  sourceCard.value = chosen && account.value?.cards?.some(c => c.number === chosen) ? chosen : account.value?.cards?.[0]?.number ?? ''
+})
 
 function body(): { body: Record<string, unknown> } | { error: string } {
   if (!request.value) return { error: 'Payment.RequestRequired' }
@@ -175,7 +185,7 @@ onMounted(async () => {
       <label class="wide3">{{ t('مبلغ به حروف', 'In words') }} <span class="tr-box">{{ amountInWords(parseAmount(amount) ?? 0) }} {{ foreign ? request?.currency : t('ریال', 'Rial') }}</span></label>
       <label class="wide3">{{ t('توضیحات', 'Remarks') }} <VoiceInput v-model="note" multiline rows="2" maxlength="500" :locale="locale" /></label>
     </fieldset>
-    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" v-model:has-collective="hasCollective" :beneficiaries="L.beneficiaries.value"
+    <PaymentExtras v-if="request" v-model:collective="collective" v-model:adjustments="adjustments" :locale="locale" v-model:has-collective="hasCollective" :beneficiaries="L.beneficiaries.value" :api-base="apiBase" :token="token" @added="L.load()"
                    :total="parseAmount(amount) ?? 0" :groups="L.groups.value" :ledger="L.ledger.value" />
     <BalanceBar :api="api" kind="BankAccount" :account-id="accountId" :title="account ? L.accountTitle(account) : ''" :amount="parseAmount(amount) ?? 0"
                 :currency="account?.currencyCode" :locale="locale" :refresh-key="savedCount" />

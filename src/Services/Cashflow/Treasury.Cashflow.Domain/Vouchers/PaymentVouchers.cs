@@ -204,6 +204,8 @@ public static class PaymentVouchers
             TransferMethod.Satna => "ساتنا",
             TransferMethod.Pol => "پل",
             TransferMethod.Internal => "انتقال داخلی",
+            TransferMethod.BankToCard => "بانک به کارت",
+            TransferMethod.CashDeskToCard => "صندوق به کارت",
             _ => "کارت به کارت",
         }) + $" – پیگیری {t.TrackingNumber}"
         : "انتقال وجه";
