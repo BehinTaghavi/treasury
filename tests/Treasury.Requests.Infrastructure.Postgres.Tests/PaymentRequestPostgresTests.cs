@@ -53,6 +53,24 @@ public sealed class PaymentRequestPostgresTests : IDisposable
         Assert.Equal("Concurrency.Conflict", (await _requests.ChangeAsync(new(Key(), r.Value, "cancel", 2, "x"), CancellationToken.None)).ErrorCode);
     }
 
+    // «عودت درخواست وجه» (owner, 1 Dec 2026; db/postgres/043): the state and the last return are stored and kept after the correction.
+    [Fact]
+    public async Task A_returned_request_and_its_reason_are_stored()
+    {
+        var id = (await _requests.RegisterAsync(new(Key(), Input()), CancellationToken.None)).Value;
+        _user.UserId = "manager";
+        Assert.True((await _requests.ChangeAsync(new(Key(), id, "return", 1, "شبا اشتباه است"), CancellationToken.None)).IsSuccess);
+        var v = (await _requests.GetAsync(id, CancellationToken.None))!;
+        Assert.Equal(("Returned", "شبا اشتباه است", "manager"), (v.State, v.ReturnReason, v.ReturnedBy));
+        Assert.NotNull(v.ReturnedAt);
+        Assert.Contains(await _requests.ListAsync(1405, PaymentRequestState.Returned, CancellationToken.None), x => x.Id == id);
+
+        _user.UserId = "requester-1";
+        Assert.True((await _requests.EditAsync(new(Key(), id, Input(), 2), CancellationToken.None)).IsSuccess);
+        v = (await _requests.GetAsync(id, CancellationToken.None))!;
+        Assert.Equal(("Registered", "شبا اشتباه است", 3L), (v.State, v.ReturnReason, v.Version));
+    }
+
     [Fact]
     public async Task Payments_of_endorsed_cheques_are_kept_with_the_request_Q36()
     {

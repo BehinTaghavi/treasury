@@ -120,6 +120,33 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
         Assert.True((await _requests.EditAsync(new(Key(), id, Input(priority: 3), 3), CancellationToken.None)).IsSuccess);
     }
 
+    // «عودت درخواست وجه» (owner, 1 Dec 2026): returned before approval with the reason, corrected by the requester, then approved.
+    [Fact]
+    public async Task A_request_is_returned_to_the_requester_corrected_and_then_approved()
+    {
+        var id = await Register(Input());
+        _user.UserId = "manager";
+        Assert.Equal("PaymentRequest.ReturnReasonRequired", (await _requests.ChangeAsync(new(Key(), id, "return", 1), CancellationToken.None)).ErrorCode);
+        Assert.True((await _requests.ChangeAsync(new(Key(), id, "return", 1, "فاکتور ضمیمه نشده"), CancellationToken.None)).IsSuccess);
+        var v = await View(id);
+        Assert.Equal(("Returned", "فاکتور ضمیمه نشده", "manager"), (v.State, v.ReturnReason, v.ReturnedBy));
+        Assert.NotNull(v.ReturnedAt);
+        Assert.Equal("PaymentRequest.ReturnedNotCorrected", (await _requests.ChangeAsync(new(Key(), id, "approve", 2), CancellationToken.None)).ErrorCode);
+        Assert.Empty(await _requests.ListAsync(1405, PaymentRequestState.Approved, CancellationToken.None));
+        Assert.Single(await _requests.ListAsync(1405, PaymentRequestState.Returned, CancellationToken.None));
+
+        _user.UserId = "requester-1";
+        Assert.True((await _requests.EditAsync(new(Key(), id, Input(amount: 20_000_000), 2), CancellationToken.None)).IsSuccess);
+        v = await View(id);
+        Assert.Equal(("Registered", 20_000_000m, "فاکتور ضمیمه نشده"), (v.State, v.Amount, v.ReturnReason));
+
+        _user.UserId = "manager";
+        Assert.True((await _requests.ChangeAsync(new(Key(), id, "approve", 3), CancellationToken.None)).IsSuccess);
+        Assert.Equal("PaymentRequest.CannotReturn", (await _requests.ChangeAsync(new(Key(), id, "return", 4, "x"), CancellationToken.None)).ErrorCode);
+        Assert.Contains(_db.OutboxMessages, m => m.Type == nameof(PaymentRequestReturned));
+        Assert.Contains(_db.OutboxMessages, m => m.Type == nameof(PaymentRequestResubmitted));
+    }
+
     [Fact]
     public async Task Scans_are_attached_read_back_and_removed_until_approval()
     {

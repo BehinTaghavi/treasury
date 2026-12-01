@@ -209,4 +209,55 @@ public sealed class PaymentRequestTests
         var copy = PaymentRequest.Restore(r.Id, r.Number, r.FiscalYear, r.RecordedBy, r.Data(), 3);
         Assert.Empty(copy.Payments);
     }
+
+    // «عودت درخواست وجه» (owner, 1 Dec 2026): a request is returned to its requester only before approval; corrected, it waits for approval again.
+    [Fact]
+    public void A_request_is_returned_for_correction_with_a_reason_and_comes_back_once_corrected()
+    {
+        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(), User);
+        r.MarkSaved(r.Version + 1);
+        Assert.Equal("PaymentRequest.ReturnReasonRequired", Code(() => r.Return(" ", "manager", DateTimeOffset.UnixEpoch)));
+        r.Return(" مبلغ با فاکتور نمی‌خواند ", "manager", DateTimeOffset.UnixEpoch);
+        Assert.Equal((PaymentRequestState.Returned, "مبلغ با فاکتور نمی‌خواند", "manager"), (r.State, r.ReturnReason, r.ReturnedBy));
+        Assert.IsType<PaymentRequestReturned>(Assert.Single(r.PendingEvents));
+        Assert.Equal("PaymentRequest.AlreadyReturned", Code(() => r.Return("again", "manager", DateTimeOffset.UnixEpoch)));
+        Assert.Equal("PaymentRequest.ReturnedNotCorrected", Code(() => r.Approve("manager", DateTimeOffset.UnixEpoch)));
+
+        // The requester corrects it (scans too): it is registered again and the approver still sees why it came back.
+        r.AttachFile(Guid.NewGuid(), "invoice.pdf", Pdf, User, DateTimeOffset.UnixEpoch);
+        Assert.Equal(PaymentRequestState.Returned, r.State);
+        r.MarkSaved(r.Version + 1);
+        r.Edit(Form(amount: 24_000_000), User);
+        Assert.Equal((PaymentRequestState.Registered, 24_000_000m, "مبلغ با فاکتور نمی‌خواند"), (r.State, r.Amount, r.ReturnReason));
+        Assert.Collection(r.PendingEvents, e => Assert.IsType<PaymentRequestEdited>(e), e => Assert.IsType<PaymentRequestResubmitted>(e));
+        r.Approve("manager", DateTimeOffset.UnixEpoch);
+        Assert.Equal(PaymentRequestState.Approved, r.State);
+    }
+
+    [Fact]
+    public void An_approved_request_is_not_returned_until_its_approval_is_withdrawn()
+    {
+        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(), User);
+        r.Approve("manager", DateTimeOffset.UnixEpoch);
+        Assert.Equal("PaymentRequest.CannotReturn", Code(() => r.Return("x", "manager", DateTimeOffset.UnixEpoch)));
+        r.WithdrawApproval("manager");
+        r.Return("x", "manager", DateTimeOffset.UnixEpoch);
+        Assert.Equal(PaymentRequestState.Returned, r.State);
+
+        var cancelled = PaymentRequest.Register(Guid.NewGuid(), 2, Form(), User);
+        cancelled.Cancel("منتفی", User);
+        Assert.Equal("PaymentRequest.CannotReturn", Code(() => cancelled.Return("x", "manager", DateTimeOffset.UnixEpoch)));
+    }
+
+    [Fact]
+    public void A_returned_request_may_be_cancelled_and_keeps_its_return_when_stored()
+    {
+        var r = PaymentRequest.Register(Guid.NewGuid(), 1, Form(), User);
+        var at = new DateTimeOffset(2026, 12, 1, 9, 30, 0, TimeSpan.Zero);
+        r.Return("بدون فاکتور", "manager", at);
+        var copy = PaymentRequest.Restore(r.Id, r.Number, r.FiscalYear, r.RecordedBy, r.Data(), 2);
+        Assert.Equal((PaymentRequestState.Returned, "بدون فاکتور", "manager", (DateTimeOffset?)at), (copy.State, copy.ReturnReason, copy.ReturnedBy, copy.ReturnedAt));
+        copy.Cancel("خرید منتفی شد", User);
+        Assert.Equal(PaymentRequestState.Cancelled, copy.State);
+    }
 }

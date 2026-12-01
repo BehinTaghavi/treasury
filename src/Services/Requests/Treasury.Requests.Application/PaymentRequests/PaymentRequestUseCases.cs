@@ -32,7 +32,7 @@ public sealed record RegisterPaymentRequestCommand(string IdempotencyKey, Paymen
 
 public sealed record EditPaymentRequestCommand(string IdempotencyKey, Guid Id, PaymentRequestInput Input, long ExpectedVersion);
 
-/// <param name="Change">"approve", "withdraw-approval" or "cancel" (with <paramref name="Reason"/>).</param>
+/// <param name="Change">"approve", "withdraw-approval", "return" or "cancel" (the last two with <paramref name="Reason"/>).</param>
 public sealed record ChangePaymentRequestCommand(string IdempotencyKey, Guid Id, string Change, long ExpectedVersion, string? Reason = null);
 
 /// <summary>A payment recorded by treasury against an approved request (answer to Q36: an endorsed cheque).</summary>
@@ -47,7 +47,8 @@ public sealed record PaymentRequestView(
     string? Reference1, string? Reference2, decimal Amount, string Currency, string Method, int Priority, string? TransferAccount, string? CardNumber,
     string? PayFromKind, Guid? PayFromId, string? DueDate, Guid? DepartmentId, bool HasMainBeneficiaries, int Attachments, string? Note,
     string State, string RecordedBy, string? ApprovedBy, DateTimeOffset? ApprovedAt, string? CancelReason, long Version,
-    IReadOnlyList<RequestAttachment>? Files = null, decimal PaidAmount = 0, IReadOnlyList<RequestPaymentView>? Payments = null)
+    IReadOnlyList<RequestAttachment>? Files = null, decimal PaidAmount = 0, IReadOnlyList<RequestPaymentView>? Payments = null,
+    string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null)
 {
     public static PaymentRequestView From(PaymentRequest r) => new(
         r.Id, r.FiscalYear, r.Number, r.Date.ToJalaliString(), r.RequesterId, r.RequesterName, r.RequesterDepartmentId, r.CostCenterCode,
@@ -55,7 +56,8 @@ public sealed record PaymentRequestView(
         r.Amount, r.Currency, r.Method.ToString(), r.Priority, r.TransferAccount, r.CardNumber, r.PayFromKind?.ToString(), r.PayFromId,
         r.DueDate?.ToJalaliString(), r.DepartmentId, r.HasMainBeneficiaries, r.Attachments, r.Note, r.State.ToString(), r.RecordedBy, r.ApprovedBy,
         r.ApprovedAt, r.CancelReason, r.Version, r.Files, r.PaidAmount,
-        r.Payments.Select(p => new RequestPaymentView(p.Key, p.Kind, p.InstrumentId, p.Reference, p.Amount, p.Date.ToJalaliString(), p.UserId)).ToList());
+        r.Payments.Select(p => new RequestPaymentView(p.Key, p.Kind, p.InstrumentId, p.Reference, p.Amount, p.Date.ToJalaliString(), p.UserId)).ToList(),
+        r.ReturnReason, r.ReturnedBy, r.ReturnedAt);
 }
 
 /// <summary>
@@ -108,6 +110,9 @@ public sealed class PaymentRequestUseCases(
                     break;
                 case "withdraw-approval":
                     request.WithdrawApproval(user);
+                    break;
+                case "return":
+                    request.Return(command.Reason ?? string.Empty, user, clock.GetUtcNow());
                     break;
                 case "cancel":
                     request.Cancel(command.Reason ?? string.Empty, user);

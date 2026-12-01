@@ -3,7 +3,8 @@
  * The payment request form (new-version manual «ب-صدور درخواست وجه»). Fields marked * in the manual are required (red frame).
  * The requester's department and cost centre come from Basic Information; the amount is also written in words; the receiving
  * account (transfer) or card number (card to card) appears only for its payment method. Opened with `editId`, it corrects a
- * request that is not yet approved. Ctrl+Enter saves.
+ * request that is not yet approved; a request returned to its requester («عودت», owner 1 Dec 2026) shows why, and once corrected it waits
+ * for approval again. Ctrl+Enter saves.
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { amountInWords, createApi, formatAmount, normaliseJalali, parseAmount, toLatinDigits, todayJalali, translate, type Locale } from '@treasury/ui-kit'
@@ -17,6 +18,7 @@ interface View {
   reference1: string | null; reference2: string | null; amount: number; currency: string; method: string; priority: number
   transferAccount: string | null; cardNumber: string | null; payFromId: string | null; dueDate: string | null; departmentId: string | null
   hasMainBeneficiaries: boolean; attachments: number; note: string | null; version: number; files: RequestFile[] | null
+  state: string; returnReason: string | null; returnedBy: string | null
 }
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; editId?: string | null }>(),
@@ -33,7 +35,7 @@ const empty = () => ({
   dueDate: '', departmentId: '', attachments: '0', note: '',
 })
 const form = reactive(empty())
-const editing = ref<{ number: number; version: number } | null>(null)
+const editing = ref<{ number: number; version: number; returned: boolean; returnReason: string | null; returnedBy: string | null } | null>(null)
 /** Scans (report no. 4, item 12): already stored ones when correcting, chosen ones waiting to be sent with a new request. */
 const storedFiles = ref<RequestFile[]>([])
 const queued = ref<File[]>([])
@@ -124,7 +126,7 @@ async function load(id: string) {
     method: v.method, transferAccount: v.transferAccount ?? '', cardNumber: v.cardNumber ?? '', payFromId: v.payFromId ?? '', dueDate: v.dueDate ?? '',
     departmentId: v.departmentId ?? '', attachments: String(v.attachments), note: v.note ?? '',
   })
-  editing.value = { number: v.number, version: v.version }
+  editing.value = { number: v.number, version: v.version, returned: v.state === 'Returned', returnReason: v.returnReason, returnedBy: v.returnedBy }
   storedFiles.value = v.files ?? []
 }
 
@@ -162,7 +164,10 @@ async function save() {
       : await api.post<string>('/api/requests/payment-requests', input)
     if (!r.ok) return show('error', translate(r.code, props.locale))
     if (editing.value) {
-      show('ok', t(`درخواست شمارهٔ ${editing.value.number.toLocaleString('fa-IR')} اصلاح شد.`, `Request no. ${editing.value.number} corrected.`))
+      const no = editing.value.number
+      show('ok', editing.value.returned
+        ? t(`درخواست شمارهٔ ${no.toLocaleString('fa-IR')} اصلاح شد و دوباره منتظر تایید است.`, `Request no. ${no} corrected; it waits for approval again.`)
+        : t(`درخواست شمارهٔ ${no.toLocaleString('fa-IR')} اصلاح شد.`, `Request no. ${no} corrected.`))
       await load(r.value)
     } else {
       currentVersion = 1
@@ -194,6 +199,10 @@ onMounted(async () => {
 <template>
   <form class="tr-form" @keydown="onKey" @submit.prevent="save">
     <p v-if="editing" class="tr-msg ok">{{ t(`اصلاح درخواست شمارهٔ ${editing.number.toLocaleString('fa-IR')}`, `Correcting request no. ${editing.number}`) }}</p>
+    <p v-if="editing?.returned" class="tr-msg error">
+      {{ t('این درخواست برای اصلاح عودت شده است', 'This request was returned for correction') }}<template v-if="editing.returnedBy"> ({{ editing.returnedBy }})</template>:
+      {{ editing.returnReason }} — {{ t('پس از ذخیرهٔ اصلاح دوباره منتظر تایید می‌ماند.', 'Once the correction is saved it waits for approval again.') }}
+    </p>
     <fieldset>
       <legend>{{ t('درخواست کننده', 'Requester') }}</legend>
       <label class="wide">{{ t('نام درخواست کننده', 'Requester') }}
