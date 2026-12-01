@@ -52,6 +52,17 @@ stored pixels (`ChequeFormatTypeDetail.m_Left/m_TOP`) and the print moved with e
 | Fixed texts | «غیرقابل انتقال»، «حامل»، «قابل پرداخت به ذینفع اول»، crossing lines | Printed when the option is chosen for the cheque (Q14) |
 | Free text | any | Typed once on the layout |
 
+**How the company fills its Sayad cheques by hand today** (two filled-in cheques of Bank Saderat sent by the owner on 1 Dec 2026; kept
+outside the repository, since they show real names and accounts; a blank Sayad cheque of Bank Tejarat has the same places):
+- date in figures in the boxes at the top, Persian digits: ۱۴۰۵/۱۱/۳۰;
+- date in words on the line under it: the day in words, the month's name and the year in figures — «سی‌ام بهمن ماه ۱۴۰۵»;
+- amount in words after «به موجب این چک مبلغ (به حروف)», ending «ریال» (no «تمام» on these samples): «ششصد و شصت و سه میلیون ریال»;
+- after «در وجه» the beneficiary's name, and at the end of the same line, before «یا به حواله کرد پردازید», the beneficiary's
+  national code (10 digits);
+- amount in figures in the boxes «(مبلغ به عدد) ریال»;
+- no «بابت» is written on the cheque (the Sayad cheque has no line for it);
+- the signature by hand at «امضای صاحب حساب یا وکیل وی».
+
 **Per field:** position (x, y), width and height (mm), font (e.g. Vazirmatn, B Nazanin), size, bold, alignment, number of lines,
 shrink-to-fit, shown or hidden.
 
