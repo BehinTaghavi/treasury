@@ -35,6 +35,7 @@ public sealed class InMemoryDatabase : IDisposable
     internal readonly Dictionary<Guid, BlankNoteBookSnapshot> BlankNoteBooks = [];
     internal readonly Dictionary<Guid, ChequeFormatSnapshot> ChequeFormats = [];
     internal readonly Dictionary<Guid, (string Type, byte[] Data)> ChequeImages = [];
+    internal readonly List<Treasury.Cashflow.Domain.ChequeBooks.ChequePrint> ChequePrints = [];
     internal readonly Dictionary<string, string> IdempotencyResults = [];
     internal readonly List<OutboxMessage> Outbox = [];
     internal readonly SemaphoreSlim TransactionLock = new(1, 1);
@@ -89,6 +90,8 @@ internal sealed class PendingChanges
     public Dictionary<Guid, ChequeFormatSnapshot?> ChequeFormats { get; } = []; // null: deleted
 
     public Dictionary<Guid, (string Type, byte[] Data)> ChequeImages { get; } = [];
+
+    public List<Treasury.Cashflow.Domain.ChequeBooks.ChequePrint> ChequePrints { get; } = [];
 
     public Dictionary<string, string> Idempotency { get; } = [];
 
@@ -211,6 +214,8 @@ public sealed class InMemoryUnitOfWork(InMemoryDatabase db) : IUnitOfWork
                 {
                     db.ChequeImages[id] = image;
                 }
+
+                db.ChequePrints.AddRange(pending.ChequePrints);
 
                 foreach (var (key, value) in pending.Idempotency)
                 {
@@ -715,4 +720,25 @@ public sealed class DevelopmentPolicies : IFiscalPeriodPolicy, IBankBalanceQuery
 
     public Task<bool> IsApprovedAsync(Guid paymentId, CancellationToken cancellationToken) =>
         Task.FromResult(_approvedPayments.ContainsKey(paymentId));
+}
+
+/// <summary>The prints of issued cheques (owner's answer to Q17), kept with the transaction like the other in-memory data.</summary>
+public sealed class InMemoryChequePrintRepository(InMemoryDatabase db) : IChequePrintRepository
+{
+    public Task<IReadOnlyList<Treasury.Cashflow.Domain.ChequeBooks.ChequePrint>> ListAsync(Guid instrumentId, CancellationToken cancellationToken)
+    {
+        lock (db.Gate)
+        {
+            var staged = InMemoryUnitOfWork.Pending?.ChequePrints ?? [];
+            return Task.FromResult<IReadOnlyList<Treasury.Cashflow.Domain.ChequeBooks.ChequePrint>>(
+                db.ChequePrints.Concat(staged).Where(p => p.InstrumentId == instrumentId).OrderBy(p => p.Sequence).ToList());
+        }
+    }
+
+    public Task AddAsync(Treasury.Cashflow.Domain.ChequeBooks.ChequePrint print, CancellationToken cancellationToken)
+    {
+        var pending = InMemoryUnitOfWork.Pending ?? throw new InvalidOperationException("No unit of work is active.");
+        pending.ChequePrints.Add(print);
+        return Task.CompletedTask;
+    }
 }

@@ -253,6 +253,14 @@ public interface IBlankNoteBookRepository
 }
 
 /// <summary>Cheque types (print designs) of our bank accounts, with their scans.</summary>
+/// <summary>The prints of issued cheques, oldest first (owner's answer to Q17: every print with the user and the time).</summary>
+public interface IChequePrintRepository
+{
+    Task<IReadOnlyList<ChequePrint>> ListAsync(Guid instrumentId, CancellationToken cancellationToken);
+
+    Task AddAsync(ChequePrint print, CancellationToken cancellationToken);
+}
+
 public interface IChequeFormatRepository
 {
     Task<ChequeFormat?> GetAsync(Guid id, CancellationToken cancellationToken);

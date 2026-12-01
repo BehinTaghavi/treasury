@@ -61,7 +61,9 @@ public sealed record TransferDetails(TransferMethod Method, string TrackingNumbe
 /// What Basic Information keeps of the request's beneficiary's bank: bank name, account number and Sheba (owner's report no. 3 on the cloud
 /// treasury, 30 Nov 2026, item 3: «در صورتیکه پرداخت به مرحله صدور چک رسید در آن زمان پیام درج نام بانک، شماره حساب و شماره شبا خواسته شود»).
 /// </summary>
-public sealed record BeneficiaryBankFact(bool HasBank, bool HasAccountNumber, bool HasSheba)
+/// <param name="Sheba">Printed on a cheque «واریز به حساب» (cheque-printing.md, section 3).</param>
+/// <param name="NationalId">Printed on the «در وجه» line of a cheque (the owner's hand-filled cheques, 1 Dec 2026).</param>
+public sealed record BeneficiaryBankFact(bool HasBank, bool HasAccountNumber, bool HasSheba, string? Sheba = null, string? NationalId = null)
 {
     public bool IsComplete => HasBank && HasAccountNumber && HasSheba;
 }
