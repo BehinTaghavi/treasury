@@ -72,6 +72,15 @@ public sealed class PostgresAdapterTests : IDisposable
         Assert.True(book.IsSuccess, book.ErrorCode);
         Assert.Equal(id.Value, (await _books.ListAsync(_account, true, CancellationToken.None)).Single(b => b.Id == book.Value).FormatId);
         Assert.Equal("ChequeFormat.InUse", (await formats.ChangeStateAsync(Key(), id.Value, "delete", 2, CancellationToken.None)).ErrorCode);
+
+        // db 061 (owner's answers to Q12–Q14): the layout round-trips as JSON; a type of one bank.
+        var layout = Treasury.Cashflow.Domain.ChequeBooks.ChequeLayout.Sayad with { HeightMm = 82 };
+        Assert.True((await formats.SetLayoutAsync(Key(), id.Value, layout, 2, CancellationToken.None)).IsSuccess);
+        var saved = (await formats.ListAsync(_account, true, CancellationToken.None)).Single(f => f.Id == id.Value);
+        Assert.Equal(82m, saved.Layout!.HeightMm);
+        Assert.Equal(layout.Fields, saved.Layout.Fields);
+        var ofBank = await formats.RegisterAsync(Key(), null, Treasury.Cashflow.Domain.ChequeBooks.ChequePrintType.OldSmall, CancellationToken.None, Guid.NewGuid());
+        Assert.True(ofBank.IsSuccess, ofBank.ErrorCode);
     }
 
     [Fact]

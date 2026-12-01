@@ -21,6 +21,51 @@ public sealed class ChequeFormatTests
         Assert.Equal("ChequeFormat.ImageTooLarge", Assert.Throws<DomainException>(() => f.AttachImage(new byte[ChequeFormat.MaxImageBytes + 1])).Code);
     }
 
+    // Cheque printing, owner's answers to Q12–Q14 (1 Dec 2026): a type for all banks, for one bank or for one account, each with its layout.
+    [Fact]
+    public void A_type_belongs_to_all_banks_one_bank_or_one_account_and_starts_from_the_sayad_layout_Q12()
+    {
+        var bank = Guid.NewGuid();
+        var f = ChequeFormat.Register(Guid.NewGuid(), 1, null, ChequePrintType.Standard, bank);
+        Assert.Equal((bank, (Guid?)null, false), (f.BankId!.Value, f.BankAccountId, f.IsStandard));
+        Assert.True(ChequeFormat.Register(Guid.NewGuid(), 2, null, ChequePrintType.Standard).IsStandard);
+        Assert.Equal("ChequeFormat.ScopeInvalid", Assert.Throws<DomainException>(() => ChequeFormat.Register(Guid.NewGuid(), 3, Guid.NewGuid(), ChequePrintType.Standard, bank)).Code);
+        Assert.True(ReferenceEquals(ChequeLayout.Sayad, f.Layout));
+        // The starting layout: date, date in words, amount in words, «در وجه» with the national code, «بابت», amount in figures.
+        Assert.Equal([ChequeField.DateDigits, ChequeField.DateInWords, ChequeField.AmountInWords, ChequeField.Payee, ChequeField.PayeeNationalId, ChequeField.Purpose, ChequeField.AmountDigits],
+            f.Layout.Fields.Select(b => b.Field));
+        Assert.Equal(ChequeLayout.Sayad.Fields, ChequeLayout.Sayad.Validated().Fields);
+        // «بابت» on the «در وجه» line, after the name and the national code (owner, 1 Dec 2026: «حالت ب»).
+        var line = f.Layout.Fields.Where(b => b.Field is ChequeField.Payee or ChequeField.PayeeNationalId or ChequeField.Purpose).ToList();
+        Assert.All(line, b => Assert.Equal(37m, b.Y));
+        Assert.Equal([ChequeField.Payee, ChequeField.PayeeNationalId, ChequeField.Purpose], line.OrderBy(b => b.X).Select(b => b.Field));
+    }
+
+    [Fact]
+    public void A_layout_keeps_its_boxes_inside_the_cheque_each_field_once_in_tenths_of_a_millimetre()
+    {
+        var f = ChequeFormat.Register(Guid.NewGuid(), 1, null, ChequePrintType.Standard);
+        string Code(ChequeLayout l) => Assert.Throws<DomainException>(() => f.SetLayout(l)).Code;
+        ChequeLayout With(params ChequeFieldBox[] boxes) => new(180, 85, boxes);
+        var date = new ChequeFieldBox(ChequeField.DateDigits, 20.04m, 9.26m, 38, 6);
+
+        f.SetLayout(With(date, new ChequeFieldBox(ChequeField.FreeText, 5, 70, 40, 5, Text: "  فقط با امضای دو نفر  "), new ChequeFieldBox(ChequeField.FreeText, 60, 70, 40, 5, Text: "مهر شرکت")));
+        Assert.Equal((180m, 20.0m, 9.3m), (f.Layout.WidthMm, f.Layout.Fields[0].X, f.Layout.Fields[0].Y));
+        Assert.Equal("فقط با امضای دو نفر", f.Layout.Fields[1].Text);
+
+        Assert.Equal("ChequeLayout.SizeInvalid", Code(new ChequeLayout(90, 80, [])));
+        Assert.Equal("ChequeLayout.SizeInvalid", Code(new ChequeLayout(175, 130, [])));
+        Assert.Equal("ChequeLayout.BoxOutside", Code(With(date with { X = 150 })));
+        Assert.Equal("ChequeLayout.BoxOutside", Code(With(date with { Y = -1 })));
+        Assert.Equal("ChequeLayout.BoxTooSmall", Code(With(date with { Height = 1 })));
+        Assert.Equal("ChequeLayout.FontSizeInvalid", Code(With(date with { FontSize = 40 })));
+        Assert.Equal("ChequeLayout.FieldTwice", Code(With(date, date with { Y = 30 })));
+        Assert.Equal("ChequeLayout.FreeTextRequired", Code(With(new ChequeFieldBox(ChequeField.FreeText, 5, 5, 40, 5))));
+        // A text belongs to a free text box only.
+        f.SetLayout(With(date with { Text = "x" }));
+        Assert.Null(f.Layout.Fields[0].Text);
+    }
+
     [Fact]
     public void A_type_used_by_a_cheque_book_is_not_deleted() =>
         Assert.Equal("ChequeFormat.InUse", Assert.Throws<DomainException>(() =>

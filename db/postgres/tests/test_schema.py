@@ -1629,3 +1629,24 @@ def test_the_card_methods_the_transfer_kind_and_the_beneficiary_card(db):
             with c.transaction():
                 c.execute(add_party, (uuid.uuid4(), "97" + uuid.uuid4().hex[:6], "6037-9912"))
         c.commit()
+
+
+def test_a_cheque_type_belongs_to_one_scope_and_keeps_its_layout(db):
+    # 061 (owner's answers to Q12–Q14, 1 Dec 2026): a type for all banks, one bank or one account, each print type once per scope; the layout
+    # is a JSON object.
+    add = """INSERT INTO cashflow.cheque_format (id, number, bank_account_id, bank_id, print_type, layout)
+             VALUES (gen_random_uuid(), %s, %s, %s, 'OldSmall', %s)"""
+    bank, account = uuid.uuid4(), uuid.uuid4()
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE cashflow_svc")
+        c.execute(add, (9101, None, bank, '{"widthMm": 175, "heightMm": 80, "fields": []}'))
+        c.execute(add, (9102, account, None, None))
+        for bad, error in (
+            ((9103, account, uuid.uuid4(), None), psycopg.errors.CheckViolation),   # an account and a bank at once
+            ((9104, None, None, '[1, 2]'), psycopg.errors.CheckViolation),          # a layout is an object
+            ((9105, None, bank, None), psycopg.errors.UniqueViolation),             # once per bank and print type
+        ):
+            with pytest.raises(error):
+                with c.transaction():
+                    c.execute(add, bad)
+        c.commit()

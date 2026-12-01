@@ -19,7 +19,8 @@
     "./VoiceInput.vue": "./src/VoiceInput.vue",
     "./PartyForm.vue": "./src/PartyForm.vue",
     "./RequesterForm.vue": "./src/RequesterForm.vue",
-    "./QuickAdd.vue": "./src/QuickAdd.vue"
+    "./QuickAdd.vue": "./src/QuickAdd.vue",
+    "./ChequeSheet.vue": "./src/ChequeSheet.vue"
   },
   "scripts": {
     "test": "vitest run"

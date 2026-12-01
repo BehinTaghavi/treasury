@@ -2,14 +2,21 @@
 /**
  * Cheque types and their print layout (معرفی انواع چک و چاپ آنها), new-version manual item 7: per bank account, the print types
  * the bank's cheques come in (new / newest / old, large / small) with a scan of each cheque, used when cheques are printed.
- * Cheque books then name their type. Saved by cashflow-svc. The positions of the printed fields come with cheque printing.
+ * Cheque books then name their type. Saved by cashflow-svc.
+ * Cheque printing (owner's answers to Q12–Q14, 1 Dec 2026): a type may also be for all accounts of one bank («همهٔ حساب‌های بانک …»), so the
+ * treasurer can prepare another size or design for a bank when needed; «طراحی محل فیلدها» opens the layout screen of a type.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { createApi, translate, type Locale } from '@treasury/ui-kit'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
+import type { ChequeLayout } from '@treasury/ui-kit'
+import ChequeLayoutDesigner from './ChequeLayoutDesigner.vue'
 
 type PrintType = 'Standard' | 'NewLarge' | 'NewestLarge' | 'OldLarge' | 'NewSmall' | 'NewestSmall' | 'OldSmall'
-interface Format { id: string; number: number; bankAccountId: string | null; printType: PrintType; hasImage: boolean; isActive: boolean; version: number }
+interface Format {
+  id: string; number: number; bankAccountId: string | null; printType: PrintType; hasImage: boolean; isActive: boolean; version: number
+  bankId?: string | null; layout?: ChequeLayout | null
+}
 interface BankAccount { id: string; accountNumber: string; bankId: string; branchName: string | null; isActive: boolean; hasCheques?: boolean }
 interface Entry { id: string; name: string }
 
@@ -49,12 +56,26 @@ const bankName = (id: string | undefined) => banks.value.find(b => b.id === id)?
  * the first entry of the account list; every account's cheque books can then use it.
  */
 const STANDARD = 'standard'
+/** «bank:<id>»: a type for every account of one bank (owner's answer to Q12). */
+const BANK = 'bank:'
 const accountChoices = computed<Choice[]>(() => [
   { value: STANDARD, label: t('چک استاندارد (برای همهٔ حساب‌های بانکی)', 'Standard cheque (all bank accounts)') },
+  ...banks.value.filter(b => accounts.value.some(a => a.bankId === b.id)).map(b => ({ value: BANK + b.id, label: t(`همهٔ حساب‌های ${b.name}`, `All accounts of ${b.name}`) })),
   ...accounts.value.filter(a => a.hasCheques !== false || a.id === account.value).map(a => ({ value: a.id, label: `${bankName(a.bankId)} · ${a.branchName ?? ''}`, hint: a.accountNumber, muted: !a.isActive })),
 ])
-const chosenAccountId = computed(() => (account.value === STANDARD ? null : account.value))
-const shown = computed(() => formats.value.filter(f => f.bankAccountId === chosenAccountId.value))
+const chosenBankId = computed(() => (account.value.startsWith(BANK) ? account.value.slice(BANK.length) : null))
+const chosenAccountId = computed(() => (account.value === STANDARD || chosenBankId.value ? null : account.value))
+const shown = computed(() => formats.value.filter(f => f.bankAccountId === chosenAccountId.value && (f.bankId ?? null) === chosenBankId.value))
+/** The type whose layout screen is open. */
+const designing = ref<Format | null>(null)
+function designTitle(f: Format) {
+  const scope = account.value === STANDARD ? t('چک استاندارد', 'Standard cheque') : accountChoices.value.find(c => c.value === account.value)?.label ?? ''
+  return `${scope} – ${typeLabel(f.printType)}`
+}
+async function layoutSaved() {
+  await load()
+  if (designing.value) designing.value = formats.value.find(f => f.id === designing.value!.id) ?? null
+}
 const freeTypes = computed(() => PRINT_TYPES.filter(p => !shown.value.some(f => f.printType === p.value)))
 
 function headers(): Record<string, string> {
@@ -90,7 +111,7 @@ async function loadLists() {
 async function add() {
   if (busy.value || !account.value) return
   busy.value = true
-  const r = await api.post<string>(base, { bankAccountId: chosenAccountId.value, printType: newType.value })
+  const r = await api.post<string>(base, { bankAccountId: chosenAccountId.value, bankId: chosenBankId.value, printType: newType.value })
   busy.value = false
   if (!r.ok) return fail(r.code)
   message.value = { kind: 'ok', text: t('نوع چک ثبت شد؛ اکنون تصویر اسکن آن را بارگذاری کنید.', 'Cheque type saved; now upload its scan.') }
@@ -132,6 +153,7 @@ async function change(f: Format, what: 'activate' | 'deactivate' | 'delete') {
 
 async function chooseAccount(id: string) {
   account.value = id
+  designing.value = null
   newType.value = freeTypes.value[0]?.value ?? 'NewLarge'
   await Promise.all(shown.value.map(loadImage))
 }
@@ -178,6 +200,7 @@ onBeforeUnmount(() => Object.values(images.value).forEach(u => URL.revokeObjectU
           </label>
           <small class="muted">{{ t('PNG یا JPEG، حداکثر ۲ مگابایت', 'PNG or JPEG, at most 2 MB') }}</small>
           <span class="tr-actions">
+            <button type="button" class="tr-link" @click="designing = f">{{ t('طراحی محل فیلدها', 'Field layout') }}</button>
             <button type="button" class="tr-link" @click="change(f, f.isActive ? 'deactivate' : 'activate')">{{ f.isActive ? t('غیرفعال کردن', 'Switch off') : t('فعال کردن', 'Switch on') }}</button>
             <button type="button" class="tr-link danger" @click="change(f, 'delete')">{{ t('حذف', 'Delete') }}</button>
           </span>
@@ -185,8 +208,10 @@ onBeforeUnmount(() => Object.values(images.value).forEach(u => URL.revokeObjectU
       </article>
       <p v-if="account && !shown.length" class="muted">{{ account === STANDARD
         ? t('هنوز چک استانداردی تعریف نشده است. نوع چاپ را انتخاب و «افزودن نوع چک» را بزنید؛ دسته چک‌های همهٔ حساب‌ها می‌توانند از آن استفاده کنند.', 'No standard cheque yet. Choose the print type and add it; every account\'s cheque books can use it.')
-        : t('برای این حساب هنوز نوع چکی تعریف نشده است؛ دسته چک‌های آن می‌توانند از چک استاندارد استفاده کنند.', 'No cheque type for this account yet; its cheque books can use the standard cheque.') }}</p>
+        : t('برای این حساب یا بانک هنوز نوع چکی تعریف نشده است؛ دسته چک‌های آن می‌توانند از چک استاندارد استفاده کنند.', 'No cheque type for this account or bank yet; its cheque books can use the standard cheque.') }}</p>
     </div>
+    <ChequeLayoutDesigner v-if="designing" :key="designing.id + designing.version" :format="designing" :title="designTitle(designing)" :scan-url="images[designing.id] ?? null"
+                          :api-base="apiBase" :locale="locale" :token="token" @saved="layoutSaved" @close="designing = null" />
   </div>
 </template>
 
