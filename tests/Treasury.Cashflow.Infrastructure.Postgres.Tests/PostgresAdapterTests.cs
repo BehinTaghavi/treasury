@@ -103,6 +103,16 @@ public sealed class PostgresAdapterTests : IDisposable
             await repo.AddAsync(new Treasury.Cashflow.Domain.ChequeBooks.ChequePrint(Guid.NewGuid(), cheque, 2, null, "u3", at, "دوباره"), ct);
             return 0;
         }, CancellationToken.None));
+
+        // db 064 (step 4): a voided sheet with its scan.
+        var voids = new PostgresChequeSheetVoidRepository();
+        byte[] scan = [0xFF, 0xD8, 0xFF, 0xE0, 9, 9];
+        var v = new Treasury.Cashflow.Domain.ChequeBooks.ChequeSheetVoid(Guid.NewGuid(), cheque, Guid.NewGuid(), "100100", "100101", "گیر کاغذ", "void.jpg", "image/jpeg", scan.Length,
+            "u1", at, 2);
+        await _unitOfWork.ExecuteAsync(async ct => { await voids.AddAsync(v, scan, ct); return 0; }, CancellationToken.None);
+        var back = Assert.Single(await _unitOfWork.ExecuteAsync(ct => voids.ListAsync(cheque, ct), CancellationToken.None));
+        Assert.Equal(("100101", 2, scan.Length), (back.NewNumber, back.PrintsBefore, back.Size));
+        Assert.Equal(scan, (await _unitOfWork.ExecuteAsync(ct => voids.GetScanAsync(v.Id, ct), CancellationToken.None))!.Value.Data);
     }
 
     [Fact]

@@ -35,6 +35,7 @@ if (!usePostgres)
     builder.Services.AddSingleton<IBlankNoteBookRepository, InMemoryBlankNoteBookRepository>();
     builder.Services.AddSingleton<IChequeFormatRepository, InMemoryChequeFormatRepository>();
     builder.Services.AddSingleton<IChequePrintRepository, InMemoryChequePrintRepository>();
+    builder.Services.AddSingleton<IChequeSheetVoidRepository, InMemoryChequeSheetVoidRepository>();
     builder.Services.AddSingleton<IReceiptRepository, InMemoryReceiptRepository>();
     builder.Services.AddSingleton<IPaymentRepository, InMemoryPaymentRepository>();
     builder.Services.AddSingleton<IPettyCashStatementRepository, InMemoryPettyCashStatementRepository>();

@@ -245,6 +245,29 @@ public sealed class Instrument : AggregateRoot<Guid>
     }
 
     /// <summary>A received cheque is registered by its step («ثبت صیادی», rule N3), not by the tick; a note or instalment is not in Sayad.</summary>
+    /// <summary>
+    /// Cheque printing, step 4 (owner's answer to Q17, 1 Dec 2026): the sheet of an issued cheque was spoiled by the printer and is voided;
+    /// the cheque — the same amount, due date, beneficiary and payment sheet — moves to another sheet of its cheque book. The new sheet has
+    /// its own Sayad number, so the «ثبت صیادی شد» tick is taken off and given again for it. Only before the cheque is handed over.
+    /// </summary>
+    public void MoveToSheet(string sheetNumber, DateTimeOffset at, string userId)
+    {
+        Require(Direction == InstrumentDirection.Issued && Kind.IsCheque() && ChequeBookId is not null, "Instrument.NotAnIssuedCheque",
+            "Only a cheque the company issued from a cheque book moves to another sheet.");
+        Require(State == InstrumentState.Issued, "Instrument.SheetNotReplaceable", "A cheque moves to another sheet only before it is handed over.");
+        Require(!string.IsNullOrWhiteSpace(sheetNumber) && sheetNumber.Trim() != Number, "Instrument.NumberRequired", "The new sheet number is required.");
+        Require(!string.IsNullOrWhiteSpace(userId), "Instrument.UserRequired", "User is required.");
+        var before = Number;
+        Number = sheetNumber.Trim();
+        if (SayadRegistration is not null)
+        {
+            SayadRegistration = null;
+            Raise(new InstrumentSayadRegistrationChanged(Id, Direction, before, false, at, userId));
+        }
+
+        Raise(new InstrumentSheetReplaced(Id, before, Number, userId));
+    }
+
     private void RequireTickIsForThisInstrument()
     {
         Require(Direction == InstrumentDirection.Issued, "Instrument.SayadRegistrationIsAStep",
@@ -911,3 +934,6 @@ public sealed record IssuedInstrumentRemoved(Guid InstrumentId, Guid TransferId,
 
 /// <summary>A cheque or note typed by mistake was taken off its receipt and deleted, before the receipt's voucher was confirmed.</summary>
 public sealed record ReceivedInstrumentRemoved(Guid InstrumentId, Guid? ReceiptId, InstrumentKind Kind, string? Number, string UserId) : DomainEvent;
+
+/// <summary>An issued cheque moved from a spoiled sheet to another (cheque printing, step 4).</summary>
+public sealed record InstrumentSheetReplaced(Guid InstrumentId, string? VoidedNumber, string NewNumber, string UserId) : DomainEvent;

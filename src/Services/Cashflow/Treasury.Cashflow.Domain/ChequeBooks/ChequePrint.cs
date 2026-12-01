@@ -15,7 +15,10 @@ public sealed record ChequePrint(Guid Id, Guid InstrumentId, int Sequence, Guid?
     public const int MaxReasonLength = 300;
 
     /// <summary>The next print of <paramref name="cheque"/>; <paramref name="earlier"/> are its prints so far.</summary>
-    public static ChequePrint Record(Guid id, Instrument cheque, IReadOnlyCollection<ChequePrint> earlier, Guid? formatId, string userId, DateTimeOffset at, string? reason)
+    /// <param name="printsOnVoidedSheets">How many of <paramref name="earlier"/> were made on sheets voided since (step 4): the first print on
+    /// the cheque's present sheet needs no reason.</param>
+    public static ChequePrint Record(Guid id, Instrument cheque, IReadOnlyCollection<ChequePrint> earlier, Guid? formatId, string userId, DateTimeOffset at, string? reason,
+        int printsOnVoidedSheets = 0)
     {
         ArgumentNullException.ThrowIfNull(cheque);
         ArgumentNullException.ThrowIfNull(earlier);
@@ -24,7 +27,7 @@ public sealed record ChequePrint(Guid Id, Guid InstrumentId, int Sequence, Guid?
         Require(cheque.State == InstrumentState.Issued, "ChequePrint.NotPrintable", "A cheque is printed while it is issued and not yet handed over.");
         Require(!string.IsNullOrWhiteSpace(userId), "ChequePrint.UserRequired", "User is required.");
         var why = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
-        Require(earlier.Count == 0 || why is not null, "ChequePrint.ReasonRequired",
+        Require(earlier.Count <= printsOnVoidedSheets || why is not null, "ChequePrint.ReasonRequired",
             "The cheque was printed before; give the reason it is printed again (a spoiled sheet is voided instead).");
         Require(why is null || why.Length <= MaxReasonLength, "ChequePrint.ReasonTooLong", $"A reason has at most {MaxReasonLength} characters.");
         return new ChequePrint(id, cheque.Id, earlier.Count == 0 ? 1 : earlier.Max(p => p.Sequence) + 1, formatId, userId.Trim(), at, why);

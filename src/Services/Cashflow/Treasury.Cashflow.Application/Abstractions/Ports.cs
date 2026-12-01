@@ -261,6 +261,16 @@ public interface IChequePrintRepository
     Task AddAsync(ChequePrint print, CancellationToken cancellationToken);
 }
 
+/// <summary>Voided cheque sheets with the scans of the stamped sheets (cheque printing, step 4), oldest first.</summary>
+public interface IChequeSheetVoidRepository
+{
+    Task<IReadOnlyList<ChequeSheetVoid>> ListAsync(Guid instrumentId, CancellationToken cancellationToken);
+
+    Task AddAsync(ChequeSheetVoid sheetVoid, byte[] scan, CancellationToken cancellationToken);
+
+    Task<(string ContentType, string FileName, byte[] Data)?> GetScanAsync(Guid id, CancellationToken cancellationToken);
+}
+
 public interface IChequeFormatRepository
 {
     Task<ChequeFormat?> GetAsync(Guid id, CancellationToken cancellationToken);

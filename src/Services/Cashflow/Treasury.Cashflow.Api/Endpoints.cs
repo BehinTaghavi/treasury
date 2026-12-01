@@ -476,6 +476,29 @@ public static class Endpoints
             CancellationToken ct) =>
             ToHttp(await useCases.RecordAsync(Key(http), id, r.Reason, ct).ConfigureAwait(false), _ => $"/api/cashflow/instruments/{id}/print-data"));
 
+        // Step 4 (owner's answer to Q17): a spoiled sheet is voided with its reason and the scan of the stamped sheet; the cheque moves to
+        // the next sheet of its book, or to the typed sheet.
+        api.MapPost("/instruments/{id:guid}/void-sheet", async (Guid id, IFormFile? file, [Microsoft.AspNetCore.Mvc.FromForm] string? reason,
+            [Microsoft.AspNetCore.Mvc.FromForm] long? sheetNumber, HttpRequest http, Treasury.Cashflow.Application.ChequeBooks.ChequePrintUseCases useCases, CancellationToken ct) =>
+        {
+            if (file is not null && file.Length > Treasury.Cashflow.Domain.ChequeBooks.ChequeSheetVoid.MaxScanBytes)
+            {
+                return ToHttp(Result<string>.Fail("Instrument.AttachmentTooLarge", "A scan is at most 5 MB."), _ => string.Empty);
+            }
+
+            using var buffer = new MemoryStream();
+            if (file is not null)
+            {
+                await file.CopyToAsync(buffer, ct).ConfigureAwait(false);
+            }
+
+            return ToHttp(await useCases.VoidSheetAsync(Key(http), id, reason, file?.FileName, buffer.ToArray(), sheetNumber, ct).ConfigureAwait(false),
+                _ => $"/api/cashflow/instruments/{id}/print-data");
+        }).DisableAntiforgery();
+        api.MapGet("/instruments/{id:guid}/voided-sheets/{voidId:guid}/scan", async (Guid id, Guid voidId, Treasury.Cashflow.Application.ChequeBooks.ChequePrintUseCases useCases,
+            CancellationToken ct) =>
+            await useCases.GetVoidScanAsync(voidId, ct).ConfigureAwait(false) is { } f ? Results.File(f.Data, f.ContentType, f.FileName) : Results.NotFound());
+
         api.MapPut("/cheque-formats/{id:guid}/layout", async (Guid id, ChequeLayoutChange r, HttpRequest http, ChequeFormatUseCases useCases, CancellationToken ct) =>
             ToHttp(await useCases.SetLayoutAsync(Key(http), id, r.Layout, r.Version, ct).ConfigureAwait(false), _ => $"/api/cashflow/cheque-formats/{id}"));
 

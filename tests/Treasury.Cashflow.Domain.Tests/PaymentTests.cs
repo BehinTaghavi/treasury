@@ -254,6 +254,31 @@ public sealed class PaymentTests
         Assert.Equal("ChequePrint.NotPrintable", Code(() => ChequePrint.Record(Guid.NewGuid(), cheque, [], null, User, TickedAt, null)));
     }
 
+    // Cheque printing, step 4 (owner's answer to Q17): a spoiled sheet is voided with its reason and scan; the cheque moves to another
+    // sheet, loses its Sayad tick, and its first print there needs no reason.
+    [Fact]
+    public void A_spoiled_sheet_is_voided_with_reason_and_scan_and_the_cheque_moves_to_another_sheet_Q17()
+    {
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1];
+        var cheque = Cheque(Guid.NewGuid());
+        cheque.ConfirmSayadRegistration(TickedAt, User);
+        var first = ChequePrint.Record(Guid.NewGuid(), cheque, [], null, User, TickedAt, null);
+        Assert.Equal("ChequeSheet.ScanRequired", Code(() => ChequeSheetVoid.Record(Guid.NewGuid(), cheque, "000102", "گیر کاغذ", "s.png", [], User, TickedAt)));
+        Assert.Equal("ChequeSheet.VoidReasonRequired", Code(() => ChequeSheetVoid.Record(Guid.NewGuid(), cheque, "000102", null, "s.png", png, User, TickedAt)));
+        Assert.Equal("Instrument.AttachmentType", Code(() => ChequeSheetVoid.Record(Guid.NewGuid(), cheque, "000102", "x", "s.txt", "abc"u8.ToArray(), User, TickedAt)));
+        var v = ChequeSheetVoid.Record(Guid.NewGuid(), cheque, "000102", " گیر کاغذ ", "/home/u/s.png", png, User, TickedAt, printsBefore: 1);
+        Assert.Equal(("000101", "000102", "گیر کاغذ", "s.png", "image/png", 1), (v.VoidedNumber, v.NewNumber, v.Reason, v.FileName, v.ContentType, v.PrintsBefore));
+
+        cheque.MoveToSheet(v.NewNumber, TickedAt, User);
+        Assert.Equal(("000102", (SayadRegistration?)null), (cheque.Number, cheque.SayadRegistration));
+        Assert.Equal(2, ChequePrint.Record(Guid.NewGuid(), cheque, [first], null, User, TickedAt, null, printsOnVoidedSheets: 1).Sequence);
+
+        cheque.ConfirmSayadRegistration(TickedAt, User);
+        cheque.Deliver(D("1405/09/06"), User);
+        Assert.Equal("Instrument.SheetNotReplaceable", Code(() => ChequeSheetVoid.Record(Guid.NewGuid(), cheque, "000103", "x", "s.png", png, User, TickedAt)));
+        Assert.Equal("Instrument.SheetNotReplaceable", Assert.Throws<DomainException>(() => cheque.MoveToSheet("000103", TickedAt, User)).Code);
+    }
+
     // Owner's answer to Q12: the book's type, else one of the account's bank, else the standard one; none: the uniform Sayad layout.
     [Fact]
     public void A_cheque_is_printed_with_its_books_type_else_its_banks_else_the_standard_one_Q12()
