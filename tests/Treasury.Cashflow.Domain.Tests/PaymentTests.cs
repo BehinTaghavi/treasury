@@ -194,6 +194,28 @@ public sealed class PaymentTests
         Assert.Equal(40_000_000m, Payment.RecordCheques(id, 1, Header(Request("PostDatedCheque", paid: 60_000_000)), [later], User, TickedAt).Total);
     }
 
+    // Owner, 1 Dec 2026: «چکهای تاریخ روز چکهایی هستند که از تاریخ کامپیوتر در زمان صدور بعلاوه یک روز بزرگتر نیستند».
+    [Fact]
+    public void A_current_cheque_is_due_today_or_tomorrow_a_post_dated_one_after_tomorrow_owner_1_dec()
+    {
+        static FiscalDate D(string s) => FiscalDate.ParseJalali(s);
+        var today = D("1405/09/10");
+        string Code(InstrumentKind k, string? due, string issue = "1405/09/10") =>
+            Assert.Throws<DomainException>(() => IssuedChequeDates.DueOf(k, due is null ? null : D(due), D(issue), today)).Code;
+
+        Assert.Equal(D("1405/09/10"), IssuedChequeDates.DueOf(InstrumentKind.OrdinaryCheque, null, today, today));
+        Assert.Equal(D("1405/09/11"), IssuedChequeDates.DueOf(InstrumentKind.OrdinaryCheque, D("1405/09/11"), today, today));
+        // A sheet dated a few days back: its current cheque is due on its date, or up to tomorrow.
+        Assert.Equal(D("1405/09/08"), IssuedChequeDates.DueOf(InstrumentKind.OrdinaryCheque, null, D("1405/09/08"), today));
+        Assert.Equal("Payment.CurrentChequeDueDate", Code(InstrumentKind.OrdinaryCheque, "1405/09/12"));
+        Assert.Equal("Payment.CurrentChequeDueDate", Code(InstrumentKind.OrdinaryCheque, "1405/09/09"));
+
+        Assert.Equal(D("1405/09/12"), IssuedChequeDates.DueOf(InstrumentKind.PostDatedCheque, D("1405/09/12"), today, today));
+        Assert.Equal("Payment.PostDatedDueDate", Code(InstrumentKind.PostDatedCheque, "1405/09/11"));
+        Assert.Equal("Payment.PostDatedDueDate", Code(InstrumentKind.PostDatedCheque, null));
+        Assert.Null(IssuedChequeDates.DueOf(InstrumentKind.GuaranteeCheque, D("1405/09/20"), today, today));
+    }
+
     // Report no. 3, item 3: the bank details of a beneficiary are optional in Basic Information and asked for when cheques are issued.
     [Fact]
     public void Cheques_are_issued_once_the_beneficiary_has_bank_account_number_and_sheba_cloud_report_3_item_3()

@@ -109,6 +109,42 @@ public sealed record PaymentExtras(IReadOnlyList<CollectivePayment>? Collective 
     public bool IsEmpty => CollectiveList.Count == 0 && AdjustmentList.Count == 0;
 }
 
+/// <summary>
+/// The due date of a cheque written on a cheque payment sheet. Owner, 1 Dec 2026 (after his answer to QK2): «چکهای تاریخ روز چکهایی هستند
+/// که از تاریخ کامپیوتر در زمان صدور بعلاوه یک روز بزرگتر نیستند» — a current cheque is due no later than tomorrow, counted from the
+/// computer's date when it is written (not from the sheet's date, which may lie a few days back), and not before the sheet's date; empty,
+/// it is due on the sheet's date. So a post-dated cheque is due after tomorrow, as on the payment request (report no. 2, item 1). A
+/// guarantee cheque has no due date.
+/// </summary>
+public static class IssuedChequeDates
+{
+    public static FiscalDate? DueOf(InstrumentKind kind, FiscalDate? typed, FiscalDate issueDate, FiscalDate today)
+    {
+        var tomorrow = new FiscalDate(today.Value.AddDays(1));
+        switch (kind)
+        {
+            case InstrumentKind.OrdinaryCheque:
+                var due = typed ?? issueDate;
+                if (due < issueDate || due > tomorrow)
+                {
+                    throw new DomainException("Payment.CurrentChequeDueDate", $"A current cheque is due between the sheet's date ({issueDate}) and tomorrow ({tomorrow}).");
+                }
+
+                return due;
+            case InstrumentKind.PostDatedCheque:
+                // Manual: "چنانچه چک مدّت دار باشد تاریخ سررسید مدّ نظر توسط کاربر وارد می شود".
+                if (typed is not { } later || later <= tomorrow || later <= issueDate)
+                {
+                    throw new DomainException("Payment.PostDatedDueDate", $"A post-dated cheque is due after tomorrow ({tomorrow}).");
+                }
+
+                return later;
+            default:
+                return null;
+        }
+    }
+}
+
 public static class PaymentMethods
 {
     /// <summary>

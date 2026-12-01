@@ -109,6 +109,20 @@ public sealed class PaymentUseCaseTests : IDisposable
         Assert.True((await _payments.PayChequesAsync(cmd with { IdempotencyKey = Key() }, CancellationToken.None)).IsSuccess);
     }
 
+    // Owner, 1 Dec 2026: a current cheque is due no later than the computer's date plus one day (today is 1405/09/08 here).
+    [Fact]
+    public async Task A_current_cheque_may_be_dated_tomorrow_but_not_later_owner_1_dec()
+    {
+        Task<Treasury.BuildingBlocks.Application.Result<Guid>> Pay(string kind, string? due) => _payments.PayChequesAsync(new(Key(), Request(kind == "Current" ? "CurrentCheque" : "PostDatedCheque", 1_000), "1405/09/08",
+            [Line(Banks.Mellat, _book, kind == "Current" ? IssuedChequeKind.Current : IssuedChequeKind.PostDated, 1_000, due)]), CancellationToken.None);
+        var tomorrow = await Pay("Current", "1405/09/09");
+        Assert.True(tomorrow.IsSuccess, tomorrow.ErrorCode);
+        Assert.Equal("1405/09/09", (await _payments.GetAsync(tomorrow.Value, CancellationToken.None))!.Instruments![0].DueDate);
+        Assert.Equal("Payment.CurrentChequeDueDate", (await Pay("Current", "1405/09/10")).ErrorCode);
+        Assert.Equal("Payment.PostDatedDueDate", (await Pay("PostDated", "1405/09/09")).ErrorCode);
+        Assert.True((await Pay("PostDated", "1405/09/10")).IsSuccess);
+    }
+
     [Fact]
     public async Task The_voucher_of_a_cheque_sheet_follows_the_owner_table_and_is_confirmed_once()
     {

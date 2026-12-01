@@ -438,18 +438,15 @@ public sealed class PaymentUseCases(
                 sheet = book.ReserveNext();
             }
 
-            var (kind, due) = line.Kind switch
+            var kind = line.Kind switch
             {
-                IssuedChequeKind.Current => (InstrumentKind.OrdinaryCheque, (FiscalDate?)date),
-                IssuedChequeKind.PostDated => (InstrumentKind.PostDatedCheque, Optional(line.DueDate)),
-                IssuedChequeKind.Guarantee => (InstrumentKind.GuaranteeCheque, null),
+                IssuedChequeKind.Current => InstrumentKind.OrdinaryCheque,
+                IssuedChequeKind.PostDated => InstrumentKind.PostDatedCheque,
+                IssuedChequeKind.Guarantee => InstrumentKind.GuaranteeCheque,
                 _ => throw new DomainException("Payment.ChequeKindRequired", "Choose the kind of cheque."),
             };
-            if (kind == InstrumentKind.PostDatedCheque && (due is null || due <= date))
-            {
-                // Manual: "چنانچه چک مدّت دار باشد تاریخ سررسید مدّ نظر توسط کاربر وارد می شود".
-                throw new DomainException("Payment.PostDatedDueDate", "A post-dated cheque is due after the payment date.");
-            }
+            // Owner, 1 Dec 2026: a current cheque is due today or tomorrow (the computer's date), a post-dated one after tomorrow.
+            var due = IssuedChequeDates.DueOf(kind, Optional(line.DueDate), date, header.Today);
 
             var cheque = Instrument.PrepareIssue(
                 Guid.NewGuid(), kind, new MoneyInput(line.Amount, account.CurrencyCode.Trim().ToUpperInvariant(), line.RateToRial).ToMoney(), date, due, payee,

@@ -117,6 +117,7 @@ function body(): { body: Record<string, unknown> } | { error: string } {
     if (!l.bookId) return { error: 'Payment.ChequeBookNotFound' }
     if (parseAmount(l.amount) === null) return { error: 'Money.NotPositive' }
     if (l.kind === 'PostDated' && !normaliseJalali(l.dueDate)) return { error: 'Payment.PostDatedDueDate' }
+    if (l.kind === 'Current' && l.dueDate.trim() && !normaliseJalali(l.dueDate)) return { error: 'FiscalDate.Invalid' }
     if (foreign.value && !(parseAmount(l.rate) ?? 0)) return { error: 'Money.RateRequired' }
   }
   return {
@@ -124,7 +125,7 @@ function body(): { body: Record<string, unknown> } | { error: string } {
       ...extrasBody(collective.value, adjustments.value, parseAmount),
       paymentRequestId: request.value.id, date: normaliseJalali(date.value), note: note.value.trim() || null, signerIds: signerIds.value,
       cheques: lines.value.map(l => ({
-        bankAccountId: l.accountId, chequeBookId: l.bookId, kind: l.kind, amount: parseAmount(l.amount), dueDate: l.kind === 'PostDated' ? normaliseJalali(l.dueDate) : null,
+        bankAccountId: l.accountId, chequeBookId: l.bookId, kind: l.kind, amount: parseAmount(l.amount), dueDate: l.kind === 'PostDated' || (l.kind === 'Current' && l.dueDate.trim()) ? normaliseJalali(l.dueDate) : null,
         sheetNumber: l.sheet.trim() ? Number(toLatinDigits(l.sheet.trim())) : null, rateToRial: foreign.value ? parseAmount(l.rate) : null,
       })),
     },
@@ -241,7 +242,12 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
               <td><input v-model="l.sheet" dir="ltr" inputmode="numeric" :placeholder="t('خودکار', 'Next')" :aria-label="t(`شماره چک ردیف ${num(i + 1)}`, `Number of cheque ${i + 1}`)" /></td>
               <td :class="{ req: l.kind === 'PostDated' }">
                 <input v-if="l.kind === 'PostDated'" v-model="l.dueDate" dir="ltr" placeholder="1405/12/01" :aria-label="t(`سررسید ردیف ${num(i + 1)}`, `Due date of cheque ${i + 1}`)" />
-                <input v-else class="ro" disabled :value="l.kind === 'Current' ? (normaliseJalali(date) ?? date) : t('ندارد', 'none')" />
+                <!-- Owner, 1 Dec 2026: a current cheque is due no later than the computer's date plus one day; empty: the sheet's date. -->
+                <template v-else-if="l.kind === 'Current'">
+                  <input v-model="l.dueDate" dir="ltr" :placeholder="normaliseJalali(date) ?? date" :aria-label="t(`تاریخ چک روز ردیف ${num(i + 1)}`, `Date of current cheque ${i + 1}`)" />
+                  <small class="muted">{{ t('امروز یا فردا', 'today or tomorrow') }}</small>
+                </template>
+                <input v-else class="ro" disabled :value="t('ندارد', 'none')" />
               </td>
               <td class="req" @focusout="settle(i)"><AmountInput v-model="l.amount" :decimals="foreign ? 2 : 0" :aria-label="t(`مبلغ ردیف ${num(i + 1)}`, `Amount of cheque ${i + 1}`)" /></td>
               <td v-if="foreign" class="req"><AmountInput v-model="l.rate" :decimals="0" :aria-label="t(`نرخ ارز ردیف ${num(i + 1)}`, `Rate of cheque ${i + 1}`)" /></td>
