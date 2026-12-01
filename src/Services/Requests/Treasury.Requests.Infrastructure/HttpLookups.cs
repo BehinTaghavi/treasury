@@ -76,13 +76,15 @@ public sealed class HttpRequestReferenceLookup(HttpClient http) : IRequestRefere
 /// <summary>The bank account or cash desk a request is to be paid from, asked from accounts-svc (ADR 0001). Base address: Services:Accounts.</summary>
 public sealed class HttpPayFromLookup(HttpClient http) : IPayFromLookup
 {
-    private sealed record Account(Guid Id, string AccountNumber, string CurrencyCode, bool IsActive);
+    private sealed record Card(string Number);
+
+    private sealed record Account(Guid Id, string AccountNumber, string CurrencyCode, bool IsActive, Card[]? Cards = null);
 
     private sealed record Desk(Guid Id, string Name, string CurrencyCode, bool IsActive);
 
     public async Task<PayFromFact?> BankAccountAsync(Guid id, CancellationToken cancellationToken) =>
         await ServiceHttp.GetAsync<Account>(http, $"api/accounts/bank-accounts/{id}", "Accounts.Unavailable", cancellationToken).ConfigureAwait(false) is { } a
-            ? new PayFromFact(PayFromKind.BankAccount, a.Id, a.AccountNumber, a.CurrencyCode, a.IsActive)
+            ? new PayFromFact(PayFromKind.BankAccount, a.Id, a.AccountNumber, a.CurrencyCode, a.IsActive, (a.Cards ?? []).Select(c => c.Number).ToList())
             : null;
 
     public async Task<PayFromFact?> CashDeskAsync(Guid id, CancellationToken cancellationToken) =>

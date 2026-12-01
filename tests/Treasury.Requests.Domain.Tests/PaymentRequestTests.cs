@@ -210,12 +210,29 @@ public sealed class PaymentRequestTests
     [Fact]
     public void A_transfer_needs_the_receiving_account_a_Sheba_is_checked()
     {
-        Assert.Equal("PaymentRequest.TransferAccountRequired", SetCode(P(PaymentMethod.Transfer)));
+        var paya = new PaymentInstruction(PaymentMethod.Transfer, TransferKind: TransferKind.Paya);
+        Assert.Equal("PaymentRequest.TransferAccountRequired", SetCode(paya));
         // Owner's report no. 6, item 17: a wrong length and wrong check digits are told apart.
-        Assert.Equal("PaymentRequest.ShebaCheckDigits", SetCode(new PaymentInstruction(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456788")));
-        Assert.Equal("PaymentRequest.ShebaInvalid", SetCode(new PaymentInstruction(PaymentMethod.Transfer, TransferAccount: "IR4601200000000031234567")));
-        var r = Pending(payment: new PaymentInstruction(PaymentMethod.Transfer, TransferAccount: "ir46 0120 0000 0000 3123 4567 89"));
-        Assert.Equal("IR460120000000003123456789", r.TransferAccount);
+        Assert.Equal("PaymentRequest.ShebaCheckDigits", SetCode(paya with { TransferAccount = "IR460120000000003123456788" }));
+        Assert.Equal("PaymentRequest.ShebaInvalid", SetCode(paya with { TransferAccount = "IR4601200000000031234567" }));
+        var r = Pending(payment: paya with { TransferAccount = "ir46 0120 0000 0000 3123 4567 89" });
+        Assert.Equal(("IR460120000000003123456789", TransferKind.Paya), (r.TransferAccount, r.TransferKind));
+    }
+
+    // Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 5: «نقل و انتقال (بین بانکی): گزینه انتقال یکی از حالتهای پایا، ساتنا،
+    // پل و انتقال داخلی همان بانک در قالب دراپ دان باید باشد».
+    [Fact]
+    public void A_transfer_is_sent_by_paya_satna_pol_or_an_internal_transfer_cloud_report_3_item_5()
+    {
+        Assert.Equal("PaymentRequest.TransferKindRequired", SetCode(new PaymentInstruction(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456789")));
+        // Paya, Satna and Pol go to a Sheba (the 24 digits may be typed without «IR»); an internal transfer to an account of the same bank.
+        Assert.Equal("PaymentRequest.ShebaInvalid", SetCode(new PaymentInstruction(PaymentMethod.Transfer, TransferAccount: "0101-55", TransferKind: TransferKind.Satna)));
+        Assert.Equal("IR460120000000003123456789",
+            Pending(payment: new PaymentInstruction(PaymentMethod.Transfer, TransferAccount: "460120000000003123456789", TransferKind: TransferKind.Pol)).TransferAccount);
+        var internalTransfer = Pending(payment: new PaymentInstruction(PaymentMethod.Transfer, TransferAccount: "0101-55", TransferKind: TransferKind.Internal));
+        Assert.Equal(("0101-55", TransferKind.Internal), (internalTransfer.TransferAccount, internalTransfer.TransferKind));
+        // The kind belongs to a transfer only.
+        Assert.Null(Pending(payment: new PaymentInstruction(PaymentMethod.Cash, TransferKind: TransferKind.Paya)).TransferKind);
     }
 
     [Fact]
@@ -225,6 +242,34 @@ public sealed class PaymentRequestTests
         Assert.Equal("PaymentRequest.CardCheckDigit", SetCode(new PaymentInstruction(PaymentMethod.CardToCard, CardNumber: "6037991234567890")));
         Assert.Equal("PaymentRequest.CardNumberInvalid", SetCode(new PaymentInstruction(PaymentMethod.CardToCard, CardNumber: "603799123456789")));
         Assert.Equal("6037991234567893", Pending(payment: new PaymentInstruction(PaymentMethod.CardToCard, CardNumber: "6037-9912-3456-7893")).CardNumber);
+    }
+
+    // Report no. 3, items 4 and 5: «بانک به کارت» and «صندوق به کارت» under «کارت به کارت»; all three go to the beneficiary's card; card to
+    // card is paid from one of the company's cards, bank to card from a bank account, cash desk to card from a cash desk.
+    [Fact]
+    public void Bank_to_card_and_cash_desk_to_card_go_to_the_beneficiarys_card_cloud_report_3_items_4_5()
+    {
+        const string Card = "6037991234567893";
+        foreach (var method in new[] { PaymentMethod.BankToCard, PaymentMethod.CashDeskToCard })
+        {
+            Assert.Equal("PaymentRequest.CardNumberRequired", SetCode(P(method)));
+            Assert.Equal(Card, Pending(payment: new PaymentInstruction(method, CardNumber: Card)).CardNumber);
+        }
+
+        Assert.Equal(PayFromKind.BankAccount, Pending(payment: new PaymentInstruction(PaymentMethod.BankToCard, CardNumber: Card, PayFrom: Bank)).PayFromKind);
+        Assert.Equal("PaymentRequest.PayFromWrongKind", SetCode(new PaymentInstruction(PaymentMethod.BankToCard, CardNumber: Card, PayFrom: Desk)));
+        Assert.Equal(PayFromKind.CashDesk, Pending(payment: new PaymentInstruction(PaymentMethod.CashDeskToCard, CardNumber: Card, PayFrom: Desk)).PayFromKind);
+        Assert.Equal("PaymentRequest.PayFromWrongKind", SetCode(new PaymentInstruction(PaymentMethod.CashDeskToCard, CardNumber: Card, PayFrom: Bank)));
+
+        // Card to card: the company's card is one of the cards of the bank account it is paid from.
+        var withCard = Bank with { Cards = ["5022291234567897"] };
+        var r = Pending(payment: new PaymentInstruction(PaymentMethod.CardToCard, CardNumber: Card, PayFrom: withCard, SourceCard: "5022-2912-3456-7897"));
+        Assert.Equal(("5022291234567897", withCard.Id), (r.SourceCard, r.PayFromId));
+        Assert.Equal("PaymentRequest.SourceCardNotOnAccount",
+            SetCode(new PaymentInstruction(PaymentMethod.CardToCard, CardNumber: Card, PayFrom: Bank, SourceCard: "5022291234567897")));
+        Assert.Equal("PaymentRequest.SourceCardNotOnAccount", SetCode(new PaymentInstruction(PaymentMethod.CardToCard, CardNumber: Card, SourceCard: "5022291234567897")));
+        // Bank to card names no company card.
+        Assert.Null(Pending(payment: new PaymentInstruction(PaymentMethod.BankToCard, CardNumber: Card, PayFrom: withCard, SourceCard: "5022291234567897")).SourceCard);
     }
 
     [Fact]

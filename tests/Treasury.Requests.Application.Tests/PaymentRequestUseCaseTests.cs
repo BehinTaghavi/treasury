@@ -103,7 +103,7 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
 
         _user.UserId = "treasurer";
         Assert.Equal("PaymentRequest.TransferAccountRequired",
-            (await _requests.SetPaymentMethodAsync(new(Key(), id, new(PaymentMethod.Transfer), 1), CancellationToken.None)).ErrorCode);
+            (await _requests.SetPaymentMethodAsync(new(Key(), id, new(PaymentMethod.Transfer, TransferKind: TransferKind.Satna), 1), CancellationToken.None)).ErrorCode);
         Assert.Equal("PaymentRequest.PayFromNotFound",
             (await _requests.SetPaymentMethodAsync(new(Key(), id, new(PaymentMethod.Cash, PayFromId: FakeAccounts.Bank), 1), CancellationToken.None)).ErrorCode);
         Assert.True((await _requests.SetPaymentMethodAsync(new(Key(), id, new(PaymentMethod.PostDatedCheque, PayFromId: FakeAccounts.Bank, DueDate: "1405/09/30"), 1), CancellationToken.None)).IsSuccess);
@@ -140,7 +140,7 @@ public sealed class PaymentRequestUseCaseTests : IDisposable
     public async Task In_a_small_company_the_treasurer_registers_both_parts_at_once_owner_29_Nov_2026()
     {
         _user.UserId = "treasurer";
-        var id = await Register(Input(), new(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456789"));
+        var id = await Register(Input(), new(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456789", TransferKind: TransferKind.Paya));
         var v = await View(id);
         Assert.Equal(("PendingApproval", "Transfer", "IR460120000000003123456789", 1L, "treasurer", "treasurer"), (v.State, v.Method, v.TransferAccount, v.Version, v.RecordedBy, v.PaymentSetBy));
         // A refused payment method registers nothing.

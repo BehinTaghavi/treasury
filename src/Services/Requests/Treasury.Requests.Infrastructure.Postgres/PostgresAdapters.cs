@@ -74,7 +74,7 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
         "amount, currency, method, priority, transfer_account, card_number, pay_from_kind, pay_from_id, due_date, department_id, " +
         "has_main_beneficiaries, attachments, note, state, approved_by, approved_at, cancel_reason, version, payments, " +
         "cheque_id, cheque_number, cheque_due_date, cheque_payer, cheque_bank, cheque_sayad_id, transfer_to_account_id, " +
-        "payment_set_by, payment_set_at, return_reason, returned_by, returned_at";
+        "payment_set_by, payment_set_at, return_reason, returned_by, returned_at, transfer_kind, source_card";
 
     public async Task<PaymentRequest?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -101,7 +101,7 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
             $"INSERT INTO requests.payment_request ({Columns}) VALUES (@year, @id, @number, @by, @date, @requester, @requester_name, @requester_dept, @cost_center, " +
             "@beneficiary, @beneficiary_code, @beneficiary_name, @group, @group_name, @purpose, @ref1, @ref2, @amount, @currency, @method, @priority, " +
             "@transfer, @card, @from_kind, @from_id, @due, @department, @main, @attachments, @note, @state, @approved_by, @approved_at, @cancel_reason, 1, @payments, " +
-            "@cheque_id, @cheque_number, @cheque_due, @cheque_payer, @cheque_bank, @cheque_sayad, @transfer_to, @set_by, @set_at, @return_reason, @returned_by, @returned_at)"))
+            "@cheque_id, @cheque_number, @cheque_due, @cheque_payer, @cheque_bank, @cheque_sayad, @transfer_to, @set_by, @set_at, @return_reason, @returned_by, @returned_at, @transfer_kind, @source_card)"))
         {
             cmd.Parameters.AddWithValue("number", request.Number);
             cmd.Parameters.AddWithValue("by", request.RecordedBy);
@@ -127,6 +127,7 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
             "cancel_reason = @cancel_reason, payments = @payments, cheque_id = @cheque_id, cheque_number = @cheque_number, cheque_due_date = @cheque_due, " +
             "cheque_payer = @cheque_payer, cheque_bank = @cheque_bank, cheque_sayad_id = @cheque_sayad, transfer_to_account_id = @transfer_to, " +
             "payment_set_by = @set_by, payment_set_at = @set_at, return_reason = @return_reason, returned_by = @returned_by, returned_at = @returned_at, " +
+            "transfer_kind = @transfer_kind, source_card = @source_card, " +
             "version = version + 1, updated_at = now() WHERE fiscal_year = @year AND id = @id AND version = @expected"))
         {
             Bind(cmd, request);
@@ -270,6 +271,8 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
         cmd.Parameters.AddWithValue("priority", (short)d.Priority);
         cmd.Parameters.AddWithValue("transfer", Db(d.TransferAccount));
         cmd.Parameters.AddWithValue("card", Db(d.CardNumber));
+        cmd.Parameters.AddWithValue("transfer_kind", Db(d.TransferKind?.ToString()));
+        cmd.Parameters.AddWithValue("source_card", Db(d.SourceCard));
         cmd.Parameters.AddWithValue("from_kind", Db(d.PayFromKind?.ToString()));
         cmd.Parameters.Add(new NpgsqlParameter("from_id", NpgsqlDbType.Uuid) { Value = Db(d.PayFromId) });
         cmd.Parameters.Add(new NpgsqlParameter("due", NpgsqlDbType.Date) { Value = Db(d.DueDate?.Value) });
@@ -355,7 +358,9 @@ public sealed class PostgresPaymentRequestRepository : IPaymentRequestRepository
                 PaymentSetAt: r.IsDBNull(44) ? null : r.GetFieldValue<DateTimeOffset>(44),
                 ReturnReason: Text(45),
                 ReturnedBy: Text(46),
-                ReturnedAt: r.IsDBNull(47) ? null : r.GetFieldValue<DateTimeOffset>(47));
+                ReturnedAt: r.IsDBNull(47) ? null : r.GetFieldValue<DateTimeOffset>(47),
+                TransferKind: Text(48) is { } tk ? Enum.Parse<TransferKind>(tk) : null,
+                SourceCard: Text(49));
             list.Add(PaymentRequest.Restore(r.GetGuid(1), r.GetInt32(2), r.GetInt32(0), r.GetString(3), data, r.GetInt64(34)));
         }
 

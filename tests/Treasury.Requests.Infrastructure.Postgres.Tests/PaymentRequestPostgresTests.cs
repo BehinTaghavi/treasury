@@ -33,7 +33,7 @@ public sealed class PaymentRequestPostgresTests : IDisposable
         new("1405/08/24", FakeReference.Requester, FakeReference.Supplier, FakeReference.Purchases, "خرید ورق", 1_500.25m, "USD", 2, "INV-12", "C-9",
             DepartmentId: FakeReference.Department, HasMainBeneficiaries: true, Attachments: 3, Note: "یادداشت");
 
-    private static readonly PaymentMethodInput Transfer = new(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456789", DueDate: "1405/09/10");
+    private static readonly PaymentMethodInput Transfer = new(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456789", DueDate: "1405/09/10", TransferKind: TransferKind.Paya);
 
     [Fact]
     public async Task A_request_waits_for_its_payment_method_round_trips_is_approved_and_listed()
@@ -68,6 +68,28 @@ public sealed class PaymentRequestPostgresTests : IDisposable
         Assert.Equal(("Approved", "manager", "Cash", (string?)null, "CashDesk", 6L), (v.State, v.ApprovedBy, v.Method, v.TransferAccount, v.PayFromKind, v.Version));
         Assert.Contains(await _requests.ListAsync(1405, PaymentRequestState.Approved, CancellationToken.None), x => x.Id == r.Value);
         Assert.Equal("Concurrency.Conflict", (await _requests.ChangeAsync(new(Key(), r.Value, "cancel", 2, "x"), CancellationToken.None)).ErrorCode);
+    }
+
+    // Owner's report no. 3 on the cloud treasury (30 Nov 2026), items 4 and 5 (schema 060): the transfer kind, the company's card of card
+    // to card, and the two new methods paid to the beneficiary's card.
+    [Fact]
+    public async Task Transfer_kind_company_card_and_the_card_methods_round_trip_db_060()
+    {
+        async Task<PaymentRequestView> Set(PaymentMethodInput payment)
+        {
+            var r = await _requests.RegisterAsync(new(Key(), Input() with { Currency = "IRR", Amount = 5_000_000 }, payment), CancellationToken.None);
+            Assert.True(r.IsSuccess, r.ErrorCode);
+            return (await _requests.GetAsync(r.Value, CancellationToken.None))!;
+        }
+
+        var satna = await Set(new(PaymentMethod.Transfer, TransferAccount: "IR460120000000003123456789", TransferKind: TransferKind.Satna));
+        Assert.Equal(("Transfer", "Satna"), (satna.Method, satna.TransferKind));
+        var card = await Set(new(PaymentMethod.CardToCard, CardNumber: "6037991234567893", PayFromId: FakeAccounts.Bank, SourceCard: FakeAccounts.CompanyCard));
+        Assert.Equal(("6037991234567893", FakeAccounts.CompanyCard, "BankAccount"), (card.CardNumber, card.SourceCard, card.PayFromKind));
+        var bank = await Set(new(PaymentMethod.BankToCard, CardNumber: "6037991234567893", PayFromId: FakeAccounts.Bank));
+        Assert.Equal(("BankToCard", "6037991234567893", (string?)null), (bank.Method, bank.CardNumber, bank.SourceCard));
+        var desk = await Set(new(PaymentMethod.CashDeskToCard, CardNumber: "6037991234567893", PayFromId: FakeAccounts.Desk));
+        Assert.Equal(("CashDeskToCard", "CashDesk"), (desk.Method, desk.PayFromKind));
     }
 
     // Owner's report of 28 Nov 2026, item 8: the dates of the neighbouring requests are read from the database (year 1404 only here).

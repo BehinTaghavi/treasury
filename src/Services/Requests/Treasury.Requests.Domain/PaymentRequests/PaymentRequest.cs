@@ -26,6 +26,28 @@ public enum PaymentMethod
     /// beneficiary and a purpose group; treasury pays it with a transfer (electronic, or by Sayad cheque).
     /// </summary>
     OwnAccountTransfer,
+
+    /// <summary>
+    /// «بانک به کارت» (owner's report no. 3 on the cloud treasury, 30 Nov 2026, item 4): from one of the company's bank accounts to the
+    /// beneficiary's card (item 5: «در لیست باکس شماره حساب بانکی برای حساب های بانکهای شرکت ... شماره حساب ذینفع هم باید شماره کارت او باشد»).
+    /// </summary>
+    BankToCard,
+
+    /// <summary>«صندوق به کارت» (same report, items 4 and 5): from one of the company's cash desks to the beneficiary's card.</summary>
+    CashDeskToCard,
+}
+
+/// <summary>
+/// How a «نقل و انتقال (بین بانکی)» is sent (owner's report no. 3 on the cloud treasury, item 5: «گزینه انتقال یکی از حالتهای پایا، ساتنا،
+/// پل و انتقال داخلی همان بانک در قالب دراپ دان باید باشد»). Paya, Satna and Pol go to a Sheba; an internal transfer to an account of the
+/// same bank. The same four as cashflow-svc's TransferMethod.
+/// </summary>
+public enum TransferKind
+{
+    Paya,
+    Satna,
+    Pol,
+    Internal,
 }
 
 /// <summary>
@@ -89,7 +111,8 @@ public sealed record BeneficiaryFact(Guid Id, string DetailCode, string Name, st
 public sealed record PurposeGroupFact(Guid Id, string Name, bool IsForPayments, bool IsActive);
 
 /// <summary>The bank account or cash desk the request is to be paid from (optional at request time).</summary>
-public sealed record PayFromFact(PayFromKind Kind, Guid Id, string Name, string CurrencyCode, bool IsActive);
+/// <param name="Cards">The company's bank cards on a bank account (accounts-svc); a card-to-card request is paid from one of them.</param>
+public sealed record PayFromFact(PayFromKind Kind, Guid Id, string Name, string CurrencyCode, bool IsActive, IReadOnlyList<string>? Cards = null);
 
 /// <summary>
 /// What the requester fills in: every part of the form except «نحوه پرداخت» (owner, 29 Nov 2026). Fields marked * in the manual are required.
@@ -127,6 +150,9 @@ public sealed record PaymentRequestForm(
 /// <param name="DueDate">The cheque's due date; required for a post-dated cheque.</param>
 /// <param name="Cheque">«ثبت انتقال (خرج چک)» only: the received cheque to hand on.</param>
 /// <param name="TransferTo">«نقل و انتقال بین بانک‌های شرکت» only: the company bank account the money goes to («انتقال گیرنده»).</param>
+/// <param name="TransferKind">Transfer only, required: Paya, Satna, Pol or an internal transfer (report no. 3, item 5).</param>
+/// <param name="SourceCard">Card to card only, optional: the company's card it is paid from, one of the cards of <paramref name="PayFrom"/>
+/// (report no. 3, item 5: «در لیست باکس شماره حساب بانکی باید شماره کارت بانکهای شرکت باشد»).</param>
 public sealed record PaymentInstruction(
     PaymentMethod Method,
     string? TransferAccount = null,
@@ -134,7 +160,9 @@ public sealed record PaymentInstruction(
     PayFromFact? PayFrom = null,
     FiscalDate? DueDate = null,
     ReceivedChequeFact? Cheque = null,
-    PayFromFact? TransferTo = null);
+    PayFromFact? TransferTo = null,
+    TransferKind? TransferKind = null,
+    string? SourceCard = null);
 
 /// <summary>
 /// The dates a request may take (owner's report of 28 Nov 2026, item 8): "تاریخ درخواست جدید باید بطور خودکار مساوی تاریخ آخرین درخواست
@@ -274,7 +302,14 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
 
     public string? TransferAccount { get; private set; }
 
+    /// <summary>The beneficiary's card of a card-to-card, bank-to-card or cash-desk-to-card request.</summary>
     public string? CardNumber { get; private set; }
+
+    /// <summary>Transfer only: Paya, Satna, Pol or internal (report no. 3, item 5); empty on transfers set before 30 Nov 2026.</summary>
+    public TransferKind? TransferKind { get; private set; }
+
+    /// <summary>Card to card only: the company's card it is paid from, when the treasurer chose one.</summary>
+    public string? SourceCard { get; private set; }
 
     public PayFromKind? PayFromKind { get; private set; }
 
@@ -423,6 +458,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         Require(!string.IsNullOrWhiteSpace(reason), "PaymentRequest.ReturnReasonRequired", "Give the reason for returning the request.");
         Require(!string.IsNullOrWhiteSpace(userId), "PaymentRequest.UserRequired", "User is required.");
         (Method, TransferAccount, CardNumber, PayFromKind, PayFromId, DueDate, Cheque, PaymentSetBy, PaymentSetAt) = (null, null, null, null, null, null, null, null, null);
+        (TransferKind, SourceCard) = (null, null);
         (State, ReturnReason, ReturnedBy, ReturnedAt) = (PaymentRequestState.Returned, reason.Trim(), userId, at);
         Raise(new PaymentRequestReturned(Id, ReturnReason, userId));
     }
@@ -454,10 +490,22 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         // Manual: "در سایر انواع پرداخت این فیلد غیر فعال می باشد" — the transfer account and card number belong to their method only.
         string? transfer = null;
         string? card = null;
+        string? sourceCard = null;
+        TransferKind? kind = null;
         if (payment.Method == PaymentMethod.Transfer)
         {
+            // Report no. 3, item 5: the treasurer chooses Paya, Satna, Pol or an internal transfer; the first three go to a Sheba.
+            Require(payment.TransferKind is { } k && Enum.IsDefined(k), "PaymentRequest.TransferKindRequired", "Choose Paya, Satna, Pol or an internal transfer.");
+            kind = payment.TransferKind;
             transfer = Clean(payment.TransferAccount);
             Require(transfer is not null, "PaymentRequest.TransferAccountRequired", "Enter the receiving account for a transfer.");
+            Require(kind == Domain.PaymentRequests.TransferKind.Internal || transfer!.StartsWith("IR", StringComparison.OrdinalIgnoreCase) || transfer.All(char.IsAsciiDigit),
+                "PaymentRequest.ShebaInvalid", "Paya, Satna and Pol go to a Sheba number: IR and 24 digits.");
+            if (kind != Domain.PaymentRequests.TransferKind.Internal && !transfer!.StartsWith("IR", StringComparison.OrdinalIgnoreCase))
+            {
+                transfer = "IR" + transfer;
+            }
+
             if (transfer!.StartsWith("IR", StringComparison.OrdinalIgnoreCase))
             {
                 transfer = transfer.Replace(" ", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
@@ -466,12 +514,20 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
                 Require(IsSheba(transfer), "PaymentRequest.ShebaCheckDigits", "The check digits of the Sheba number do not fit: a digit is wrong.");
             }
         }
-        else if (payment.Method == PaymentMethod.CardToCard)
+        else if (IsToCard(payment.Method))
         {
-            card = Clean(payment.CardNumber)?.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
+            // Report no. 3, item 5: card to card, bank to card and cash desk to card all go to the beneficiary's card.
+            card = CardDigits(payment.CardNumber);
             Require(card is not null, "PaymentRequest.CardNumberRequired", "Enter the beneficiary's card number.");
             Require(card!.Length == 16 && card.All(char.IsAsciiDigit), "PaymentRequest.CardNumberInvalid", "A card number has 16 digits.");
             Require(IsCardNumber(card), "PaymentRequest.CardCheckDigit", "The check digit of the card number does not fit: a digit is wrong.");
+            if (payment.Method == PaymentMethod.CardToCard && CardDigits(payment.SourceCard) is { } source)
+            {
+                // Card to card is paid from one of the company's cards: the box lists the cards of the company's bank accounts.
+                Require(payment.PayFrom is { Kind: Domain.PaymentRequests.PayFromKind.BankAccount } account && (account.Cards ?? []).Contains(source),
+                    "PaymentRequest.SourceCardNotOnAccount", "Choose one of the company's cards; it belongs to the bank account it is paid from.");
+                sourceCard = source;
+            }
         }
 
         // Owner, 19 Nov 2026: «ثبت انتقال (خرج چک)» names the received cheque instead of the account paid from. The cheque must have been
@@ -503,7 +559,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
 
         if (payment.Method != PaymentMethod.ChequeTransfer && payment.PayFrom is { } from)
         {
-            var wanted = payment.Method == PaymentMethod.Cash ? Domain.PaymentRequests.PayFromKind.CashDesk : Domain.PaymentRequests.PayFromKind.BankAccount;
+            var wanted = payment.Method is PaymentMethod.Cash or PaymentMethod.CashDeskToCard ? Domain.PaymentRequests.PayFromKind.CashDesk : Domain.PaymentRequests.PayFromKind.BankAccount;
             Require(from.Kind == wanted, "PaymentRequest.PayFromWrongKind", "Cash is paid from a cash desk; everything else from a bank account.");
             Require(from.IsActive, "PaymentRequest.PayFromInactive", "The bank account or cash desk is switched off.");
             Require(string.Equals(from.CurrencyCode.Trim(), Currency, StringComparison.OrdinalIgnoreCase), "PaymentRequest.PayFromCurrency",
@@ -527,7 +583,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
             (BeneficiaryId, BeneficiaryName, TransferToAccountId) = (payment.TransferTo!.Id, payment.TransferTo.Name.Trim(), payment.TransferTo.Id);
         }
 
-        (Method, TransferAccount, CardNumber, Cheque) = (payment.Method, transfer, card, cheque);
+        (Method, TransferAccount, CardNumber, Cheque, TransferKind, SourceCard) = (payment.Method, transfer, card, cheque, kind, sourceCard);
         (PayFromKind, PayFromId, DueDate) = (cheque is null ? payment.PayFrom?.Kind : null, cheque is null ? payment.PayFrom?.Id : null, due);
         (PaymentSetBy, PaymentSetAt, State) = (userId, at, PaymentRequestState.PendingApproval);
     }
@@ -670,7 +726,7 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
             DepartmentId = d.DepartmentId, HasMainBeneficiaries = d.HasMainBeneficiaries, Attachments = d.Attachments, Note = d.Note,
             State = d.State, ApprovedBy = d.ApprovedBy, ApprovedAt = d.ApprovedAt, CancelReason = d.CancelReason, Cheque = d.Cheque,
             TransferToAccountId = d.TransferToAccountId, PaymentSetBy = d.PaymentSetBy, PaymentSetAt = d.PaymentSetAt, ReturnReason = d.ReturnReason,
-            ReturnedBy = d.ReturnedBy, ReturnedAt = d.ReturnedAt,
+            ReturnedBy = d.ReturnedBy, ReturnedAt = d.ReturnedAt, TransferKind = d.TransferKind, SourceCard = d.SourceCard,
         };
         r._files.AddRange(files ?? []);
         r._payments.AddRange(d.Payments ?? []);
@@ -682,7 +738,13 @@ public sealed class PaymentRequest : AggregateRoot<Guid>
         Date, RequesterId, RequesterName, RequesterDepartmentId, CostCenterCode, BeneficiaryId, BeneficiaryDetailCode, BeneficiaryName,
         PurposeGroupId, PurposeGroupName, Purpose, Reference1, Reference2, Amount, Currency, Method, Priority, TransferAccount, CardNumber,
         PayFromKind, PayFromId, DueDate, DepartmentId, HasMainBeneficiaries, Attachments, Note, State, ApprovedBy, ApprovedAt, CancelReason, [.. _payments], Cheque,
-        TransferToAccountId, PaymentSetBy, PaymentSetAt, ReturnReason, ReturnedBy, ReturnedAt);
+        TransferToAccountId, PaymentSetBy, PaymentSetAt, ReturnReason, ReturnedBy, ReturnedAt, TransferKind, SourceCard);
+
+    /// <summary>The methods paid to the beneficiary's bank card: card to card, bank to card, cash desk to card (report no. 3, item 4).</summary>
+    public static bool IsToCard(PaymentMethod? method) => method is PaymentMethod.CardToCard or PaymentMethod.BankToCard or PaymentMethod.CashDeskToCard;
+
+    private static string? CardDigits(string? text) =>
+        Clean(text)?.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
 
     /// <summary>The kind of payment cashflow-svc records when a transfer between the company's accounts pays its request.</summary>
     public const string OwnTransferPaymentKind = "BankTransfer";
@@ -801,7 +863,7 @@ public sealed record PaymentRequestSnapshotData(
     PayFromKind? PayFromKind, Guid? PayFromId, FiscalDate? DueDate, Guid? DepartmentId, bool HasMainBeneficiaries, int Attachments, string? Note,
     PaymentRequestState State, string? ApprovedBy, DateTimeOffset? ApprovedAt, string? CancelReason, IReadOnlyList<RequestPayment>? Payments = null,
     TransferCheque? Cheque = null, Guid? TransferToAccountId = null, string? PaymentSetBy = null, DateTimeOffset? PaymentSetAt = null,
-    string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null);
+    string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null, TransferKind? TransferKind = null, string? SourceCard = null);
 
 public sealed record PaymentRequestRegistered(
     Guid PaymentRequestId, int Number, int FiscalYear, string BeneficiaryDetailCode, decimal Amount, string Currency, string UserId) : DomainEvent;
