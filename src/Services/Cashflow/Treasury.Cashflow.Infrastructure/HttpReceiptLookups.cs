@@ -122,7 +122,7 @@ public sealed class HttpReceiptReferenceLookup(HttpClient http) : IReceiptRefere
 
     public async Task<PayerFact?> PayerAsync(string detailCode, CancellationToken cancellationToken) =>
         await ServiceHttp.GetAsync<Detail>(http, $"api/reference/ledger/details/{Uri.EscapeDataString(detailCode)}", "Reference.Unavailable", cancellationToken).ConfigureAwait(false) is { } d
-            ? new PayerFact(d.Code, d.Name, d.IsActive, d.Role is "Customer" or "PersonOrCompany")
+            ? new PayerFact(d.Code, d.Name, d.IsActive)
             : null;
 
     public async Task<PurposeGroupFact?> PurposeGroupAsync(Guid id, CancellationToken cancellationToken) =>

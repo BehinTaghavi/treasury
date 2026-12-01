@@ -12,6 +12,7 @@ public sealed class InMemoryVoucherStore
 {
     internal readonly object Gate = new();
     internal Dictionary<FixedAccount, string> Template { get; set; } = [];
+    internal List<TemplateRow> TemplateRows { get; set; } = [];
     internal readonly List<ConfirmedVoucher> Confirmed = [];
 }
 
@@ -21,7 +22,7 @@ public sealed class InMemoryVoucherTemplateRepository(InMemoryVoucherStore store
     {
         lock (store.Gate)
         {
-            return Task.FromResult(new VoucherTemplate(new Dictionary<FixedAccount, string>(store.Template)));
+            return Task.FromResult(new VoucherTemplate(new Dictionary<FixedAccount, string>(store.Template), store.TemplateRows));
         }
     }
 
@@ -31,6 +32,7 @@ public sealed class InMemoryVoucherTemplateRepository(InMemoryVoucherStore store
         lock (store.Gate)
         {
             store.Template = new Dictionary<FixedAccount, string>(voucherTemplate.Accounts);
+            store.TemplateRows = [.. voucherTemplate.Rows];
         }
 
         return Task.CompletedTask;
@@ -70,5 +72,29 @@ public sealed class InMemoryConfirmedVoucherRepository(InMemoryVoucherStore stor
 
         voucher.MarkSaved(1);
         return Task.CompletedTask;
+    }
+
+    public Task<(decimal Amount, decimal Rial)> ForeignTurnoverAsync(LedgerSide side, string currency, Treasury.BuildingBlocks.Domain.FiscalDate since,
+        Treasury.BuildingBlocks.Domain.FiscalDate until, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(side);
+        lock (store.Gate)
+        {
+            var lines = store.Confirmed.Where(v => v.Voucher.Date >= since && v.Voucher.Date <= until).SelectMany(v => v.Voucher.Lines)
+                .Where(l => l.AccountCode == side.AccountCode && l.DetailCode == side.DetailCode && l.Currency == currency).ToList();
+            decimal Signed(VoucherLine l, decimal x) => l.IsDebit ? x : -x;
+            return Task.FromResult((lines.Sum(l => Signed(l, l.ForeignAmount ?? 0)), lines.Sum(l => Signed(l, l.AmountRial))));
+        }
+    }
+
+    public Task<IReadOnlySet<string>> AccountsWithTurnoverAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        lock (store.Gate)
+        {
+            IReadOnlySet<string> found = store.Confirmed.SelectMany(v => v.Voucher.Lines).Select(l => l.AccountCode)
+                .OfType<string>().Where(codes.Contains).ToHashSet(StringComparer.Ordinal);
+            return Task.FromResult(found);
+        }
     }
 }

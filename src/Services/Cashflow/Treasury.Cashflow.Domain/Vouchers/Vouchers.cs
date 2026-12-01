@@ -71,6 +71,13 @@ public enum FixedAccount
 
     /// <summary>«سفته انتظامی به عهده شرکت»: guarantee notes the company issued (owner's table «پرداخت سفته انتظامی»).</summary>
     GuaranteeNotesByCompany,
+
+    /// <summary>
+    /// «سود و زیان تسعیر نرخ ارز», without تفصیل: the difference between what a foreign-currency payment of a bank account or cash desk is
+    /// worth at the day rate and what the currency leaves the account at, its weighted average (owner, 1 Dec 2026, answer to QV4: debited
+    /// with a loss, credited with a gain; <see cref="ExchangeResults"/>).
+    /// </summary>
+    FxGainLoss,
 }
 
 /// <summary>
@@ -223,35 +230,152 @@ public static class VoucherEditing
     }
 }
 
-/// <summary>The company's codes for the fixed accounts (one per company; Basic Information page «شابلون اسناد خزانه داری»).</summary>
+/// <summary>
+/// A row the company adds to the template itself (owner, 30 Nov 2026: «حساب جدید»): a title and an account of the chart. No voucher rule
+/// uses it until the owner says when it is debited and credited; the same account may be on other rows (his answer of 30 Nov 2026:
+/// «حسابی که از قبل گردش دارد را نیز میتوان در شابلون باهمان شماره ثبت نمود»), the title may not (کنترل شرح تکراری).
+/// </summary>
+public sealed record TemplateRow(Guid Id, string Title, string Code);
+
+/// <summary>The titles of the fixed accounts as the owner's template table names them; a row the company adds may not repeat one.</summary>
+public static class FixedAccountTitles
+{
+    private static readonly Dictionary<FixedAccount, string> Titles = new()
+    {
+        [FixedAccount.ChequesInCashDesk] = "اسناد نزد صندوق",
+        [FixedAccount.ChequesInCollection] = "چک‌های در جریان وصول",
+        [FixedAccount.ProtestedCheques] = "اسناد واخواست شده",
+        [FixedAccount.GuaranteeChequesForCompany] = "چک انتظامی به نفع شرکت",
+        [FixedAccount.GuaranteeCounterpart] = "طرف حساب انتظامی",
+        [FixedAccount.BadDebts] = "مطالبات سوخت شده",
+        [FixedAccount.ProtestedChequesInLegal] = "اسناد واخواست شده حقوقی شده",
+        [FixedAccount.GuaranteeChequesInLegal] = "اسناد تضمینی حقوقی شده به نفع شرکت",
+        [FixedAccount.GuaranteeNotesForCompany] = "سفته انتظامی به نفع شرکت",
+        [FixedAccount.NotesInCollection] = "سفته‌های در جریان وصول",
+        [FixedAccount.FundsInTransit] = "وجوه در راه",
+        [FixedAccount.BankFees] = "هزینه کارمزد خدمات بانکی",
+        [FixedAccount.NotesPayable] = "اسناد پرداختنی",
+        [FixedAccount.GuaranteeChequesByCompany] = "چک انتظامی به عهده شرکت",
+        [FixedAccount.GuaranteeNotesByCompany] = "سفته انتظامی به عهده شرکت",
+        [FixedAccount.FxGainLoss] = "سود و زیان تسعیر نرخ ارز",
+    };
+
+    public static string Of(FixedAccount account) => Titles.GetValueOrDefault(account, account.ToString());
+}
+
+/// <summary>
+/// The company's codes for the fixed accounts (one per company; Basic Information page «شابلون اسناد خزانه داری») and the rows it adds
+/// itself. Owner, 30 Nov 2026: «حساب جدید»، «ویرایش» and «حذف»; **an account with turnover** (گردش: it is on a confirmed treasury voucher)
+/// **is neither changed nor removed** — «ویرایش و حذف زمانی قابل استفاده خواهد بود که حساب گردش نداشته باشد». Removing a fixed account
+/// leaves it «تعیین نشده» (the vouchers need the row); removing an added row deletes it.
+/// </summary>
 public sealed class VoucherTemplate
 {
-    private readonly Dictionary<FixedAccount, string> _accounts;
+    public const int MaxTitleLength = 150;
 
-    public VoucherTemplate(IReadOnlyDictionary<FixedAccount, string>? accounts = null) => _accounts = new(accounts ?? new Dictionary<FixedAccount, string>());
+    private readonly Dictionary<FixedAccount, string> _accounts;
+    private readonly List<TemplateRow> _rows;
+
+    public VoucherTemplate(IReadOnlyDictionary<FixedAccount, string>? accounts = null, IEnumerable<TemplateRow>? rows = null)
+    {
+        _accounts = new(accounts ?? new Dictionary<FixedAccount, string>());
+        _rows = [.. rows ?? []];
+    }
 
     public IReadOnlyDictionary<FixedAccount, string> Accounts => _accounts;
 
+    /// <summary>The rows the company added, in the order they were added.</summary>
+    public IReadOnlyList<TemplateRow> Rows => _rows;
+
     public string? CodeOf(FixedAccount account) => _accounts.GetValueOrDefault(account);
 
-    /// <summary>Sets (or with an empty code clears) a fixed account; it must be an active account without a lower level.</summary>
-    public void Set(FixedAccount account, string? code, LedgerAccountFact? fact)
+    /// <summary>
+    /// Sets (or with an empty code clears) a fixed account; it must be an active account without a lower level. An account with
+    /// turnover stays (<paramref name="currentHasTurnover"/>: the account set now is on a confirmed voucher).
+    /// </summary>
+    public void Set(FixedAccount account, string? code, LedgerAccountFact? fact, bool currentHasTurnover = false)
     {
         if (!Enum.IsDefined(account))
         {
             throw new DomainException("VoucherTemplate.UnknownAccount", "Unknown template account.");
         }
 
-        if (string.IsNullOrWhiteSpace(code))
+        var current = CodeOf(account);
+        var wanted = string.IsNullOrWhiteSpace(code) ? null : code.Trim();
+        if (wanted == current)
+        {
+            return;
+        }
+
+        Require(current is null || !currentHasTurnover, "VoucherTemplate.AccountHasTurnover", $"Account {current} has turnover; it is neither changed nor removed.");
+        if (wanted is null)
         {
             _accounts.Remove(account);
             return;
         }
 
-        Require(fact is not null, "VoucherTemplate.AccountNotFound", $"Account {code} is not in the chart of accounts.");
-        Require(fact!.IsActive, "VoucherTemplate.AccountInactive", $"Account {code} is inactive.");
-        Require(fact.IsPostable, "VoucherTemplate.AccountNotPostable", $"Account {code} has a lower level; choose the lower-level account.");
-        _accounts[account] = fact.Code;
+        _accounts[account] = Checked(fact);
+    }
+
+    /// <summary>«حساب جدید»: a row with its own title (not one already on the template) and an account of the chart.</summary>
+    public TemplateRow AddRow(Guid id, string? title, LedgerAccountFact? fact)
+    {
+        var row = new TemplateRow(id, ValidTitle(title, null), Checked(fact));
+        _rows.Add(row);
+        return row;
+    }
+
+    /// <summary>«ویرایش» of an added row; refused once its account has turnover, unless nothing changes.</summary>
+    public void EditRow(Guid id, string? title, LedgerAccountFact? fact, bool hasTurnover)
+    {
+        var i = IndexOf(id);
+        var before = _rows[i];
+        var name = ValidTitle(title, id);
+        var code = Checked(fact);
+        if (name == before.Title && code == before.Code)
+        {
+            return;
+        }
+
+        Require(!hasTurnover, "VoucherTemplate.AccountHasTurnover", $"Account {before.Code} has turnover; it is neither changed nor removed.");
+        _rows[i] = before with { Title = name, Code = code };
+    }
+
+    /// <summary>«حذف» of an added row; refused once its account has turnover.</summary>
+    public void RemoveRow(Guid id, bool hasTurnover)
+    {
+        var i = IndexOf(id);
+        Require(!hasTurnover, "VoucherTemplate.AccountHasTurnover", $"Account {_rows[i].Code} has turnover; it is neither changed nor removed.");
+        _rows.RemoveAt(i);
+    }
+
+    public TemplateRow? Row(Guid id) => _rows.FirstOrDefault(r => r.Id == id);
+
+    private int IndexOf(Guid id)
+    {
+        var i = _rows.FindIndex(r => r.Id == id);
+        Require(i >= 0, "VoucherTemplate.RowNotFound", "This row of the template was not found.");
+        return i;
+    }
+
+    private string ValidTitle(string? title, Guid? self)
+    {
+        var name = PersianText.Clean(title);
+        Require(name.Length > 0, "VoucherTemplate.TitleRequired", "The title (شرح) of the account is required.");
+        Require(name.Length <= MaxTitleLength, "VoucherTemplate.TitleTooLong", $"A title has at most {MaxTitleLength} characters.");
+        var key = PersianText.Key(name);
+        var taken = Enum.GetValues<FixedAccount>().Any(a => PersianText.Key(FixedAccountTitles.Of(a)) == key)
+            || _rows.Any(r => r.Id != self && PersianText.Key(r.Title) == key);
+        Require(!taken, "VoucherTemplate.TitleTaken", $"'{name}' is already a title of the template.");
+        return name;
+    }
+
+    private static string Checked(LedgerAccountFact? fact)
+    {
+        Require(fact is not null, "VoucherTemplate.AccountNotFound", "The account is not in the chart of accounts.");
+        Require(fact!.IsActive, "VoucherTemplate.AccountInactive", $"Account {fact.Code} is inactive.");
+        Require(fact.IsPostable, "VoucherTemplate.AccountNotPostable", $"Account {fact.Code} has a lower level; choose the lower-level account.");
+        return fact.Code;
     }
 
     private static void Require(bool condition, string code, string message)

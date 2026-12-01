@@ -91,6 +91,32 @@ public sealed class VoucherUseCaseTests : IDisposable
     }
 
     [Fact]
+    public async Task The_template_takes_new_rows_and_locks_an_account_once_a_confirmed_voucher_uses_it_owner_30_nov()
+    {
+        await SetTemplate();
+        var row = await _vouchers.AddTemplateRowAsync(Key(), "سایر اسناد دریافتنی", "1201", CancellationToken.None); // same account as a fixed row
+        Assert.True(row.IsSuccess, row.ErrorCode);
+        Assert.Equal("VoucherTemplate.TitleTaken", (await _vouchers.AddTemplateRowAsync(Key(), "سایر اسناد دريافتني", "1202", CancellationToken.None)).ErrorCode);
+        var other = await _vouchers.AddTemplateRowAsync(Key(), "حساب آزمایشی", "1105", CancellationToken.None);
+        Assert.True((await _vouchers.EditTemplateRowAsync(Key(), other.Value, "حساب آزمایشی ۲", "1105", CancellationToken.None)).IsSuccess);
+        Assert.True((await _vouchers.RemoveTemplateRowAsync(Key(), other.Value, CancellationToken.None)).IsSuccess);
+
+        // A confirmed voucher debits «اسناد نزد صندوق» (1201): that account now has turnover, on its fixed row and on the added row.
+        var id = await ChequeReceipt();
+        Assert.True((await _vouchers.ConfirmReceiptVoucherAsync(Key(), id, CancellationToken.None)).IsSuccess);
+        var view = await _vouchers.GetTemplateAsync(CancellationToken.None);
+        Assert.True(view.Single(v => v.Account == "ChequesInCashDesk").HasTurnover);
+        Assert.False(view.Single(v => v.Account == "ProtestedCheques").HasTurnover);
+        Assert.Equal(("Row", "سایر اسناد دریافتنی", true), view.Where(v => v.Id == row.Value).Select(v => (v.Account, v.Title!, v.HasTurnover)).Single());
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", (await _vouchers.SetTemplateAccountAsync(Key(), FixedAccount.ChequesInCashDesk, "1105", CancellationToken.None)).ErrorCode);
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", (await _vouchers.SetTemplateAccountAsync(Key(), FixedAccount.ChequesInCashDesk, null, CancellationToken.None)).ErrorCode);
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", (await _vouchers.EditTemplateRowAsync(Key(), row.Value, "عنوان تازه", "1201", CancellationToken.None)).ErrorCode);
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", (await _vouchers.RemoveTemplateRowAsync(Key(), row.Value, CancellationToken.None)).ErrorCode);
+        // An account without turnover is still changed.
+        Assert.True((await _vouchers.SetTemplateAccountAsync(Key(), FixedAccount.ProtestedCheques, "1105", CancellationToken.None)).IsSuccess);
+    }
+
+    [Fact]
     public async Task A_cheque_receipt_without_the_template_cannot_be_confirmed_until_the_account_is_set()
     {
         var id = await ChequeReceipt();
@@ -127,12 +153,13 @@ public sealed class VoucherUseCaseTests : IDisposable
     }
 
     [Fact]
-    public async Task A_confirmed_voucher_keeps_its_lines_when_the_template_changes()
+    public async Task A_confirmed_voucher_keeps_its_lines_and_its_template_account_owner_30_nov()
     {
+        // The account a confirmed voucher uses has turnover: the template keeps it (owner, 30 Nov 2026), and the voucher its lines.
         await SetTemplate();
         var id = await ChequeReceipt();
         Assert.True((await _vouchers.ConfirmReceiptVoucherAsync(Key(), id, CancellationToken.None)).IsSuccess);
-        Assert.True((await _vouchers.SetTemplateAccountAsync(Key(), FixedAccount.ChequesInCashDesk, "1203", CancellationToken.None)).IsSuccess);
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", (await _vouchers.SetTemplateAccountAsync(Key(), FixedAccount.ChequesInCashDesk, "1203", CancellationToken.None)).ErrorCode);
         Assert.Equal("1201", (await _vouchers.ReceiptVoucherAsync(id, CancellationToken.None))!.Lines[0].AccountCode);
     }
 

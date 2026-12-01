@@ -11,9 +11,13 @@ namespace Treasury.Reference.Application.Organization;
 
 public sealed record DepartmentForm(int Number, string Name, IReadOnlyList<string>? CostCenterCodes);
 
-/// <param name="PersonDetailCode">The requester's staff تفصیل (owner's report no. 2, item 6); the name comes from it.</param>
+/// <param name="Number">
+/// Empty: a new requester gets the next free number, an edited one keeps its number (owner, 30 Nov 2026: the form shows the
+/// requester's «حساب تفصیل» in place of «شماره درخواست کننده»).
+/// </param>
+/// <param name="PersonDetailCode">The requester's تفصیل, of a staff or persons type (owner, 30 Nov 2026); the name comes from it.</param>
 /// <param name="DepartmentId">Optional (owner, 13 Nov 2026: Iran Nazho Co. has no departments).</param>
-public sealed record RequesterForm(int Number, string? PersonDetailCode, Guid? DepartmentId, string CostCenterCode);
+public sealed record RequesterForm(int? Number, string? PersonDetailCode, Guid? DepartmentId, string CostCenterCode);
 
 /// <param name="LegalName">Empty: the title of the تفصیل.</param>
 /// <param name="Kind">Real or legal person; with <paramref name="NationalId"/> (کد ملی or شناسه ملی), address and postal code (report no. 2, item 7).</param>
@@ -130,7 +134,8 @@ public sealed class OrganizationUseCases(
         RunAsync(key, async ct =>
         {
             ArgumentNullException.ThrowIfNull(form);
-            var requester = Requester.Register(Guid.NewGuid(), form.Number, await DepartmentAsync(form.DepartmentId, ct).ConfigureAwait(false),
+            var number = form.Number ?? await NextRequesterNumberAsync(ct).ConfigureAwait(false);
+            var requester = Requester.Register(Guid.NewGuid(), number, await DepartmentAsync(form.DepartmentId, ct).ConfigureAwait(false),
                 form.CostCenterCode, await DetailAsync(form.CostCenterCode, ct).ConfigureAwait(false),
                 form.PersonDetailCode ?? string.Empty, await DetailAsync(form.PersonDetailCode, ct).ConfigureAwait(false));
             if (await RequesterNumberTakenAsync(requester, ct).ConfigureAwait(false))
@@ -147,7 +152,7 @@ public sealed class OrganizationUseCases(
         {
             ArgumentNullException.ThrowIfNull(form);
             var requester = Check(await organization.GetRequesterAsync(id, ct).ConfigureAwait(false), expectedVersion, "Requester.NotFound", id);
-            requester.Edit(form.Number, await DepartmentAsync(form.DepartmentId, ct).ConfigureAwait(false),
+            requester.Edit(form.Number ?? requester.Number, await DepartmentAsync(form.DepartmentId, ct).ConfigureAwait(false),
                 form.CostCenterCode, await DetailAsync(form.CostCenterCode, ct).ConfigureAwait(false),
                 form.PersonDetailCode ?? string.Empty, await DetailAsync(form.PersonDetailCode, ct).ConfigureAwait(false));
             if (await RequesterNumberTakenAsync(requester, ct).ConfigureAwait(false))
@@ -331,6 +336,9 @@ public sealed class OrganizationUseCases(
         id is { } d && d != Guid.Empty
             ? await organization.GetDepartmentAsync(d, ct).ConfigureAwait(false) ?? throw new DomainException("Requester.DepartmentNotFound", "The department is not in the list.")
             : null;
+
+    private async Task<int> NextRequesterNumberAsync(CancellationToken ct) =>
+        (await organization.ListRequestersAsync(null, includeInactive: true, ct).ConfigureAwait(false)).Select(r => r.Number).DefaultIfEmpty(0).Max() + 1;
 
     private async Task<bool> RequesterNumberTakenAsync(Requester requester, CancellationToken ct) =>
         (await organization.ListRequestersAsync(null, includeInactive: true, ct).ConfigureAwait(false)).Any(r => r.Id != requester.Id && r.Number == requester.Number);

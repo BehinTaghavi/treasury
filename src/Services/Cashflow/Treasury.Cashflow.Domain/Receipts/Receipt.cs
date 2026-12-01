@@ -148,8 +148,8 @@ public sealed record ReceiptAccountFact(ReceiptAccountKind Kind, Guid Id, string
 public sealed record PurposeGroupFact(Guid Id, string Name, bool IsForReceipts, bool IsActive, string? LedgerAccountCode = null);
 
 /// <summary>A payer's تفصیل as reference-svc describes it (old: Person + Tafno, "پرداخت كننده نامشخص است").</summary>
-/// <param name="MayPay">Its type is a customer or a person/company (owner, 14 Nov 2026, answer to Q22).</param>
-public sealed record PayerFact(string DetailCode, string Name, bool IsActive, bool MayPay = true);
+/// Its تفصیل may be of any type (owner, 30 Nov 2026, answer to QF1; from 14 Nov 2026 only customers and persons/companies, Q22).
+public sealed record PayerFact(string DetailCode, string Name, bool IsActive);
 
 /// <summary>What every receipt says, whatever its kind (new-version manual, form «دریافت چک و اسناد دریافتنی»).</summary>
 /// <param name="Reference1">Value of the purpose group's first reference (عطف), e.g. an invoice or contract number.</param>
@@ -608,7 +608,7 @@ public sealed class Receipt : AggregateRoot<Guid>
         Guid? replacedInstrumentId = null, string? payerSheba = null, NoteReceiptTerms? noteTerms = null, string? deletedBy = null, DateTimeOffset? deletedAt = null)
     {
         ArgumentNullException.ThrowIfNull(payer);
-        var header = new ReceiptHeader(date, new PayerFact(payer.DetailCode ?? string.Empty, payer.DisplayName, true, true),
+        var header = new ReceiptHeader(date, new PayerFact(payer.DetailCode ?? string.Empty, payer.DisplayName, true),
             new PurposeGroupFact(purposeGroupId, purposeGroupName, true, true), purpose, reference1, reference2, departmentId, salesProceeds, note);
         var r = new Receipt(id, kind, number, header, recordedBy)
         {
@@ -678,7 +678,6 @@ public sealed class Receipt : AggregateRoot<Guid>
         Require(!string.IsNullOrWhiteSpace(userId), "Receipt.UserRequired", "User is required.");
         Require(header.Payer is not null && !string.IsNullOrWhiteSpace(header.Payer.DetailCode), "Receipt.PayerRequired", "Choose the payer (پرداخت کننده).");
         Require(header.Payer!.IsActive, "Receipt.PayerInactive", "The payer's تفصیل is switched off.");
-        Require(header.Payer.MayPay, "Receipt.PayerTypeNotAllowed", "The payer must be a customer or a person or company (owner, answer to Q22).");
         Require(header.PurposeGroup is not null, "Receipt.PurposeGroupRequired", "Choose the purpose group (گروه بابت).");
         Require(header.PurposeGroup!.IsForReceipts, "Receipt.PurposeGroupNotForReceipts", "This purpose group is for payments.");
         Require(header.PurposeGroup.IsActive, "Receipt.PurposeGroupInactive", "This purpose group is switched off.");

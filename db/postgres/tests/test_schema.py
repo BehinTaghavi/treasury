@@ -185,7 +185,8 @@ def test_the_scripts_can_run_again_over_data_that_uses_the_newest_states_account
             for key in ("ProtestedChequesInLegal", "GuaranteeChequesInLegal",              # fixed accounts of 035
                         "GuaranteeNotesForCompany", "NotesInCollection",                   # of 039 and 041
                         "FundsInTransit", "BankFees", "NotesPayable",                      # of 049 (transfers)
-                        "GuaranteeChequesByCompany", "GuaranteeNotesByCompany"):           # and of 053 (payments)
+                        "GuaranteeChequesByCompany", "GuaranteeNotesByCompany",            # of 053 (payments)
+                        "FxGainLoss"):                                                     # and of 061 (exchange result)
                 c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES (%s, '1')", (key,))
             c.execute(                                                                     # receipt kind of 039
                 """INSERT INTO cashflow.receipt (fiscal_year, id, kind, number, receipt_date, payer_id, payer_name, payer_detail_code,
@@ -1561,3 +1562,33 @@ def test_a_payment_request_waits_for_the_treasurer_without_a_payment_method(db):
         c.execute((HERE / "057_requests_payment_method_by_treasurer.sql").read_text(encoding="utf-8"))
         states = dict(c.execute("SELECT id, state FROM requests.payment_request WHERE id = ANY(%s)", ([waiting, old],)).fetchall())
         assert states == {waiting: "Registered", old: "PendingApproval"}
+
+
+def test_a_row_added_to_the_voucher_template_has_its_own_title(db):
+    # 058_cashflow_voucher_template_rows.sql (owner, 30 Nov 2026): «حساب جدید» on «شابلون اسناد خزانه داری»; the same account may be on
+    # several rows, a title may not («کنترل شرح تکراری»); cashflow-svc writes and removes them.
+    add = "INSERT INTO cashflow.voucher_template_row (id, title, title_key, ledger_account_code) VALUES (gen_random_uuid(), %s, %s, %s)"
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE cashflow_svc")
+        c.execute(add, ("سپرده‌های دریافتی", "سپردههایدریافتی", "3105"))
+        c.execute(add, ("سپرده‌های پرداختی", "سپردههایپرداختی", "3105"))  # the same account on another row
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            with c.transaction():
+                c.execute(add, ("سپرده های دریافتی", "سپردههایدریافتی", "3106"))
+        for bad in (("", "x", "3105"), ("عنوان", "عنوان", " ")):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                with c.transaction():
+                    c.execute(add, bad)
+        c.execute("DELETE FROM cashflow.voucher_template_row WHERE ledger_account_code = '3105'")
+        c.commit()
+
+
+def test_the_fx_gain_or_loss_account_is_a_fixed_account_of_the_template(db):
+    # 061_cashflow_fx_gain_loss.sql (owner, 1 Dec 2026, answers to QV4–QV6): «سود و زیان تسعیر نرخ ارز» joins the fixed accounts.
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE cashflow_svc")
+        c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES ('FxGainLoss', '8301') ON CONFLICT DO NOTHING")
+        with pytest.raises(psycopg.errors.CheckViolation):
+            with c.transaction():
+                c.execute("INSERT INTO cashflow.voucher_account (account_key, ledger_account_code) VALUES ('FxRevaluation', '8302')")
+        c.rollback()

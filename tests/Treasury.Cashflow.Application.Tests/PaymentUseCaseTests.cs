@@ -194,6 +194,41 @@ public sealed class PaymentUseCaseTests : IDisposable
     }
 
     [Fact]
+    public async Task A_foreign_payment_leaves_the_bank_at_its_weighted_average_with_the_difference_on_the_fx_account_owner_answer_QV4()
+    {
+        // Owner's example (report no. 2, point 47): the USD bank holds 3000 USD worth 300,000,000 Rial (average 100,000); 200 USD are paid
+        // at a day rate of 60,000. Dr purpose group 12,000,000 / Cr bank 12,000,000, then Dr «سود و زیان تسعیر نرخ ارز» / Cr bank 8,000,000.
+        await new InMemoryVoucherTemplateRepository(_vouchers).SaveAsync(
+            new VoucherTemplate(new Dictionary<FixedAccount, string> { [FixedAccount.FxGainLoss] = "8301" }), CancellationToken.None);
+        var request = Request("Transfer", 200, "USD");
+        _requests.Requests[request] = _requests.Requests[request] with { TransferAccount = "IR120170000000123456789012" };
+        var cmd = new PayTransferCommand(Key(), request, "1405/09/05", FakeReceiptAccounts.DollarBank, TransferMethod.Satna, "SATNA-1", RateToRial: 60_000);
+        var preview = await _payments.PreviewTransferAsync(cmd, CancellationToken.None);
+        Assert.True(preview.IsSuccess, preview.ErrorCode);
+        Assert.Equal([(true, "2101", 12_000_000m), (false, "1103", 12_000_000m), (false, "1103", 8_000_000m), (true, "8301", 8_000_000m)],
+            preview.Value!.Lines.Select(l => (l.IsDebit, l.AccountCode!, l.AmountRial)));
+        Assert.True(preview.Value.IsComplete);
+
+        var paid = await _payments.PayTransferAsync(cmd, CancellationToken.None);
+        Assert.True(paid.IsSuccess, paid.ErrorCode);
+        Assert.True((await _payments.ConfirmVoucherAsync(Key(), paid.Value, CancellationToken.None)).IsSuccess);
+
+        // The confirmed voucher counts: the bank now holds 2800 USD worth 280,000,000 (still 100,000). 100 USD at 120,000 is a gain of 2,000,000.
+        var second = Request("Transfer", 100, "USD");
+        _requests.Requests[second] = _requests.Requests[second] with { TransferAccount = "IR120170000000123456789012" };
+        var gain = await _payments.PreviewTransferAsync(new(Key(), second, "1405/09/06", FakeReceiptAccounts.DollarBank, TransferMethod.Satna, "SATNA-2", RateToRial: 120_000),
+            CancellationToken.None);
+        Assert.True(gain.IsSuccess, gain.ErrorCode);
+        Assert.Equal([(true, "1103", 2_000_000m), (false, "8301", 2_000_000m)], gain.Value!.Lines.Skip(2).Select(l => (l.IsDebit, l.AccountCode!, l.AmountRial)));
+
+        // A Rial payment has no result lines.
+        var rial = Request("Transfer");
+        _requests.Requests[rial] = _requests.Requests[rial] with { TransferAccount = "IR120170000000123456789012" };
+        Assert.Equal(2, (await _payments.PreviewTransferAsync(new(Key(), rial, "1405/09/05", FakeReceiptAccounts.RialBank, TransferMethod.Paya, "P-1"),
+            CancellationToken.None)).Value!.Lines.Count);
+    }
+
+    [Fact]
     public async Task A_transfer_pays_the_request_to_its_Sheba_from_a_bank_account_that_covers_it_QE11()
     {
         var request = Request("Transfer");
@@ -302,7 +337,8 @@ public sealed class PaymentUseCaseTests : IDisposable
         public Task<BankAccountFact?> GetAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<BankAccountFact?>(
             id == Mellat ? new(id, "0202-1", true, true, "IRR", "1102", "600001")
             : id == Melli ? new(id, "0303-2", true, true, "IRR", "1102", "600002")
-            : id == Closed ? new(id, "0404-3", false) : null);
+            : id == Closed ? new(id, "0404-3", false)
+            : id == FakeReceiptAccounts.DollarBank ? new(id, "USD-1", true, true, "USD", "1103", "600002") : null);
 
         public Task MarkInUseAsync(Guid id, CancellationToken cancellationToken)
         {
@@ -320,10 +356,15 @@ public sealed class PaymentUseCaseTests : IDisposable
         public Dictionary<Guid, decimal> Amounts { get; } = new()
         {
             [FakeReceiptAccounts.Desk] = 1_000_000_000, [FakeReceiptAccounts.RialBank] = 150_000_000, [Banks.Melli] = 1_000_000_000, [Banks.Mellat] = 50_000_000, [Banks.MellatBackup] = 300_000_000,
+            [FakeReceiptAccounts.DollarBank] = 3_000,
         };
 
+        /// <summary>Rial equivalents of the foreign balances: the owner's example of report no. 2, point 47 (3000 USD at an average of 100,000).</summary>
+        public Dictionary<Guid, decimal> Rials { get; } = new() { [FakeReceiptAccounts.DollarBank] = 300_000_000 };
+
         public Task<OpeningBalanceFact?> FindAsync(BalanceAccountKind kind, Guid accountId, int fiscalYear, CancellationToken cancellationToken) =>
-            Task.FromResult(Amounts.TryGetValue(accountId, out var a) ? new OpeningBalanceFact(a, FiscalDate.ParseJalali("1405/09/01")) : null);
+            Task.FromResult(Amounts.TryGetValue(accountId, out var a)
+                ? new OpeningBalanceFact(a, FiscalDate.ParseJalali("1405/09/01"), Rials.TryGetValue(accountId, out var r) ? r : null) : null);
     }
 
     private sealed class Clock(string jalali) : TimeProvider

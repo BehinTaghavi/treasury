@@ -60,13 +60,13 @@ ALTER TABLE cashflow.voucher ADD CONSTRAINT voucher_step_of_source CHECK (
 
 -- New fixed accounts of the voucher template (owner's table: «پرداخت چک مدت دار», «پرداخت سفته عادی», «پرداخت چک انتظامی», «پرداخت سفته
 -- انتظامی»): «اسناد پرداختنی» (already in 049), «چک انتظامی به عهده شرکت», «سفته انتظامی به عهده شرکت», beside 049's «وجوه در راه» and
--- «هزینه کارمزد خدمات بانکی». This is the last script that defines the list of fixed accounts: it checks every row; it matches the
--- enum FixedAccount of the .NET domain.
+-- «هزینه کارمزد خدمات بانکی». NOT VALID: 061 («سود و زیان تسعیر نرخ ارز») widens the list and is the last script that defines it;
+-- every start runs all scripts again, and rows that already use the later values must not stop this one.
 ALTER TABLE cashflow.voucher_account DROP CONSTRAINT IF EXISTS voucher_account_key_known;
 ALTER TABLE cashflow.voucher_account ADD CONSTRAINT voucher_account_key_known CHECK (account_key IN (
     'ChequesInCashDesk', 'ChequesInCollection', 'ProtestedCheques', 'GuaranteeChequesForCompany', 'GuaranteeCounterpart', 'BadDebts',
     'ProtestedChequesInLegal', 'GuaranteeChequesInLegal', 'GuaranteeNotesForCompany', 'NotesInCollection', 'FundsInTransit', 'BankFees',
-    'NotesPayable', 'GuaranteeChequesByCompany', 'GuaranteeNotesByCompany'));
+    'NotesPayable', 'GuaranteeChequesByCompany', 'GuaranteeNotesByCompany')) NOT VALID;
 
 -- A year's partitions now include the payment sheets. Same body as 049, plus the payment partition.
 CREATE OR REPLACE FUNCTION cashflow.ensure_fiscal_year_partitions(p_year integer)

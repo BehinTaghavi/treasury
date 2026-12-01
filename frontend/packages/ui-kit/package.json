@@ -16,7 +16,10 @@
     "./DateInput.vue": "./src/DateInput.vue",
     "./RecordNav.vue": "./src/RecordNav.vue",
     "./VoiceButton.vue": "./src/VoiceButton.vue",
-    "./VoiceInput.vue": "./src/VoiceInput.vue"
+    "./VoiceInput.vue": "./src/VoiceInput.vue",
+    "./PartyForm.vue": "./src/PartyForm.vue",
+    "./RequesterForm.vue": "./src/RequesterForm.vue",
+    "./QuickAdd.vue": "./src/QuickAdd.vue"
   },
   "scripts": {
     "test": "vitest run"

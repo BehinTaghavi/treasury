@@ -34,6 +34,30 @@ public sealed class TreasuryBalances(IOpeningBalanceLookup openings, IBalanceMov
         return AccountBalance.Of(kind, accountId, opening?.Amount ?? 0, opening?.Date, movement);
     }
 
+    /// <summary>
+    /// The foreign currency a bank account or cash desk holds on <paramref name="on"/> and its Rial value — the opening balance with its Rial
+    /// equivalent and the confirmed vouchers on its معین and تفصیل since — for its weighted average (owner, 1 Dec 2026, answer to QV4). Null
+    /// for a Rial account, or when the opening balance of a foreign account has no Rial equivalent (no average can be told).
+    /// </summary>
+    public async Task<Treasury.Cashflow.Domain.Vouchers.ForeignHolding?> ForeignHoldingAsync(BalanceAccountKind kind, Guid accountId,
+        Treasury.Cashflow.Domain.Vouchers.LedgerSide side, string currency, FiscalDate on, IConfirmedVoucherRepository vouchers, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(vouchers);
+        if (currency == Treasury.Cashflow.Domain.Common.Money.Rial || side.AccountCode is null)
+        {
+            return null;
+        }
+
+        var opening = await openings.FindAsync(kind, accountId, on.JalaliYear, ct).ConfigureAwait(false);
+        if (opening is { Amount: not 0, RialEquivalent: null })
+        {
+            return null;
+        }
+
+        var (amount, rial) = await vouchers.ForeignTurnoverAsync(side, currency, opening?.Date ?? Beginning, on, ct).ConfigureAwait(false);
+        return new Treasury.Cashflow.Domain.Vouchers.ForeignHolding(currency, (opening?.Amount ?? 0) + amount, (opening?.RialEquivalent ?? 0) + rial);
+    }
+
     /// <summary>A bank account and, when it has one, its backup account.</summary>
     public async Task<(AccountBalance Account, AccountBalance? Backup)> WithBackupAsync(Guid bankAccountId, CancellationToken ct)
     {

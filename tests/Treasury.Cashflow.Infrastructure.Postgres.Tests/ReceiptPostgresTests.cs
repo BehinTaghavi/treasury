@@ -226,8 +226,16 @@ public sealed class ReceiptPostgresTests : IDisposable
         var r = await _receipts.RecordInstrumentsAsync(new(Key(), Header(),
             [new(InstrumentKind.OrdinaryCheque, number, "1405/12/01", new MoneyInput(500, "EUR", 700_000), Bank, SayadId: "1234567890123456")]), CancellationToken.None);
         Assert.True(r.IsSuccess, r.ErrorCode);
+        // Owner, 1 Dec 2026 (QV4): the foreign currency a معین and تفصیل holds, from the confirmed vouchers, for the weighted average.
+        var side = new Treasury.Cashflow.Domain.Vouchers.LedgerSide("1201", "200015");
+        var day = Treasury.BuildingBlocks.Domain.FiscalDate.ParseJalali("1405/08/23");
+        async Task<(decimal, decimal)> Held() => await new PostgresUnitOfWork(_dataSource).ExecuteAsync(
+            ct => new PostgresConfirmedVoucherRepository().ForeignTurnoverAsync(side, "EUR", day, day, ct), CancellationToken.None);
+        var before = await Held();
         var confirmed = await vouchers.ConfirmReceiptVoucherAsync(Key(), r.Value, CancellationToken.None);
         Assert.True(confirmed.IsSuccess, confirmed.ErrorCode);
+        var after = await Held();
+        Assert.Equal((500m, 350_000_000m), (after.Item1 - before.Item1, after.Item2 - before.Item2));
 
         var v = (await vouchers.ReceiptVoucherAsync(r.Value, CancellationToken.None))!;
         Assert.Equal(("clerk-1", "1405/08/23", 350_000_000m), (v.ConfirmedBy, v.Date, v.TotalDebit));
@@ -236,8 +244,18 @@ public sealed class ReceiptPostgresTests : IDisposable
         Assert.Equal("Voucher.AlreadyConfirmed", (await vouchers.ConfirmReceiptVoucherAsync(Key(), r.Value, CancellationToken.None)).ErrorCode);
         Assert.Equal("Receipt.VoucherConfirmed", (await _receipts.CancelAsync(new(Key(), r.Value, "1405/08/24", "اشتباه", 1), CancellationToken.None)).ErrorCode);
 
-        Assert.True((await vouchers.SetTemplateAccountAsync(Key(), Treasury.Cashflow.Domain.Vouchers.FixedAccount.ChequesInCashDesk, "", CancellationToken.None)).IsSuccess);
-        Assert.Null((await vouchers.GetTemplateAsync(CancellationToken.None)).Single(a => a.Account == "ChequesInCashDesk").Code);
+        // Owner, 30 Nov 2026: 1201 is on a confirmed voucher (turnover), so the template keeps it; a row added with the same account
+        // (db 058) is stored, shows the turnover and is not removed.
+        Assert.Equal("VoucherTemplate.AccountHasTurnover",
+            (await vouchers.SetTemplateAccountAsync(Key(), Treasury.Cashflow.Domain.Vouchers.FixedAccount.ChequesInCashDesk, "", CancellationToken.None)).ErrorCode);
+        var title = "سایر اسناد " + number;
+        var row = await vouchers.AddTemplateRowAsync(Key(), title, "1201", CancellationToken.None);
+        Assert.True(row.IsSuccess, row.ErrorCode);
+        template = await vouchers.GetTemplateAsync(CancellationToken.None);
+        Assert.True(template.Single(a => a.Account == "ChequesInCashDesk").HasTurnover);
+        Assert.Equal((title, "1201", true), template.Where(a => a.Id == row.Value).Select(a => (a.Title!, a.Code!, a.HasTurnover)).Single());
+        Assert.Equal("VoucherTemplate.TitleTaken", (await vouchers.AddTemplateRowAsync(Key(), title, "1201", CancellationToken.None)).ErrorCode);
+        Assert.Equal("VoucherTemplate.AccountHasTurnover", (await vouchers.RemoveTemplateRowAsync(Key(), row.Value, CancellationToken.None)).ErrorCode);
     }
 
     [Fact]

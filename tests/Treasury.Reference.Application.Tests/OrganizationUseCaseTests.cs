@@ -114,8 +114,6 @@ public sealed class OrganizationUseCaseTests : IDisposable
         var guarantor = await _useCases.AddBeneficiaryAsync(Key(), new("600046", null, null, null, null, null, null,
             BeneficiaryKind.Natural, "0084575948", IsObligor: true, IsGuarantor: true), CancellationToken.None);
         Assert.True(guarantor.IsSuccess, guarantor.ErrorCode);
-        Assert.Equal("Beneficiary.DetailNotPerson", (await _useCases.AddBeneficiaryAsync(Key(), new("101001", null, null, null, null, null, null,
-            BeneficiaryKind.Natural, "0084575948"), CancellationToken.None)).ErrorCode);
         Assert.Equal("Beneficiary.RoleRequired", (await _useCases.AddBeneficiaryAsync(Key(), new("300010", null, null, null, null, null, null,
             BeneficiaryKind.Natural, "0084575948", IsBeneficiary: false), CancellationToken.None)).ErrorCode);
 
@@ -142,7 +140,24 @@ public sealed class OrganizationUseCaseTests : IDisposable
         Assert.True((await Department(12, "تبلیغات", "770300")) != Guid.Empty);
         var r = await _useCases.AddRequesterAsync(Key(), new(2, "600046", null, "770300"), CancellationToken.None);
         Assert.True(r.IsSuccess, r.ErrorCode);
-        Assert.Equal("Requester.PersonNotStaff", (await _useCases.AddRequesterAsync(Key(), new(3, "111079", null, "770300"), CancellationToken.None)).ErrorCode);
+        // Any type of تفصیل (owner, 30 Nov 2026): here a customer.
+        Assert.True((await _useCases.AddRequesterAsync(Key(), new(3, "300010", null, "770300"), CancellationToken.None)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task A_requester_is_chosen_by_its_detail_account_and_gets_the_next_number_owner_30_nov()
+    {
+        // The form shows «حساب تفصیل» instead of «شماره درخواست کننده»: no number is sent and the next free one is given.
+        Assert.True((await _useCases.AddRequesterAsync(Key(), new(5, "600046", null, "770100"), CancellationToken.None)).IsSuccess);
+        var person = await _useCases.AddRequesterAsync(Key(), new(null, "111079", null, "770200"), CancellationToken.None);
+        Assert.True(person.IsSuccess, person.ErrorCode);
+        var saved = (await _useCases.ListRequestersAsync(null, true, CancellationToken.None)).Single(x => x.Id == person.Value);
+        Assert.Equal((6, "111079", "شخص نمونه"), (saved.Number, saved.PersonDetailCode, saved.FullName));
+
+        // Editing without a number keeps it.
+        Assert.True((await _useCases.EditRequesterAsync(Key(), person.Value, new(null, "111078", null, "770200"), 1, CancellationToken.None)).IsSuccess);
+        saved = (await _useCases.ListRequestersAsync(null, true, CancellationToken.None)).Single(x => x.Id == person.Value);
+        Assert.Equal((6, "111078"), (saved.Number, saved.PersonDetailCode));
     }
 }
 

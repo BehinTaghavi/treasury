@@ -946,10 +946,8 @@ public sealed class ReceiptUseCases(
             ?? throw new DomainException("Receipt.PayerNotFound", "The payer's تفصیل was not found.");
         if (noteReceipt)
         {
-            // Owner's answer to Q54 (19 Nov 2026): the obligor of a note is one of the «متعهدین» of Basic Information. That list, not the
-            // type of the تفصیل (answer to Q22), now says who may hand a note over: staff and suppliers defined as obligors too.
+            // Owner's answer to Q54 (19 Nov 2026): the obligor of a note is one of the «متعهدین» of Basic Information.
             NoteParties.Obligor(await reference.NotePartyAsync(payer.DetailCode, ct).ConfigureAwait(false));
-            payer = payer with { MayPay = true };
         }
 
         var group = await reference.PurposeGroupAsync(input.PurposeGroupId, ct).ConfigureAwait(false)

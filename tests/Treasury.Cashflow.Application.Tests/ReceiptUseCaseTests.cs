@@ -66,7 +66,7 @@ public sealed class FakeReceiptReference : IReceiptReferenceLookup
         "200015" => new PayerFact("200015", "شرکت نمونه بازرگانی", true),
         "200099" => new PayerFact("200099", "مشتری قدیمی", false),
         "200016" => new PayerFact("200016", "مشتری دیگر", true),
-        "300001" => new PayerFact("300001", "کارمند", true, MayPay: false),
+        "300001" => new PayerFact("300001", "کارمند", true),
         _ => null,
     });
 
@@ -391,11 +391,18 @@ public sealed class ReceiptUseCaseTests : IDisposable
     }
 
     [Fact]
+    public async Task A_payer_of_any_type_of_detail_account_pays_owner_answer_QF1()
+    {
+        // Here a member of staff; until 30 Nov 2026 only customers and persons/companies (Q22).
+        var r = await _receipts.RecordCashAsync(new(Key(), Header(payer: "300001"), FakeReceiptAccounts.Desk, 1), CancellationToken.None);
+        Assert.True(r.IsSuccess, r.ErrorCode);
+    }
+
+    [Fact]
     public async Task Payer_purpose_group_and_account_are_checked_against_basic_information()
     {
         Assert.Equal("Receipt.PayerNotFound", (await _receipts.RecordCashAsync(new(Key(), Header(payer: "999999"), FakeReceiptAccounts.Desk, 1), CancellationToken.None)).ErrorCode);
         Assert.Equal("Receipt.PayerInactive", (await _receipts.RecordCashAsync(new(Key(), Header(payer: "200099"), FakeReceiptAccounts.Desk, 1), CancellationToken.None)).ErrorCode);
-        Assert.Equal("Receipt.PayerTypeNotAllowed", (await _receipts.RecordCashAsync(new(Key(), Header(payer: "300001"), FakeReceiptAccounts.Desk, 1), CancellationToken.None)).ErrorCode);
         Assert.Equal("Receipt.PurposeGroupNotForReceipts", (await _receipts.RecordCashAsync(new(Key(), Header(group: FakeReceiptReference.PaymentGroup), FakeReceiptAccounts.Desk, 1), CancellationToken.None)).ErrorCode);
         Assert.Equal("Receipt.AccountNotFound", (await _receipts.RecordCashAsync(new(Key(), Header(), Guid.NewGuid(), 1), CancellationToken.None)).ErrorCode);
         Assert.Equal("Receipt.AccountInactive", (await _receipts.RecordCashAsync(new(Key(), Header(), FakeReceiptAccounts.ClosedDesk, 1), CancellationToken.None)).ErrorCode);

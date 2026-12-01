@@ -5,7 +5,7 @@ import { ref } from 'vue'
 import type { TreasuryApi } from '@treasury/ui-kit'
 
 export interface Entry { id: string; name: string; code?: string | null; isActive?: boolean }
-export interface Requester { id: string; number: number; fullName: string; departmentId: string | null; costCenterCode: string; isActive: boolean }
+export interface Requester { id: string; number: number; fullName: string; departmentId: string | null; costCenterCode: string; isActive: boolean; personDetailCode: string | null }
 /** An entry of «ذینفعان / متعهدین / ضامنین»; only the group «ذینفعان» is paid (owner, 19 Nov 2026). */
 export interface Beneficiary { id: string; detailCode: string; legalName: string; sheba: string | null; isActive: boolean; isBeneficiary?: boolean }
 /** A received cheque that may be transferred: in the cash desk with the status «ثبت صیادی شد» (cashflow-svc). */

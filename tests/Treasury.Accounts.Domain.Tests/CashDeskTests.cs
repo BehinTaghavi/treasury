@@ -69,7 +69,7 @@ public sealed class CashDeskTests
     }
 
     [Fact]
-    public void The_holder_is_staff_a_cost_centre_or_an_organisational_unit_owner_report_2() =>
-        Assert.Equal("CashDesk.HolderNotStaff", Code(() => CashDesk.Register(Guid.NewGuid(), Data(holder: "111050"), Ledger)));
+    public void A_detail_account_of_any_type_may_hold_a_cash_desk_owner_answer_QF1() =>
+        Assert.Equal("111050", CashDesk.Register(Guid.NewGuid(), Data(holder: "111050"), Ledger).Data.HolderDetailCode);
 }
 
