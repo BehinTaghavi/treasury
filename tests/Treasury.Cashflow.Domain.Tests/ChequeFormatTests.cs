@@ -30,7 +30,7 @@ public sealed class ChequeFormatTests
         Assert.Equal((bank, (Guid?)null, false), (f.BankId!.Value, f.BankAccountId, f.IsStandard));
         Assert.True(ChequeFormat.Register(Guid.NewGuid(), 2, null, ChequePrintType.Standard).IsStandard);
         Assert.Equal("ChequeFormat.ScopeInvalid", Assert.Throws<DomainException>(() => ChequeFormat.Register(Guid.NewGuid(), 3, Guid.NewGuid(), ChequePrintType.Standard, bank)).Code);
-        Assert.Same(ChequeLayout.Sayad, f.Layout);
+        Assert.True(ReferenceEquals(ChequeLayout.Sayad, f.Layout));
         // The starting layout: date, date in words, amount in words, «در وجه» with the national code, «بابت», amount in figures.
         Assert.Equal([ChequeField.DateDigits, ChequeField.DateInWords, ChequeField.AmountInWords, ChequeField.Payee, ChequeField.PayeeNationalId, ChequeField.Purpose, ChequeField.AmountDigits],
             f.Layout.Fields.Select(b => b.Field));
