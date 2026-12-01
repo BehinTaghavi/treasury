@@ -66,5 +66,5 @@ export const methods: { value: string; fa: string; en: string }[] = [
 ]
 
 export const stateNames: Record<string, [string, string]> = {
-  Registered: ['ثبت شده', 'Registered'], Approved: ['تایید شده', 'Approved'], Paid: ['پرداخت شده', 'Paid'], Cancelled: ['ابطال شده', 'Cancelled'],
+  Registered: ['ثبت شده', 'Registered'], Returned: ['عودت شده', 'Returned'], Approved: ['تایید شده', 'Approved'], Paid: ['پرداخت شده', 'Paid'], Cancelled: ['ابطال شده', 'Cancelled'],
 }

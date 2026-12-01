@@ -57,7 +57,8 @@ public static class Endpoints
         api.MapPost("/{id:guid}/files/{fileId:guid}/delete", async (Guid id, Guid fileId, ChangeRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
             ToHttp(await u.RemoveFileAsync(Key(http), id, fileId, r.Version, ct).ConfigureAwait(false)));
 
-        api.MapPost("/{id:guid}/{change:regex(^(approve|withdraw-approval|cancel)$)}", async (Guid id, string change, ChangeRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
+        // «عودت درخواست وجه» (owner, 1 Dec 2026): "return" with the reason sends a request that is not yet approved back to the requester.
+        api.MapPost("/{id:guid}/{change:regex(^(approve|withdraw-approval|return|cancel)$)}", async (Guid id, string change, ChangeRequest r, HttpRequest http, PaymentRequestUseCases u, CancellationToken ct) =>
             ToHttp(await u.ChangeAsync(new(Key(http), id, change, r.Version, r.Reason), ct).ConfigureAwait(false)));
 
         // Payments against approved requests (answer to Q36): an endorsed cheque pays the request; a returned one takes the payment back.

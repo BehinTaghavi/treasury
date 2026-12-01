@@ -881,6 +881,35 @@ def test_a_payment_request_keeps_its_payments(db):
         assert row is not None and row[1] == "NO" and "[]" in row[0]
 
 
+def test_a_returned_payment_request_keeps_why_it_came_back(db):
+    # 043_requests_return.sql (owner, 1 Dec 2026: «عودت درخواست وجه» before approval).
+    add = """INSERT INTO requests.payment_request (fiscal_year, id, number, request_date, requester_id, requester_name, beneficiary_id,
+                 beneficiary_detail_code, beneficiary_name, purpose_group_id, purpose_group_name, purpose, amount, currency, method, priority,
+                 state, recorded_by, returns)
+             VALUES (1405, %s, %s, '2026-12-01', %s, 'الف', %s, '300200', 'ب', %s, 'خرید', 'خرید', 1000, 'IRR', 'Cash', 1, %s, 'test', %s)"""
+    one = '[{"reason": "مبلغ با فاکتور نمی‌خواند", "returnedBy": "approver", "returnedAt": "2026-12-01T10:00:00+00:00"}]'
+    with psycopg.connect(db) as c:
+        c.execute("SET ROLE requests_svc")
+
+        def request(number, state, returns="[]"):
+            c.execute(add, (uuid.uuid4(), number, uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), state, returns))
+
+        request(9001, "Returned", one)
+        request(9002, "Registered", one)  # corrected and waiting for approval again: its history stays (QR3)
+        cols = {r[0] for r in c.execute("""SELECT column_name FROM information_schema.columns
+                                            WHERE table_schema = 'requests' AND table_name = 'payment_request'""")}
+        assert "returns" in cols and "return_reason" not in cols
+        for bad in (
+            lambda: request(9003, "Returned"),           # a returned request has at least one return in its history
+            lambda: request(9004, "Registered", "{}"),   # the history is a list
+            lambda: request(9005, "SentBack"),           # no unknown state
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                with c.transaction():
+                    bad()
+        c.rollback()
+
+
 def test_a_note_receipt_has_its_own_numbers_names_its_notes_and_keeps_its_terms(db):
     # 039_cashflow_note_receipts.sql (owner's report no. 4, item 13, and his form «فرم دریافت سفته» of 16 Nov 2026).
     add = """INSERT INTO cashflow.receipt (fiscal_year, id, kind, number, receipt_date, payer_id, payer_name, payer_detail_code,

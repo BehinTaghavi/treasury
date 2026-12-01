@@ -31,6 +31,7 @@ button:disabled { opacity: .5; cursor: default; }
 .tr-tag.current { background: #e6f4ea; color: #1e5631; }
 .tr-tag.later { background: #fff1d6; color: #7a5200; }
 .tr-tag.cancelled { background: #fdecea; color: #8a1c1c; }
+.tr-tag.returned { background: #fff4e5; color: #9a3412; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .muted { color: #7b8794; }
 .small { font-size: .8rem; }

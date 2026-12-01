@@ -3,6 +3,8 @@
  * Payment requests of a fiscal year. In `approved` mode it is «فهرست درخواست وجه های تایید شده جهت پرداخت»: the requests treasury
  * is to pay, sorted by payment method and then priority (manual), or by priority alone. A person allowed to approve ticks
  * «تایید» (approve); the approval can be taken back while nothing is paid; a request is cancelled («ابطال») with a reason.
+ * Before approval a request may be returned to its requester for correction («عودت», owner 1 Dec 2026) with the reason; the requester
+ * corrects it («اصلاح») and it waits for approval again.
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createApi, formatAmount, searchKey, todayJalali, translate, type Locale } from '@treasury/ui-kit'
@@ -15,6 +17,8 @@ interface Request {
   purpose: string; reference1: string | null; amount: number; currency: string; method: string; priority: number; transferAccount: string | null
   cardNumber: string | null; payFromKind: string | null; payFromId: string | null; dueDate: string | null; hasMainBeneficiaries: boolean
   attachments: number; note: string | null; state: string; recordedBy: string; approvedBy: string | null; cancelReason: string | null; version: number
+  returnReason: string | null; returnedBy: string | null; returnedAt: string | null
+  returns: { reason: string; returnedBy: string; returnedAt: string; correctedBy: string | null; correctedAt: string | null }[] | null
   files: RequestFile[] | null
   paidAmount: number; payments: { key: string; kind: string; reference: string | null; amount: number; date: string; userId: string }[] | null
 }
@@ -81,12 +85,25 @@ async function load() {
 }
 
 const cancel = reactive({ open: false, reason: '' })
-async function change(r: Request, what: 'approve' | 'withdraw-approval' | 'cancel') {
-  const res = await api.post<string>(`/api/requests/payment-requests/${r.id}/${what}`, { version: r.version, reason: what === 'cancel' ? cancel.reason : null })
+/** «عودت درخواست وجه»: the reason box opens under the chosen request. */
+const sendBack = reactive({ open: false, reason: '' })
+/** Choosing another request closes the reason boxes of the one before. */
+function choose(r: Request) {
+  if (selected.value?.id !== r.id) { cancel.open = false; sendBack.open = false }
+  selected.value = r
+}
+function openReturn(r: Request) { choose(r); cancel.open = false; Object.assign(sendBack, { open: true, reason: '' }) }
+const returnedOn = (at: string | null) => (at ? new Date(at).toLocaleDateString(fa.value ? 'fa-IR' : 'en-GB') : '')
+
+async function change(r: Request, what: 'approve' | 'withdraw-approval' | 'return' | 'cancel') {
+  const reason = what === 'cancel' ? cancel.reason : what === 'return' ? sendBack.reason : null
+  const res = await api.post<string>(`/api/requests/payment-requests/${r.id}/${what}`, { version: r.version, reason })
   if (!res.ok) return show('error', translate(res.code, props.locale))
   if (what === 'cancel') Object.assign(cancel, { open: false, reason: '' })
+  if (what === 'return') Object.assign(sendBack, { open: false, reason: '' })
   show('ok', what === 'approve' ? t(`درخواست شمارهٔ ${num(r.number)} تایید شد و به فهرست تایید شده جهت پرداخت رفت.`, `Request no. ${r.number} approved for payment.`)
     : what === 'cancel' ? t(`درخواست شمارهٔ ${num(r.number)} ابطال شد.`, `Request no. ${r.number} cancelled.`)
+    : what === 'return' ? t(`درخواست شمارهٔ ${num(r.number)} برای اصلاح به درخواست‌کننده عودت شد.`, `Request no. ${r.number} returned to the requester for correction.`)
     : t(`تایید درخواست شمارهٔ ${num(r.number)} برداشته شد.`, `Approval of request no. ${r.number} withdrawn.`))
   await load()
 }
@@ -124,7 +141,7 @@ onMounted(async () => { await L.load(); await load() })
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in shown" :key="r.id" :class="['clickable', { cancelled: r.state === 'Cancelled', selected: selected?.id === r.id }]" @click="selected = r">
+          <tr v-for="r in shown" :key="r.id" :class="['clickable', { cancelled: r.state === 'Cancelled', selected: selected?.id === r.id }]" @click="choose(r)">
             <td class="num">{{ num(r.number) }}</td>
             <td class="num">{{ r.date }}</td>
             <td>{{ r.requesterName }}</td>
@@ -134,10 +151,11 @@ onMounted(async () => { await L.load(); await load() })
             <td class="num">{{ money(r.amount) }} <span v-if="r.currency !== 'IRR'">{{ r.currency }}</span>
               <div v-if="r.paidAmount && r.state !== 'Paid'" class="muted small">{{ t(`پرداخت‌شده ${money(r.paidAmount)} – مانده ${money(r.amount - r.paidAmount)}`, `paid ${money(r.paidAmount)} – left ${money(r.amount - r.paidAmount)}`) }}</div></td>
             <td class="num">{{ num(r.priority) }}</td>
-            <td><span :class="['tr-tag', r.state === 'Approved' ? 'current' : r.state === 'Cancelled' ? 'cancelled' : '']">{{ stateName(r.state) }}</span></td>
+            <td><span :class="['tr-tag', r.state === 'Approved' ? 'current' : r.state === 'Cancelled' ? 'cancelled' : r.state === 'Returned' ? 'returned' : '']">{{ stateName(r.state) }}</span></td>
             <td class="tr-actions" @click.stop>
-              <button v-if="r.state === 'Registered'" type="button" class="tr-link" @click="emit('edit', r.id)">{{ t('اصلاح', 'Correct') }}</button>
+              <button v-if="r.state === 'Registered' || r.state === 'Returned'" type="button" class="tr-link" @click="emit('edit', r.id)">{{ t('اصلاح', 'Correct') }}</button>
               <button v-if="r.state === 'Registered'" type="button" class="tr-link" @click="change(r, 'approve')">{{ t('تایید', 'Approve') }}</button>
+              <button v-if="r.state === 'Registered'" type="button" class="tr-link" @click="openReturn(r)">{{ t('عودت', 'Return') }}</button>
               <button v-if="r.state === 'Approved' && !r.paidAmount" type="button" class="tr-link" @click="change(r, 'withdraw-approval')">{{ t('برداشتن تایید', 'Withdraw approval') }}</button>
             </td>
           </tr>
@@ -180,8 +198,31 @@ onMounted(async () => { await L.load(); await load() })
         </ul>
         <span>{{ t(`جمع پرداخت ${money(selected.paidAmount)} – مانده ${money(selected.amount - selected.paidAmount)}`, `Paid ${money(selected.paidAmount)} – left ${money(selected.amount - selected.paidAmount)}`) }}</span>
       </div>
+      <p v-if="selected.state === 'Returned'" class="tr-msg error">
+        {{ t('عودت شده برای اصلاح', 'Returned for correction') }}: {{ selected.returnReason }}
+        <span class="small">({{ selected.returnedBy }}<template v-if="selected.returnedAt"> – <span class="num">{{ returnedOn(selected.returnedAt) }}</span></template>)</span>
+      </p>
+      <!-- The whole history of returns (owner's answer to QR3, 1 Dec 2026). -->
+      <div v-if="selected.returns?.length" class="small">
+        <strong>{{ t('سابقهٔ عودت‌ها', 'Returns') }}</strong>
+        <ol>
+          <li v-for="(x, i) in selected.returns" :key="i">
+            <span class="num">{{ returnedOn(x.returnedAt) }}</span> – {{ t('عودت توسط', 'returned by') }} {{ x.returnedBy }}: {{ x.reason }}
+            <template v-if="x.correctedAt"> – {{ t('اصلاح توسط', 'corrected by') }} {{ x.correctedBy }} (<span class="num">{{ returnedOn(x.correctedAt) }}</span>)</template>
+            <span v-else class="muted"> – {{ t('در انتظار اصلاح', 'waiting for correction') }}</span>
+          </li>
+        </ol>
+      </div>
       <p v-if="selected.cancelReason" class="tr-msg error">{{ t('علت ابطال', 'Reason') }}: {{ selected.cancelReason }}</p>
-      <div v-if="(selected.state === 'Registered' || selected.state === 'Approved') && !selected.paidAmount" class="tr-buttons">
+      <div v-if="selected.state === 'Registered' && !cancel.open" class="tr-buttons">
+        <button v-if="!sendBack.open" type="button" class="tr-secondary" @click="openReturn(selected)">{{ t('عودت به درخواست‌کننده', 'Return to requester') }}</button>
+        <template v-else>
+          <label style="flex: 1; min-width: 14rem">{{ t('علت عودت (برای اصلاح)', 'Reason (what to correct)') }} <input v-model="sendBack.reason" maxlength="300" /></label>
+          <button type="button" @click="change(selected, 'return')">{{ t('تایید عودت', 'Confirm') }}</button>
+          <button type="button" class="tr-secondary" @click="sendBack.open = false">{{ t('انصراف', 'Back') }}</button>
+        </template>
+      </div>
+      <div v-if="(selected.state === 'Registered' || selected.state === 'Returned' || selected.state === 'Approved') && !selected.paidAmount && !sendBack.open" class="tr-buttons">
         <button v-if="!cancel.open" type="button" class="tr-secondary" @click="cancel.open = true">{{ t('ابطال درخواست', 'Cancel request') }}</button>
         <template v-else>
           <label style="flex: 1">{{ t('علت ابطال', 'Reason') }} <input v-model="cancel.reason" /></label>
