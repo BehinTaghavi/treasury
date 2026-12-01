@@ -149,6 +149,14 @@ public sealed class HttpReceiptReferenceLookup(HttpClient http) : IReceiptRefere
                 p.Mobile ?? (p.Phone is null ? null : string.Join('-', new[] { p.PhoneAreaCode, p.Phone }.Where(x => !string.IsNullOrWhiteSpace(x))))))
             .FirstOrDefault();
 
+    private sealed record PartyBank(string DetailCode, bool IsBeneficiary, Guid? BankId, string? AccountNumber, string? Sheba);
+
+    public async Task<Treasury.Cashflow.Domain.Payments.BeneficiaryBankFact?> BeneficiaryBankAsync(string detailCode, CancellationToken cancellationToken) =>
+        (await ServiceHttp.GetAsync<PartyBank[]>(http, "api/reference/beneficiaries?includeInactive=true", "Reference.Unavailable", cancellationToken).ConfigureAwait(false) ?? [])
+            .Where(p => p.DetailCode == detailCode && p.IsBeneficiary)
+            .Select(p => new Treasury.Cashflow.Domain.Payments.BeneficiaryBankFact(p.BankId is not null, !string.IsNullOrWhiteSpace(p.AccountNumber), !string.IsNullOrWhiteSpace(p.Sheba)))
+            .FirstOrDefault();
+
     private sealed record OperationHolder(Guid Id, string FullName, string? Position);
 
     /// <summary>reference-svc lists the active holders of the operation in the order of their roles, with what is printed over the signature.</summary>

@@ -52,8 +52,11 @@ public sealed class FakeAccounts : IPayFromLookup
     public static readonly Guid OtherBank = Guid.NewGuid();
     public static readonly Guid DollarBank = Guid.NewGuid();
 
+    /// <summary>The company's bank card on <see cref="Bank"/> (card to card, report no. 3 on the cloud treasury, item 5).</summary>
+    public const string CompanyCard = "5022291234567897";
+
     public Task<PayFromFact?> BankAccountAsync(Guid id, CancellationToken cancellationToken) =>
-        Task.FromResult(id == Bank ? new PayFromFact(PayFromKind.BankAccount, id, "0202-3572", "IRR", true)
+        Task.FromResult(id == Bank ? new PayFromFact(PayFromKind.BankAccount, id, "0202-3572", "IRR", true, [CompanyCard])
             : id == OtherBank ? new PayFromFact(PayFromKind.BankAccount, id, "0303-9911", "IRR", true)
             : id == DollarBank ? new PayFromFact(PayFromKind.BankAccount, id, "USD-1", "USD", true) : null);
 

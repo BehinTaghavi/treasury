@@ -7,7 +7,11 @@ import type { TreasuryApi } from '@treasury/ui-kit'
 export interface Entry { id: string; name: string; code?: string | null; isActive?: boolean }
 export interface Requester { id: string; number: number; fullName: string; departmentId: string | null; costCenterCode: string; isActive: boolean; personDetailCode: string | null }
 /** An entry of «ذینفعان / متعهدین / ضامنین»; only the group «ذینفعان» is paid (owner, 19 Nov 2026). */
-export interface Beneficiary { id: string; detailCode: string; legalName: string; sheba: string | null; isActive: boolean; isBeneficiary?: boolean }
+/** Bank details are optional (report no. 3 on the cloud treasury, item 3); the card is the beneficiary's own (item 6). */
+export interface Beneficiary {
+  id: string; detailCode: string; legalName: string; sheba: string | null; isActive: boolean; isBeneficiary?: boolean
+  bankId?: string | null; accountNumber?: string | null; cardNumber?: string | null
+}
 /** A received cheque that may be transferred: in the cash desk with the status «ثبت صیادی شد» (cashflow-svc). */
 export interface TransferableCheque {
   id: string; kind: string; number: string | null; bankName: string | null; amount: number; currency: string; dueDate: string | null; counterparty: string
@@ -17,7 +21,11 @@ export interface PurposeGroup { id: string; number: number; direction: 'Receipt'
 export interface Purpose { id: string; groupId: string; name: string; isActive: boolean }
 export interface Department { id: string; number: number; name: string; isActive: boolean }
 export interface CashDesk { id: string; name: string; currencyCode: string; isActive: boolean }
-export interface BankAccount { id: string; accountNumber: string; bankId: string; branchName: string | null; currencyCode: string; isActive: boolean }
+export interface BankAccount {
+  id: string; accountNumber: string; bankId: string; branchName: string | null; currencyCode: string; isActive: boolean
+  /** The company's bank cards on this account (card to card is paid from one of them). */
+  cards?: { number: string; holderName?: string | null }[] | null
+}
 
 export function useLookups(api: TreasuryApi) {
   const requesters = ref<Requester[]>([])
@@ -69,10 +77,26 @@ export const methods: { value: string; fa: string; en: string }[] = [
   { value: 'GuaranteeNote', fa: 'سفته تضمینی (انتظامی)', en: 'Guarantee note' },
   { value: 'Transfer', fa: 'نقل و انتقال (بین بانکی)', en: 'Bank transfer' },
   { value: 'CardToCard', fa: 'کارت به کارت', en: 'Card to card' },
+  // Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 4: two more under «کارت به کارت».
+  { value: 'BankToCard', fa: 'بانک به کارت', en: 'Bank to card' },
+  { value: 'CashDeskToCard', fa: 'صندوق به کارت', en: 'Cash desk to card' },
   // Owner, 19 Nov 2026: a received cheque registered in Sayad is handed on to the beneficiary.
   { value: 'ChequeTransfer', fa: 'ثبت انتقال (خرج چک)', en: 'Cheque transfer (endorsement)' },
   // Owner, 21 Nov 2026 (answer to Q82): every transfer between the company's own bank accounts needs a request and its approval.
   { value: 'OwnAccountTransfer', fa: 'نقل و انتقال بین بانک‌های شرکت', en: "Transfer between the company's accounts" },
+]
+
+/** The methods paid to the beneficiary's bank card (report no. 3, item 5). */
+export const CARD_METHODS = ['CardToCard', 'BankToCard', 'CashDeskToCard']
+/** The methods paid from a cash desk. */
+export const DESK_METHODS = ['Cash', 'CashDeskToCard']
+
+/** How a «نقل و انتقال (بین بانکی)» is sent (report no. 3, item 5); Paya, Satna and Pol go to a Sheba. */
+export const transferKinds: { value: string; fa: string; en: string }[] = [
+  { value: 'Paya', fa: 'پایا', en: 'Paya' },
+  { value: 'Satna', fa: 'ساتنا', en: 'Satna' },
+  { value: 'Pol', fa: 'پل', en: 'Pol' },
+  { value: 'Internal', fa: 'انتقال داخلی همان بانک', en: 'Internal transfer (same bank)' },
 ]
 
 /** The payment method of a request that moves money between two bank accounts of the company (no beneficiary, no purpose group). */

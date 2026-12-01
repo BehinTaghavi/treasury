@@ -83,7 +83,9 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value)]) })
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in shown" :key="r.id" :class="['clickable', { selected: selected?.id === r.id }]" @click="selected = r">
+          <!-- Owner's report no. 3 on the cloud treasury, item 1: a double click opens the form that pays the request. -->
+          <tr v-for="r in shown" :key="r.id" :class="['clickable', { selected: selected?.id === r.id }]" :title="t('دوبار کلیک: باز کردن فرم پرداخت', 'Double click: open the payment form')"
+              @click="selected = r" @dblclick="kindOf(r.method) && pay(r)">
             <td class="num">{{ num(r.number) }}</td><td class="num">{{ r.date }}</td><td>{{ r.requesterName }}</td><td>{{ r.beneficiaryName }}</td>
             <td><span class="tr-tag">{{ method(r.method) }}</span></td><td class="small">{{ r.purpose }}</td>
             <td class="num">{{ money(r.amount) }}</td><td class="num"><strong>{{ money(remainingOf(r)) }}</strong></td><td>{{ r.currency }}</td>

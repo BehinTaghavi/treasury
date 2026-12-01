@@ -225,6 +225,19 @@ public sealed class Requester : AggregateRoot<Guid>
         Raise(new RequesterDeleted(Id));
     }
 
+    /// <summary>
+    /// Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 12: a requester is not defined twice — another requester with the
+    /// same تفصیل is refused (requesters saved before 30 Nov 2026 without a تفصیل are not compared).
+    /// </summary>
+    public void CheckNotDuplicateOf(IEnumerable<Requester> others)
+    {
+        ArgumentNullException.ThrowIfNull(others);
+        if (PersonDetailCode is { } code && others.FirstOrDefault(o => o.Id != Id && o.PersonDetailCode == code) is { } other)
+        {
+            throw new DomainException("Requester.PersonTaken", $"تفصیل {code} is already requester number {other.Number}.");
+        }
+    }
+
     public static Requester Restore(
         Guid id, int number, string fullName, Guid? departmentId, string costCenterCode, bool isActive, bool isInUse, long version, string? personDetailCode = null)
     {
@@ -267,7 +280,9 @@ public sealed record RequesterChanged(Guid RequesterId, int Number, string FullN
 public sealed record RequesterDeleted(Guid RequesterId) : DomainEvent;
 
 /// <summary>The bank details of a beneficiary as typed on the form.</summary>
-public sealed record BeneficiaryBank(Guid? BankId, string? BranchName, string? AccountNumber, string? Sheba);
+/// <param name="CardNumber">The beneficiary's bank card (16 digits with the Luhn check digit), paid card to card, bank to card or cash desk
+/// to card (owner's report no. 3 on the cloud treasury, 30 Nov 2026, item 6: «ذینفع میتواند بجای حساب بانکی کارت بانک داشته باشد»).</param>
+public sealed record BeneficiaryBank(Guid? BankId, string? BranchName, string? AccountNumber, string? Sheba, string? CardNumber = null);
 
 /// <summary>Real person (شخص حقیقی) or legal person (شخص حقوقی, a company or organisation).</summary>
 public enum BeneficiaryKind
@@ -368,7 +383,6 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
         var c = CheckContact(v.Phone, contact);
         var groups = CheckRoles(roles);
         var checkedIdentity = CheckIdentity(identity);
-        CheckBankOfBeneficiary(groups, v.Bank);
         var b = new Beneficiary(id, v.Code, v.Name, v.Bank, v.Phone, checkedIdentity, groups, c.Mobile, c.AreaCode);
         b.Raise(BeneficiaryChanged.From(b));
         return b;
@@ -383,7 +397,6 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
         // A payment request names it as its beneficiary: it stays one (it may gain the other groups).
         Rules.Require(!IsInUse || !Is(PartyRoles.Beneficiary) || (groups & PartyRoles.Beneficiary) != 0, "Beneficiary.RoleInUse",
             "Payment requests name this entry as their beneficiary; it stays a beneficiary.");
-        CheckBankOfBeneficiary(groups, v.Bank);
         var c = contact is null ? (AreaCode: v.Phone is null ? null : PhoneAreaCode, Mobile) : CheckContact(v.Phone, contact);
         if (v == (DetailCode, LegalName, Bank, Phone) && id == Identity && groups == Roles && c == (PhoneAreaCode, Mobile))
         {
@@ -513,24 +526,57 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
         return new BeneficiaryIdentity(kind, id, address, postal);
     }
 
-    /// <summary>
-    /// Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 8: «در منو ذینفعان ورود اطلاعات کد ملی/شناسه ملی، نام بانک، شعبه،
-    /// شماره حساب بانکی، شماره شبا الزامی است». The national code or ID is required of every entry (<see cref="CheckIdentity"/>); the bank
-    /// details are required of an entry ticked «ذینفع», who is paid. An obligor or guarantor only (named on promissory notes) is not paid,
-    /// so these stay optional for them.
-    /// </summary>
-    private static void CheckBankOfBeneficiary(PartyRoles roles, BeneficiaryBank bank)
+    /// <summary>Bank card: 16 digits with the Luhn check digit (as the company's cards in accounts-svc).</summary>
+    public static bool IsCardNumber(string digits)
     {
-        if ((roles & PartyRoles.Beneficiary) == 0)
+        if (digits.Length != 16 || !digits.All(char.IsAsciiDigit))
         {
-            return;
+            return false;
         }
 
-        Rules.Require(bank.BankId is not null, "Beneficiary.BankRequired", "Choose the beneficiary's bank.");
-        Rules.Require(bank.BranchName is not null, "Beneficiary.BranchRequired", "Enter the beneficiary's branch.");
-        Rules.Require(bank.AccountNumber is not null, "Beneficiary.AccountNumberRequired", "Enter the beneficiary's account number.");
-        Rules.Require(bank.Sheba is not null, "Beneficiary.ShebaRequired", "Enter the beneficiary's Sheba number.");
+        var sum = 0;
+        for (var i = 0; i < 16; i++)
+        {
+            var d = digits[15 - i] - '0';
+            if (i % 2 == 1)
+            {
+                d = d * 2 > 9 ? (d * 2) - 9 : d * 2;
+            }
+
+            sum += d;
+        }
+
+        return sum % 10 == 0;
     }
+
+    /// <summary>
+    /// Owner's report no. 3 on the cloud treasury (30 Nov 2026), items 8 and 12: «کد های ملی، شناسه ملی، شماره حساب بانکی، شماره شبا، کد
+    /// پستی تکراری نباید ... وجود داشته باشد» and «امکان تعریف ذینفعان / متعهدین / ضامنین ... بصورت تکراری نباید فراهم باشد». One person is
+    /// one entry: another entry with the same national code or ID, the same account number at the same bank, the same Sheba or the same card
+    /// is refused (the تفصیل itself is checked by the use case, Beneficiary.DetailTaken). The postal code may repeat (owner's answer to
+    /// QK3, 1 Dec 2026: «موضوع تکرار کدپستی منتفی است. میتواند تکرار شود» — two people at one address share it). An account number is
+    /// compared within its bank: two banks may give the same number to different people. Entries saved before this rule are not changed;
+    /// the rule applies when one of them is saved again.
+    /// </summary>
+    public void CheckNotDuplicateOf(IEnumerable<Beneficiary> others)
+    {
+        ArgumentNullException.ThrowIfNull(others);
+        foreach (var other in others.Where(o => o.Id != Id))
+        {
+            Rules.Require(!Same(Identity?.NationalId, other.Identity?.NationalId), "Beneficiary.NationalIdTaken",
+                $"'{other.LegalName}' already has this national code or ID.");
+            Rules.Require(!(Bank.BankId == other.Bank.BankId && Same(AccountKey(Bank.AccountNumber), AccountKey(other.Bank.AccountNumber))), "Beneficiary.AccountNumberTaken",
+                $"'{other.LegalName}' already has this account number at this bank.");
+            Rules.Require(!Same(Bank.Sheba, other.Bank.Sheba), "Beneficiary.ShebaTaken", $"'{other.LegalName}' already has this Sheba number.");
+            Rules.Require(!Same(Bank.CardNumber, other.Bank.CardNumber), "Beneficiary.CardNumberTaken", $"'{other.LegalName}' already has this card number.");
+        }
+
+        static bool Same(string? a, string? b) => !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.Ordinal);
+
+        static string? AccountKey(string? account) => account is null ? null : new string(PersianText.Key(account).Where(char.IsAsciiDigit).ToArray()).TrimStart('0');
+    }
+
+    private static string Digits(string text) => new(PersianText.Key(text).Where(char.IsAsciiDigit).ToArray());
 
     private static PartyRoles CheckRoles(PartyRoles roles)
     {
@@ -589,10 +635,12 @@ public sealed partial class Beneficiary : AggregateRoot<Guid>
 
         var bankIdOrNull = form.BankId is { } b && b != Guid.Empty ? b : (Guid?)null;
         Rules.Require(account is null || bankIdOrNull is not null, "Beneficiary.BankRequired", "Choose the beneficiary's bank.");
+        var card = Rules.Optional(form.CardNumber) is { } typedCard ? Digits(typedCard) : null;
+        Rules.Require(card is null || IsCardNumber(card), "Beneficiary.CardNumberInvalid", "A bank card number has 16 digits and a valid check digit.");
 
         var phoneText = Rules.Optional(phone);
         Rules.Require(phoneText is null || PhonePattern().IsMatch(PersianText.Key(phoneText)), "Beneficiary.PhoneInvalid", "A phone number has 6 to 15 digits.");
-        return (code, name, new BeneficiaryBank(bankIdOrNull, Rules.Optional(form.BranchName), account, sheba), phoneText);
+        return (code, name, new BeneficiaryBank(bankIdOrNull, Rules.Optional(form.BranchName), account, sheba, card), phoneText);
     }
 
     private void SetActive(bool active)

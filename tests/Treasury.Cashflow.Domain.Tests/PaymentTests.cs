@@ -150,6 +150,86 @@ public sealed class PaymentTests
         Assert.Equal(1_000m, Pay(Header(Request("Cash"), last: "1405/09/05")).Total);
     }
 
+    // Owner's report no. 3 on the cloud treasury (30 Nov 2026), items 4 and 5: «بانک به کارت» is paid on a transfer sheet from any bank
+    // account to the beneficiary's card; «صندوق به کارت» on a cash sheet, with the card and the bank's tracking number.
+    [Fact]
+    public void Bank_to_card_is_a_transfer_sheet_and_cash_desk_to_card_a_cash_sheet_cloud_report_3_items_4_5()
+    {
+        Assert.Equal(PaymentKind.Transfer, PaymentMethods.KindFor("BankToCard"));
+        Assert.Equal(PaymentKind.Cash, PaymentMethods.KindFor("CashDeskToCard"));
+
+        var bank = Payment.RecordTransfer(Guid.NewGuid(), 1, Header(Request("BankToCard")), Mellat with { HasCards = false }, Money.Rials(5_000_000),
+            new TransferDetails(TransferMethod.BankToCard, "887766", "6037-9912-3456-7890"), User, TickedAt);
+        Assert.Equal((TransferMethod.BankToCard, "6037991234567890"), (bank.Transfer!.Method, bank.Transfer.Destination));
+        Assert.StartsWith("بانک به کارت – پیگیری 887766", PaymentVouchers.TransferName(bank), StringComparison.Ordinal);
+        Assert.Equal("Payment.TransferMethodMismatch", Code(() => Payment.RecordTransfer(Guid.NewGuid(), 1, Header(Request("BankToCard")), Mellat, Money.Rials(1),
+            new TransferDetails(TransferMethod.CardToCard, "1", "6037991234567890"), User, TickedAt)));
+        Assert.Equal("Payment.TransferMethodMismatch", Code(() => Payment.RecordTransfer(Guid.NewGuid(), 1, Header(Request("CardToCard")), Mellat, Money.Rials(1),
+            new TransferDetails(TransferMethod.BankToCard, "1", "6037991234567890"), User, TickedAt)));
+
+        var desk = Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("CashDeskToCard")), Desk, Money.Rials(2_000_000), User, TickedAt,
+            cardDeposit: new TransferDetails(TransferMethod.CashDeskToCard, " 5544 ", "6037991234567890"));
+        Assert.Equal((PaymentKind.Cash, TransferMethod.CashDeskToCard, "5544", "6037991234567890"), (desk.Kind, desk.Transfer!.Method, desk.Transfer.TrackingNumber, desk.Transfer.Destination));
+        Assert.Equal("Payment.DestinationRequired", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("CashDeskToCard")), Desk, Money.Rials(1), User, TickedAt)));
+        Assert.Equal("Payment.TrackingNumberRequired", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("CashDeskToCard")), Desk, Money.Rials(1), User, TickedAt,
+            cardDeposit: new TransferDetails(TransferMethod.CashDeskToCard, "", "6037991234567890"))));
+        Assert.Equal("Payment.DestinationInvalid", Code(() => Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("CashDeskToCard")), Desk, Money.Rials(1), User, TickedAt,
+            cardDeposit: new TransferDetails(TransferMethod.CashDeskToCard, "1", "6037"))));
+        // An ordinary cash payment keeps no card.
+        Assert.Null(Payment.RecordCash(Guid.NewGuid(), 1, Header(Request("Cash")), Desk, Money.Rials(1), User, TickedAt,
+            cardDeposit: new TransferDetails(TransferMethod.CashDeskToCard, "1", "6037991234567890")).Transfer);
+    }
+
+    // Owner's answer to QK2 (1 Dec 2026): several cheques — post-dated with different due dates, or current — from one or more accounts,
+    // issued the same day, «که جمع آن برابر درخواست است».
+    [Fact]
+    public void The_cheques_of_a_sheet_make_exactly_what_remains_of_the_request_answer_to_QK2()
+    {
+        var id = Guid.NewGuid();
+        var later = Cheque(id, InstrumentKind.PostDatedCheque, 40_000_000, due: "1405/11/01", number: "000102");
+        var latest = Cheque(id, InstrumentKind.PostDatedCheque, 60_000_000, due: "1405/12/01", number: "000103");
+        Assert.Equal(100_000_000m, Payment.RecordCheques(id, 1, Header(Request("PostDatedCheque")), [later, latest], User, TickedAt).Total);
+        Assert.Equal("Payment.ChequesNotEqualRequest", Code(() => Payment.RecordCheques(id, 1, Header(Request("PostDatedCheque")), [later], User, TickedAt)));
+        // After a cancelled cheque gave its amount back (QE12), the new sheet makes what remains.
+        Assert.Equal(40_000_000m, Payment.RecordCheques(id, 1, Header(Request("PostDatedCheque", paid: 60_000_000)), [later], User, TickedAt).Total);
+    }
+
+    // Owner, 1 Dec 2026: «چکهای تاریخ روز چکهایی هستند که از تاریخ کامپیوتر در زمان صدور بعلاوه یک روز بزرگتر نیستند».
+    [Fact]
+    public void A_current_cheque_is_due_today_or_tomorrow_a_post_dated_one_after_tomorrow_owner_1_dec()
+    {
+        static FiscalDate D(string s) => FiscalDate.ParseJalali(s);
+        var today = D("1405/09/10");
+        string Code(InstrumentKind k, string? due, string issue = "1405/09/10") =>
+            Assert.Throws<DomainException>(() => IssuedChequeDates.DueOf(k, due is null ? null : D(due), D(issue), today)).Code;
+
+        Assert.Equal(D("1405/09/10"), IssuedChequeDates.DueOf(InstrumentKind.OrdinaryCheque, null, today, today));
+        Assert.Equal(D("1405/09/11"), IssuedChequeDates.DueOf(InstrumentKind.OrdinaryCheque, D("1405/09/11"), today, today));
+        // A sheet dated a few days back: its current cheque is due on its date, or up to tomorrow.
+        Assert.Equal(D("1405/09/08"), IssuedChequeDates.DueOf(InstrumentKind.OrdinaryCheque, null, D("1405/09/08"), today));
+        Assert.Equal("Payment.CurrentChequeDueDate", Code(InstrumentKind.OrdinaryCheque, "1405/09/12"));
+        Assert.Equal("Payment.CurrentChequeDueDate", Code(InstrumentKind.OrdinaryCheque, "1405/09/09"));
+
+        Assert.Equal(D("1405/09/12"), IssuedChequeDates.DueOf(InstrumentKind.PostDatedCheque, D("1405/09/12"), today, today));
+        Assert.Equal("Payment.PostDatedDueDate", Code(InstrumentKind.PostDatedCheque, "1405/09/11"));
+        Assert.Equal("Payment.PostDatedDueDate", Code(InstrumentKind.PostDatedCheque, null));
+        Assert.Null(IssuedChequeDates.DueOf(InstrumentKind.GuaranteeCheque, D("1405/09/20"), today, today));
+    }
+
+    // Report no. 3, item 3: the bank details of a beneficiary are optional in Basic Information and asked for when cheques are issued.
+    [Fact]
+    public void Cheques_are_issued_once_the_beneficiary_has_bank_account_number_and_sheba_cloud_report_3_item_3()
+    {
+        var id = Guid.NewGuid();
+        Payment Pay(BeneficiaryBankFact? bank) => Payment.RecordCheques(id, 1, Header(Request("CurrentCheque", amount: 60_000_000)), [Cheque(id)], User, TickedAt,
+            beneficiaryBank: bank);
+        Assert.Equal("Payment.BeneficiaryBankMissing", Code(() => Pay(new(true, true, false))));
+        Assert.Equal("Payment.BeneficiaryBankMissing", Code(() => Pay(new(false, true, true))));
+        Assert.Equal("Payment.BeneficiaryBankMissing", Code(() => Pay(new(true, false, true))));
+        Assert.Equal(60_000_000m, Pay(new(true, true, true)).Total);
+        Assert.Equal(60_000_000m, Pay(null).Total); // not known: not checked
+    }
+
     [Fact]
     public void Several_cheques_from_several_accounts_pay_one_request_current_to_the_bank_post_dated_to_notes_payable_owner_table()
     {

@@ -91,6 +91,21 @@ watch(tab, () => { viewAt.value = null; void loadRecords() }, { immediate: true 
 watch([savedCount, () => props.fiscalYear], () => { void loadRecords() })
 const editing = ref<SavedReceipt | null>(null)
 const notice = ref<{ kind: 'error' | 'ok'; text: string } | null>(null)
+/**
+ * Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 1: a double click on a row of a receipts list shows that receipt on the
+ * screen of its kind, read-only as the arrows show it (its «ویرایش», print and cancellation are there).
+ */
+async function viewReceipt(id: string) {
+  const r = await api.get<SavedReceipt>(`/api/cashflow/receipts/${id}`)
+  if (!r.ok) return void (notice.value = { kind: 'error', text: translate(r.code, props.locale) })
+  if (!formTabs.includes(r.value.kind)) return
+  if (tab.value !== r.value.kind) openTab(r.value.kind as Tab)
+  editing.value = null
+  await loadRecords()
+  const i = records.value.findIndex(x => x.id === id)
+  viewAt.value = i < 0 ? null : i
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
 async function startEdit(id: string) {
   notice.value = null
   const r = await api.get<SavedReceipt>(`/api/cashflow/receipts/${id}`)
@@ -184,7 +199,7 @@ const helpOpen = ref(false)
       <TransferChequeReceive v-else-if="tab === 'transferCheque'" :key="'transferCheque' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear"
                              @changed="stepRecorded" @steps="openTab('collection')" />
       <ElectronicTransfer v-else-if="tab === 'electronicTransfer'" :key="'electronicTransfer' + locale" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" />
-      <ReceiptList v-else-if="tab === 'list'" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" @edit="startEdit" @print="printReceipt" />
+      <ReceiptList v-else-if="tab === 'list'" :api-base="apiBase" :locale="locale" :token="token" :fiscal-year="fiscalYear" @edit="startEdit" @print="printReceipt" @open="viewReceipt" />
       <ReceiptList v-else-if="viewing && !editing" :key="'view' + viewing.id + locale" :view-id="viewing.id" :api-base="apiBase" :locale="locale" :token="token"
                    :fiscal-year="fiscalYear" @edit="startEdit" @print="printReceipt" />
       <NoteReceiptForm v-else-if="tab === 'Notes'" :key="'notes' + locale + (editing?.id ?? '')" :api-base="apiBase" :locale="locale" :token="token" :edit="editing ?? undefined"
@@ -192,7 +207,7 @@ const helpOpen = ref(false)
       <ReceiptForm v-else :key="tab + locale + (editing?.id ?? '')" :kind="tab" :api-base="apiBase" :locale="locale" :token="token" :edit="editing ?? undefined"
                    @saved="editing ? editSaved() : savedCount++" @cancelled="editing = null" @print="printReceipt" />
       <ReceiptsPanel v-if="tab !== 'list' && !isTransfer" :key="'panel' + panelKind + locale" :kind="panelKind" :api-base="apiBase" :locale="locale" :token="token"
-                     :fiscal-year="fiscalYear" :refresh-key="savedCount" :editing-id="editing?.id" @edit="startEdit" @deleted="receiptDeleted" @print="printReceipt" />
+                     :fiscal-year="fiscalYear" :refresh-key="savedCount" :editing-id="editing?.id" @edit="startEdit" @deleted="receiptDeleted" @print="printReceipt" @open="viewReceipt" />
       <!-- report no. 6, item 21: the printed receipt of the saved receipt chosen with «چاپ رسید» -->
       <ReceiptPrint v-if="printId" :key="printId + printRun" :receipt-id="printId" :api-base="apiBase" :locale="locale" :token="token" @close="printId = ''" />
     </template>

@@ -169,32 +169,77 @@ public sealed class OrganizationTests
 
     private static readonly CatalogueItem Mellat = CatalogueItem.Add(Guid.NewGuid(), CatalogueKind.Bank, "بانک ملت");
 
-    /// <summary>Bank details of a beneficiary, all filled in (required since report no. 2 on the cloud treasury, item 8).</summary>
+    /// <summary>Bank details of a beneficiary, all filled in (optional since report no. 3 on the cloud treasury, item 3).</summary>
     private static BeneficiaryBank FullBank(string? sheba = null) => new(Mellat.Id, "شعبه بازار", "0101-55", sheba ?? "IR460120000000003123456789");
 
     private static Beneficiary Party(string code = "111078", PartyRoles roles = PartyRoles.Beneficiary, BeneficiaryContact? contact = null, string? phone = null, string? sheba = null) =>
         Beneficiary.Register(Guid.NewGuid(), code, Facts.GetValueOrDefault(code), null, FullBank(sheba), Mellat, phone, Person, roles, contact);
 
-    // Owner's report no. 2 on the cloud treasury (29 Nov 2026), item 8: national code or ID, bank, branch, account number and Sheba are
-    // required of a beneficiary; an obligor or guarantor only (not paid) may leave the bank details empty.
+    // Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 3: «تکمیل فیلد های نام بانک، شماره شبا و شماره حساب بانکی اجباری
+    // نباشد» — they are asked for when the payment needs them (report no. 2, item 8 had made them required of a beneficiary). The national
+    // code or ID stays required.
     [Fact]
-    public void A_beneficiary_needs_bank_branch_account_number_and_sheba_cloud_report_2_item_8()
+    public void A_beneficiary_may_be_saved_without_bank_details_cloud_report_3_item_3()
     {
         var detail = Facts["111078"];
-        string Missing(BeneficiaryBank bank) => Code(() => Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, bank, bank.BankId is null ? null : Mellat, null, Person));
-        Assert.Equal("Beneficiary.BankRequired", Missing(FullBank() with { BankId = null, AccountNumber = null }));
-        Assert.Equal("Beneficiary.BranchRequired", Missing(FullBank() with { BranchName = " " }));
-        Assert.Equal("Beneficiary.AccountNumberRequired", Missing(FullBank() with { AccountNumber = null }));
-        Assert.Equal("Beneficiary.ShebaRequired", Missing(FullBank() with { Sheba = "" }));
+        var b = Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, new(null, null, null, null), null, null, Person);
+        Assert.True(b.Is(PartyRoles.Beneficiary));
+        Assert.Equal(new BeneficiaryBank(null, null, null, null), b.Bank);
         Assert.Equal("Beneficiary.NationalCodeRequired",
             Code(() => Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, FullBank(), Mellat, null, null)));
-        var guarantor = Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, new(null, null, null, null), null, null, Person, PartyRoles.Guarantor);
-        Assert.Null(guarantor.Bank.BankId);
-        // A guarantor who becomes a beneficiary gives the bank details then.
+        // An account number still names its bank.
         Assert.Equal("Beneficiary.BankRequired",
-            Code(() => guarantor.Edit("111078", detail, null, guarantor.Bank, null, null, Person, PartyRoles.Guarantor | PartyRoles.Beneficiary)));
-        guarantor.Edit("111078", detail, null, FullBank(), Mellat, null, Person, PartyRoles.Guarantor | PartyRoles.Beneficiary);
-        Assert.True(guarantor.Is(PartyRoles.Beneficiary));
+            Code(() => Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, new(null, null, "0101-55", null), null, null, Person)));
+        b.Edit("111078", detail, null, FullBank(), Mellat, null, Person);
+        Assert.Equal("0101-55", b.Bank.AccountNumber);
+    }
+
+    // Item 6: «در اطلاعات پایه ذینفع لازم است محلی برای ثبت شماره کارت ذینفع پیش بینی و اضافه شود (۱۶ رقم)».
+    [Fact]
+    public void A_beneficiary_may_have_a_bank_card_of_16_digits_with_its_check_digit_cloud_report_3_item_6()
+    {
+        var detail = Facts["111078"];
+        Beneficiary WithCard(string card) => Beneficiary.Register(Guid.NewGuid(), "111078", detail, null, new(null, null, null, null, card), null, null, Person);
+        Assert.Equal("6037991234567893", WithCard("۶۰۳۷-۹۹۱۲-۳۴۵۶-۷۸۹۳").Bank.CardNumber);
+        Assert.Equal("Beneficiary.CardNumberInvalid", Code(() => WithCard("6037991234567890"))); // wrong check digit
+        Assert.Equal("Beneficiary.CardNumberInvalid", Code(() => WithCard("603799123456789"))); // 15 digits
+        Assert.Null(WithCard(" ").Bank.CardNumber);
+    }
+
+    // Items 8 and 12: «کد های ملی، شناسه ملی، شماره حساب بانکی، شماره شبا، کد پستی تکراری نباید ... وجود داشته باشد»; «امکان تعریف
+    // ذینفعان / متعهدین / ضامنین و درخواست کنندگان وجه بصورت تکراری نباید فراهم باشد».
+    [Fact]
+    public void Two_persons_never_share_a_national_code_account_sheba_or_card_cloud_report_3_items_8_12()
+    {
+        var first = Beneficiary.Register(Guid.NewGuid(), "111078", Facts["111078"], null, FullBank() with { CardNumber = "6037991234567893" }, Mellat, null,
+            Person with { PostalCode = "1234567890" });
+        Beneficiary Second(BeneficiaryBank bank, BeneficiaryIdentity identity) =>
+            Beneficiary.Register(Guid.NewGuid(), "300010", Facts["300010"], null, bank, bank.BankId is null ? null : Mellat, null, identity);
+        var other = new BeneficiaryIdentity(BeneficiaryKind.Natural, "0499370899", null, null);
+        string Clash(BeneficiaryBank bank, BeneficiaryIdentity identity) => Code(() => Second(bank, identity).CheckNotDuplicateOf([first]));
+
+        Assert.Equal("Beneficiary.NationalIdTaken", Clash(new(null, null, null, null), Person));
+        Assert.Equal("Beneficiary.AccountNumberTaken", Clash(new(Mellat.Id, null, "0101/55", null), other));
+        Assert.Equal("Beneficiary.ShebaTaken", Clash(new(null, null, null, "IR460120000000003123456789"), other));
+        Assert.Equal("Beneficiary.CardNumberTaken", Clash(new(null, null, null, null, "6037991234567893"), other));
+
+        // The same account number at another bank is another account; empty fields are never duplicates; an entry is not its own duplicate.
+        var tejarat = CatalogueItem.Add(Guid.NewGuid(), CatalogueKind.Bank, "بانک تجارت");
+        Beneficiary.Register(Guid.NewGuid(), "300010", Facts["300010"], null, new(tejarat.Id, null, "0101-55", null), tejarat, null, other).CheckNotDuplicateOf([first]);
+        Second(new(null, null, null, null), other).CheckNotDuplicateOf([first]);
+        // Answer to QK3: the postal code may repeat (two people at one address).
+        Second(new(null, null, null, null), other with { PostalCode = "1234567890" }).CheckNotDuplicateOf([first]);
+        first.CheckNotDuplicateOf([first]);
+    }
+
+    [Fact]
+    public void A_requester_is_not_defined_twice_for_one_detail_account_cloud_report_3_item_12()
+    {
+        var first = Requester.Register(Guid.NewGuid(), 1, null, "770200", Facts["770200"], "600046", Facts["600046"]);
+        var second = Requester.Register(Guid.NewGuid(), 2, null, "770100", Facts["770100"], "600046", Facts["600046"]);
+        Assert.Equal("Requester.PersonTaken", Code(() => second.CheckNotDuplicateOf([first])));
+        Requester.Register(Guid.NewGuid(), 3, null, "770200", Facts["770200"], "111078", Facts["111078"]).CheckNotDuplicateOf([first]);
+        first.CheckNotDuplicateOf([first]);
     }
 
     [Fact]

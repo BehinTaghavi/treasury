@@ -90,6 +90,17 @@ async function confirm() {
   await Promise.all([show(open.value), load()])
 }
 async function print() { printing.value = true; await nextTick(); window.print() }
+/**
+ * Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 1: a double click on a row opens the payment sheet itself («فرم اصلی»),
+ * as it is printed, under the list.
+ */
+const sheetBox = ref<HTMLElement | null>(null)
+async function openSheet(s: PaymentSheet) {
+  await show(s)
+  printing.value = true
+  await nextTick()
+  sheetBox.value?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
 watch([year, kind], () => { open.value = null; void load() })
 watch(() => props.refreshKey, () => void load())
 onMounted(async () => { await Promise.all([L.load(), load()]) })
@@ -110,7 +121,8 @@ onMounted(async () => { await Promise.all([L.load(), load()]) })
             <th>{{ t('ذینفع', 'Beneficiary') }}</th><th>{{ t('بابت', 'Purpose') }}</th><th>{{ t('مبلغ', 'Amount') }}</th><th>{{ t('فقره', 'Items') }}</th><th>{{ t('آخرین وضعیت', 'Latest status') }}</th><th>{{ t('سند', 'Voucher') }}</th></tr>
         </thead>
         <tbody>
-          <tr v-for="s in shown" :key="s.id" :class="['clickable', { selected: open?.id === s.id }]" @click="show(s)">
+          <tr v-for="s in shown" :key="s.id" :class="['clickable', { selected: open?.id === s.id }]" :title="t('دوبار کلیک: باز کردن برگ پرداخت', 'Double click: open the payment sheet')"
+              @click="show(s)" @dblclick="openSheet(s)">
             <td>{{ fa ? sheetNames[s.kind][0] : sheetNames[s.kind][1] }}</td><td class="num">{{ num(s.number) }}</td><td class="num">{{ s.date }}</td>
             <td class="num">{{ num(s.requestNumber) }}</td><td>{{ s.beneficiaryName }}</td><td class="small">{{ s.purpose }}</td>
             <td class="num">{{ money(s.total) }} {{ s.currency }}</td><td class="num">{{ s.kind === 'Cash' || s.kind === 'Transfer' ? '—' : num(s.instrumentCount) }}</td>
@@ -122,7 +134,8 @@ onMounted(async () => { await Promise.all([L.load(), load()]) })
       </table>
     </div>
 
-    <fieldset v-if="open" class="tr-block" style="margin-top: .75rem">
+    <p class="muted small" style="margin: .4rem 0 0">{{ t('با یک کلیک جزئیات و سند برگ زیر فهرست می‌آید؛ با دوبار کلیک خود برگ پرداخت نمایش داده می‌شود.', 'One click shows the details and voucher under the list; a double click shows the payment sheet itself.') }}</p>
+    <fieldset v-if="open" ref="sheetBox" class="tr-block" style="margin-top: .75rem">
       <legend>{{ t(`${sheetNames[open.kind][0]} شمارهٔ ${num(open.number)}`, `${sheetNames[open.kind][1]} no. ${open.number}`) }}</legend>
       <p class="small">{{ t(`درخواست وجه ${num(open.requestNumber)} – ${open.beneficiaryName} – ${open.purpose} – ثبت ${open.recordedBy}`,
         `Request ${open.requestNumber} – ${open.beneficiaryName} – ${open.purpose} – by ${open.recordedBy}`) }}</p>

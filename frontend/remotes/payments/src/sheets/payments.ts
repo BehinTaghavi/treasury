@@ -15,6 +15,8 @@ export interface PaidRequest {
   state: string; paidAmount: number; files: { id: string; fileName: string }[] | null
   /** Transfer: the Sheba or account to send to; card to card: the beneficiary's card. */
   transferAccount?: string | null; cardNumber?: string | null
+  /** Transfer: Paya, Satna, Pol or Internal; card to card: the company's card (report no. 3 on the cloud treasury, item 5). */
+  transferKind?: string | null; sourceCard?: string | null
 }
 
 export interface IssuedLine {
@@ -52,13 +54,16 @@ export const methodNames: Record<string, [string, string]> = {
   CurrentCheque: ['چک روز (نقدی)', 'Current cheque'], PostDatedCheque: ['چک مدت‌دار', 'Post-dated cheque'],
   GuaranteeCheque: ['چک تضمینی (انتظامی)', 'Guarantee cheque'], Cash: ['پرداخت نقدی', 'Cash'], PromissoryNote: ['سفته', 'Promissory note'],
   GuaranteeNote: ['سفته تضمینی (انتظامی)', 'Guarantee note'], Transfer: ['نقل و انتقال (بین بانکی)', 'Bank transfer'], CardToCard: ['کارت به کارت', 'Card to card'],
+  // Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 4.
+  BankToCard: ['بانک به کارت', 'Bank to card'], CashDeskToCard: ['صندوق به کارت', 'Cash desk to card'],
 }
 
 export function kindOf(method: string): SheetKind | null {
   if (method === 'CurrentCheque' || method === 'PostDatedCheque' || method === 'GuaranteeCheque') return 'Cheques'
-  if (method === 'Cash') return 'Cash'
+  // «صندوق به کارت» is cash paid into the beneficiary's card; «بانک به کارت» a transfer to it (report no. 3, items 4 and 5).
+  if (method === 'Cash' || method === 'CashDeskToCard') return 'Cash'
   if (method === 'PromissoryNote' || method === 'GuaranteeNote') return 'Notes'
-  if (method === 'Transfer' || method === 'CardToCard') return 'Transfer'
+  if (method === 'Transfer' || method === 'CardToCard' || method === 'BankToCard') return 'Transfer'
   return null
 }
 
@@ -72,6 +77,7 @@ export const sheetNames: Record<SheetKind, [string, string]> = {
 /** How the money leaves the bank account on a transfer sheet (owner's answer to QE11). */
 export const transferMethodNames: Record<string, [string, string]> = {
   Paya: ['پایا', 'Paya'], Satna: ['ساتنا', 'Satna'], Pol: ['پل', 'Pol'], Internal: ['انتقال داخلی (همان بانک)', 'Internal (same bank)'], CardToCard: ['کارت به کارت', 'Card to card'],
+  BankToCard: ['بانک به کارت', 'Bank to card'], CashDeskToCard: ['صندوق به کارت', 'Cash desk to card'],
 }
 
 /** Kinds of a cheque on the cheque payment form (manual «نوع چک»). */
@@ -109,6 +115,24 @@ export function useApproved(api: TreasuryApi) {
 }
 
 export const remainingOf = (r: PaidRequest) => r.amount - r.paidAmount
+
+/**
+ * Owner's report no. 3 on the cloud treasury (30 Nov 2026), item 13: a request of 1,200,000,000 Rial paid with two cheques — the first
+ * cheque starts with the whole amount and is changed to 1,000,000,000; the second must then take the 200,000,000 left by itself, and «اگر
+ * مبلغ نهایی کمتر ... اصلاح شود مبلغ مابقی بهمین ترتیب به چکهای بعدی ... منتقل میشود»; together they make the request's amount.
+ * After cheque `edited` is changed, the cheques before it and itself stay as typed; the next cheque takes what is left of `target` less
+ * the cheques after it (never below zero). When there is no next cheque and something is left, `add` is the amount of a new cheque.
+ */
+export function rebalance(amounts: number[], edited: number, target: number): { amounts: number[]; add: number } {
+  const out = [...amounts]
+  const sum = (from: number, to: number) => out.slice(from, to).reduce((s, a) => s + a, 0)
+  const left = target - sum(0, edited + 1)
+  if (edited + 1 < out.length) {
+    out[edited + 1] = Math.max(0, left - sum(edited + 2, out.length))
+    return { amounts: out, add: 0 }
+  }
+  return { amounts: out, add: Math.max(0, left) }
+}
 
 /** The collective rows and adjustments of PaymentExtras.vue as the API takes them (Rial amounts). */
 export function extrasBody(

@@ -46,7 +46,8 @@ const props = withDefaults(defineProps<{
   /** The receipt now open in the form above for «ویرایش». */
   editingId?: string
 }>(), { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, refreshKey: 0, editingId: undefined })
-const emit = defineEmits<{ edit: [id: string]; deleted: [id: string]; print: [id: string] }>()
+/** `open`: a double click on a row — the receipt itself is shown in the form's place (owner's report no. 3 on the cloud treasury, item 1). */
+const emit = defineEmits<{ edit: [id: string]; deleted: [id: string]; print: [id: string]; open: [id: string] }>()
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
 const fa = computed(() => props.locale === 'fa')
@@ -247,7 +248,8 @@ defineExpose({ printHtml, load, inRange })
           </thead>
           <tbody>
             <tr v-for="r in shown" :key="r.id" :class="{ cancelled: r.state === 'Cancelled', deleted: r.state === 'Deleted', selected: r.id === editingId || r.id === cardsOf,
-                                                       clickable: hasItems(r.kind) && r.state !== 'Deleted' }" @click="showCards(r)" @mousedown="noSelectOnDoubleClick">
+                                                       clickable: r.state !== 'Deleted' }" :title="r.state !== 'Deleted' ? t('دوبار کلیک: نمایش رسید', 'Double click: show the receipt') : undefined"
+                @click="showCards(r)" @dblclick="r.state !== 'Deleted' && emit('open', r.id)" @mousedown="noSelectOnDoubleClick">
               <td v-if="!scope" class="small">{{ kindName(r.kind) }}</td>
               <td class="num">{{ num(r.number) }}</td>
               <!-- item 20: the numbers of the receipt's cheques; one number opens that cheque's card -->

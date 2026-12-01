@@ -63,9 +63,9 @@ public sealed class PostgresOrganizationRepository : IOrganizationRepository
     public Task AddBeneficiaryAsync(Beneficiary beneficiary, CancellationToken cancellationToken) =>
         WriteAsync(beneficiary, null,
             "INSERT INTO reference.beneficiary (id, detail_code, legal_name, bank_id, branch_name, account_number, sheba, phone, is_active, in_use, person_kind, national_id, postal_address, postal_code, " +
-            "is_beneficiary, is_obligor, is_guarantor, mobile, phone_area_code) " +
+            "is_beneficiary, is_obligor, is_guarantor, mobile, phone_area_code, card_number) " +
             "VALUES (@id, @detail, @name, @bank, @branch, @account, @sheba, @phone, @active, @in_use, @kind, @national_id, @address, @postal, " +
-            "@is_beneficiary, @is_obligor, @is_guarantor, @mobile, @area)",
+            "@is_beneficiary, @is_obligor, @is_guarantor, @mobile, @area, @card)",
             cmd => BeneficiaryParameters(cmd, beneficiary), cancellationToken);
 
     public Task SaveBeneficiaryAsync(Beneficiary beneficiary, CancellationToken cancellationToken) =>
@@ -73,7 +73,7 @@ public sealed class PostgresOrganizationRepository : IOrganizationRepository
             "UPDATE reference.beneficiary SET detail_code = @detail, legal_name = @name, bank_id = @bank, branch_name = @branch, account_number = @account, " +
             "sheba = @sheba, phone = @phone, is_active = @active, in_use = @in_use, " +
             "person_kind = @kind, national_id = @national_id, postal_address = @address, postal_code = @postal, " +
-            "is_beneficiary = @is_beneficiary, is_obligor = @is_obligor, is_guarantor = @is_guarantor, mobile = @mobile, phone_area_code = @area, " +
+            "is_beneficiary = @is_beneficiary, is_obligor = @is_obligor, is_guarantor = @is_guarantor, mobile = @mobile, phone_area_code = @area, card_number = @card, " +
             "version = version + 1, updated_at = now() " +
             "WHERE id = @id AND version = @expected",
             cmd => BeneficiaryParameters(cmd, beneficiary), cancellationToken);
@@ -127,6 +127,7 @@ public sealed class PostgresOrganizationRepository : IOrganizationRepository
         cmd.Parameters.AddWithValue("is_guarantor", b.Is(PartyRoles.Guarantor));
         cmd.Parameters.Add(new NpgsqlParameter("mobile", NpgsqlDbType.Text) { Value = (object?)b.Mobile ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter("area", NpgsqlDbType.Text) { Value = (object?)b.PhoneAreaCode ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("card", NpgsqlDbType.Text) { Value = (object?)b.Bank.CardNumber ?? DBNull.Value });
     }
 
     /// <summary>Insert (expected null) or version-checked update, then the pending events into the outbox.</summary>
@@ -218,7 +219,7 @@ public sealed class PostgresOrganizationRepository : IOrganizationRepository
     {
         await using var cmd = PostgresUnitOfWork.Current.Command(
             $"SELECT id, detail_code, legal_name, bank_id, branch_name, account_number, sheba, phone, is_active, in_use, version, " +
-            $"person_kind, national_id, postal_address, postal_code, is_beneficiary, is_obligor, is_guarantor, mobile, phone_area_code FROM reference.beneficiary {where}");
+            $"person_kind, national_id, postal_address, postal_code, is_beneficiary, is_obligor, is_guarantor, mobile, phone_area_code, card_number FROM reference.beneficiary {where}");
         if (id is { } i)
         {
             cmd.Parameters.AddWithValue("id", i);
@@ -229,7 +230,7 @@ public sealed class PostgresOrganizationRepository : IOrganizationRepository
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
             string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
-            var bank = new BeneficiaryBank(r.IsDBNull(3) ? null : r.GetGuid(3), S(4), S(5), S(6));
+            var bank = new BeneficiaryBank(r.IsDBNull(3) ? null : r.GetGuid(3), S(4), S(5), S(6), S(20));
             list.Add(Beneficiary.Restore(r.GetGuid(0), r.GetString(1), r.GetString(2), bank, S(7), r.GetBoolean(8), r.GetBoolean(9), r.GetInt64(10),
                 S(11) is { } kind ? new BeneficiaryIdentity(Enum.Parse<BeneficiaryKind>(kind), S(12), S(13), S(14)) : null,
                 (r.GetBoolean(15) ? PartyRoles.Beneficiary : PartyRoles.None) | (r.GetBoolean(16) ? PartyRoles.Obligor : PartyRoles.None)

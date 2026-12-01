@@ -199,6 +199,13 @@ public interface IReceiptReferenceLookup
     Task<NotePartyFact?> NotePartyAsync(string detailCode, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The bank details Basic Information keeps of the beneficiary with this تفصیل (report no. 3 on the cloud treasury, item 3); null when
+    /// there is no such beneficiary or the lookup does not know (then the cheque sheet does not check them).
+    /// </summary>
+    Task<Treasury.Cashflow.Domain.Payments.BeneficiaryBankFact?> BeneficiaryBankAsync(string detailCode, CancellationToken cancellationToken) =>
+        Task.FromResult<Treasury.Cashflow.Domain.Payments.BeneficiaryBankFact?>(null);
+
+    /// <summary>
     /// The holders of a permission in a treasury operation ("NoteReceipt", "ChequeTransfer"…) as «دارندگان مجوزها» of Basic Information
     /// lists them, in the order of their roles; null when reference-svc does not know the operation.
     /// </summary>

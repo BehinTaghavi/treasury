@@ -19,15 +19,23 @@
  * group; the references and «ذینفعان اصلی دارد» are hidden with them.
  * Owner's answer to QJ1 (30 Nov 2026): both kinds are chosen by the treasurer in «نحوه پرداخت»; a transfer between the company's own
  * accounts is registered only by the treasurer, both parts at once («ثبت نحوه پرداخت» on a new form), keeps its kind and is not returned.
+ * Owner's report no. 3 on the cloud treasury (30 Nov 2026):
+ * - item 2: «خودم» at the end of the beneficiary row — the requester is also the beneficiary: the entry of the requester's own تفصیل is
+ *   chosen, or, when there is none yet, the beneficiary form opens filled with it;
+ * - items 4 and 5: «بانک به کارت» and «صندوق به کارت» under «کارت به کارت»; each card method pays the beneficiary's card (from Basic
+ *   Information), card to card from one of the company's cards, bank to card from a bank account, cash desk to card from a cash desk;
+ *   a transfer says how it is sent (Paya, Satna, Pol or an internal transfer of the same bank);
+ * - item 3: when the beneficiary has no Sheba or card for the chosen method, F4 opens the beneficiary's form at its bank details;
+ * - item 7: the bar at the top shows the request's number, date and state in every state («شماره ... پس از ثبت» on a new form).
  */
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { addJalaliDays, amountInWords, cardNumberHint, createApi, f2Target, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
+import { addJalaliDays, amountInWords, cardNumberHint, createApi, toPersianDigits, f2Target, formatAmount, normaliseJalali, parseAmount, searchKey, toLatinDigits, todayJalali, translate, type Locale, appendDictation } from '@treasury/ui-kit'
 import AmountInput from '@treasury/ui-kit/AmountInput.vue'
 import ComboInput from '@treasury/ui-kit/ComboInput.vue'
 import ShebaInput from '@treasury/ui-kit/ShebaInput.vue'
 import SearchSelect, { type Choice } from '@treasury/ui-kit/SearchSelect.vue'
 import RecordNav from '@treasury/ui-kit/RecordNav.vue'
-import { methods, NO_ID, NORMAL_PRIORITY, OWN_TRANSFER, priorityNames, priorityText, stateNames, useLookups, type Purpose, type TransferableCheque } from './lookups'
+import { CARD_METHODS, DESK_METHODS, methods, NO_ID, NORMAL_PRIORITY, OWN_TRANSFER, priorityNames, priorityText, stateNames, transferKinds, useLookups, type Purpose, type TransferableCheque } from './lookups'
 import { ACCEPT, openFile, sizeText, uploadFile, type RequestFile } from './files'
 import DateInput from '@treasury/ui-kit/DateInput.vue'
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
@@ -42,7 +50,7 @@ interface View {
   transferAccount: string | null; cardNumber: string | null; payFromId: string | null; dueDate: string | null; departmentId: string | null
   hasMainBeneficiaries: boolean; attachments: number; note: string | null; version: number; files: RequestFile[] | null
   cheque: { instrumentId: string; number: string; dueDate: string | null; payerName: string; bankName: string | null } | null
-  transferToAccountId: string | null; state: string; returnReason: string | null
+  transferToAccountId: string | null; state: string; returnReason: string | null; transferKind?: string | null; sourceCard?: string | null
 }
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; editId?: string | null; fiscalYear?: number
@@ -53,16 +61,17 @@ const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
 const fa = computed(() => props.locale === 'fa')
 const num = (n: number) => (fa.value ? n.toLocaleString('fa-IR', { useGrouping: false }) : String(n))
+const digits = (text: string) => (fa.value ? toPersianDigits(text) : text)
 const L = useLookups(api)
 
 /** A new form has no payment method: the treasurer chooses it in «نحوه پرداخت» (owner, 29 Nov 2026). */
 const empty = () => ({
   date: todayJalali(), requesterId: '', beneficiaryId: '', hasMainBeneficiaries: false, priority: NORMAL_PRIORITY, amount: '', currency: 'IRR',
   purposeGroupId: '', purpose: '', ref1: '', ref2: '', method: '', transferAccount: '', cardNumber: '', payFromId: '',
-  dueDate: '', departmentId: '', attachments: '0', note: '', chequeId: '', transferToId: '',
+  dueDate: '', departmentId: '', attachments: '0', note: '', chequeId: '', transferToId: '', transferKind: '', sourceCard: '', self: false,
 })
 const form = reactive(empty())
-const editing = ref<{ number: number; version: number; state: string; returnReason: string | null } | null>(null)
+const editing = ref<{ number: number; date: string; version: number; state: string; returnReason: string | null } | null>(null)
 /** The request on the form: `editId`, or the one the arrows moved to (owner's report of 28 Nov 2026, item 1). */
 const currentId = ref<string | null>(props.editId)
 /** Corrections are made until the request is approved (also while it waits for the treasurer or is returned); others are only shown. */
@@ -75,19 +84,50 @@ const ownRequest = ref(false)
  * «ذینفع جدید» (QD3) and «درخواست کنندهٔ جدید» (owner, 30 Nov 2026): the form of Basic Information opened over the request. F2 opens
  * the one of the field the cursor is in, the beneficiary's elsewhere on the form.
  */
-const adding = ref<'' | 'beneficiary' | 'requester'>('')
+const adding = ref<'' | 'beneficiary' | 'requester' | 'self' | 'bank'>('')
 async function added(id: string) {
   const what = adding.value
   adding.value = ''
   await L.load()
-  if (what === 'requester') {
+  if (what === 'bank') {
+    // F4 (report no. 3, item 3): the beneficiary's Sheba or card is now in Basic Information; the request takes it.
+    fillFromBeneficiary(true)
+    show('ok', t('اطلاعات بانکی ذینفع در اطلاعات پایه تکمیل شد.', "The beneficiary's bank details are completed in Basic Information."), 'payment')
+  } else if (what === 'requester') {
     form.requesterId = id
     show('ok', t('درخواست کنندهٔ جدید ثبت و در درخواست انتخاب شد.', 'The new requester is saved and chosen on the request.'))
   } else {
     form.beneficiaryId = id
+    form.self = what === 'self'
     show('ok', t('ذینفع جدید ثبت و در درخواست انتخاب شد.', 'The new beneficiary is saved and chosen on the request.'))
   }
 }
+/** The beneficiary entry for F4: the chosen beneficiary as Basic Information keeps it. */
+const beneficiaryEntry = ref<Record<string, unknown> | null>(null)
+async function openBankDetails() {
+  if (!form.beneficiaryId || readOnly.value) return
+  const r = await api.get<Record<string, unknown>[]>('/api/reference/beneficiaries?includeInactive=true')
+  beneficiaryEntry.value = r.ok ? r.value.find(b => b.id === form.beneficiaryId) ?? null : null
+  if (beneficiaryEntry.value) adding.value = 'bank'
+}
+
+/**
+ * Report no. 3, item 2: «خودم» — the requester is the beneficiary. The entry of «ذینفعان» with the requester's own تفصیل is chosen; when
+ * there is none, the beneficiary form opens filled with that تفصیل and the requester's name. Unticking it empties the beneficiary.
+ */
+async function toggleSelf(on: boolean) {
+  form.self = on
+  if (!on) { form.beneficiaryId = ''; return }
+  const r = requester.value
+  if (!r?.personDetailCode) {
+    form.self = false
+    return show('error', t('ابتدا درخواست کننده را انتخاب کنید؛ درخواست کننده‌ای بدون حساب تفصیل را نمی‌توان ذینفع کرد.', 'Choose the requester first; a requester without a detail account cannot be the beneficiary.'))
+  }
+  const own = L.beneficiaries.value.find(b => b.detailCode === r.personDetailCode && b.isActive)
+  if (own) form.beneficiaryId = own.id
+  else adding.value = 'self'
+}
+watch(() => form.requesterId, () => { if (form.self) void toggleSelf(true) })
 /** The requester's part as loaded, to know whether «ثبت نحوه پرداخت» must save a correction first. */
 let loadedRequest = ''
 const paymentSection = ref<HTMLElement | null>(null)
@@ -132,6 +172,32 @@ async function removeStored(f: RequestFile) {
   await load(currentId.value)
 }
 const purposes = ref<Purpose[]>([])
+const transferKindChoices = computed<Choice[]>(() => transferKinds.map(k => ({ value: k.value, label: fa.value ? k.fa : k.en })))
+const isCard = computed(() => CARD_METHODS.includes(form.method))
+/** Card to card is paid from one of the company's cards: «account|card» of the bank accounts' cards in the request's currency. */
+const companyCardChoices = computed<Choice[]>(() => L.bankAccounts.value
+  .filter(a => a.isActive && a.currencyCode === form.currency)
+  .flatMap(a => (a.cards ?? []).map(c => ({ value: `${a.id}|${c.number}`, label: cardText(c.number), hint: L.accountTitle(a) }))))
+const companyCard = computed({
+  get: () => (form.payFromId && form.sourceCard ? `${form.payFromId}|${form.sourceCard}` : ''),
+  set: (v: string) => { const [id, card] = v ? v.split('|') : ['', '']; form.payFromId = id ?? ''; form.sourceCard = card ?? '' },
+})
+const cardText = (c: string | null | undefined) => (c ? c.replace(/(.{4})(?!$)/g, '$1-') : '')
+/** What the method needs of the beneficiary and Basic Information lacks (F4 completes it, report no. 3, item 3). */
+const missingBank = computed(() => {
+  if (!form.beneficiaryId || isOwn.value) return ''
+  const b = beneficiary.value
+  if (isCard.value && !b?.cardNumber && !form.cardNumber.trim()) return t('شمارهٔ کارت ذینفع در اطلاعات پایه ثبت نشده است.', "The beneficiary's card number is not in Basic Information.")
+  if (form.method === 'Transfer' && form.transferKind !== 'Internal' && !b?.sheba && !form.transferAccount.trim()) return t('شمارهٔ شبای ذینفع در اطلاعات پایه ثبت نشده است.', "The beneficiary's Sheba is not in Basic Information.")
+  return ''
+})
+/** The beneficiary's Sheba (transfer) or card (card methods) is filled in from Basic Information; `force` replaces what is typed. */
+function fillFromBeneficiary(force = false) {
+  const b = beneficiary.value
+  if (!b) return
+  if (form.method === 'Transfer' && form.transferKind !== 'Internal' && b.sheba && (force || !form.transferAccount)) form.transferAccount = b.sheba
+  if (isCard.value && b.cardNumber && (force || !form.cardNumber)) form.cardNumber = b.cardNumber
+}
 const stateName = (s: string) => (stateNames[s] ? (fa.value ? stateNames[s][0] : stateNames[s][1]) : s)
 
 const requester = computed(() => L.requesters.value.find(r => r.id === form.requesterId))
@@ -153,8 +219,8 @@ const methodChoices = computed<Choice[]>(() => methods
   .map(m => ({ value: m.value, label: fa.value ? m.fa : m.en })))
 const priorityChoices = computed<Choice[]>(() => Object.keys(priorityNames).map(v => ({ value: v, label: priorityText(Number(v), fa.value) })))
 const departmentChoices = computed<Choice[]>(() => L.departments.value.filter(d => d.isActive).map(d => ({ value: d.id, label: d.name })))
-/** Cash is paid from a cash desk, everything else from a bank account, in the request's currency. */
-const payFromChoices = computed<Choice[]>(() => form.method === 'Cash'
+/** Cash and cash desk to card are paid from a cash desk, everything else from a bank account, in the request's currency. */
+const payFromChoices = computed<Choice[]>(() => DESK_METHODS.includes(form.method)
   ? L.desks.value.filter(d => d.isActive && d.currencyCode === form.currency).map(d => ({ value: d.id, label: d.name }))
   : L.bankAccounts.value.filter(a => a.isActive && a.currencyCode === form.currency).map(a => ({ value: a.id, label: L.accountTitle(a) })))
 
@@ -202,10 +268,10 @@ watch(() => form.purposeGroupId, async id => {
   const r = await api.get<Purpose[]>(`/api/reference/purposes?groupId=${id}`)
   if (r.ok) purposes.value = r.value
 })
-// Transfer: the beneficiary's Sheba is offered (manual: «انتقال به حساب بانکی»); the account paid from must fit the new method.
-watch(() => [form.method, form.beneficiaryId], () => {
-  if (form.method === 'Transfer' && !form.transferAccount && beneficiary.value?.sheba) form.transferAccount = beneficiary.value.sheba
-})
+// Transfer: the beneficiary's Sheba is offered (manual: «انتقال به حساب بانکی»); a card method: the beneficiary's card (report no. 3,
+// item 5: «شماره حساب ذینفع هم باید شماره کارت او باشد»). The account paid from must fit the new method.
+watch(() => [form.method, form.beneficiaryId, form.transferKind], () => fillFromBeneficiary())
+watch(() => form.method, m => { if (m !== 'CardToCard') form.sourceCard = '' })
 watch(() => [form.method, form.currency], () => { if (form.payFromId && !payFromChoices.value.some(c => c.value === form.payFromId)) form.payFromId = '' })
 
 const saving = ref(false)
@@ -225,9 +291,9 @@ async function load(id: string) {
     amount: String(v.amount), currency: v.currency, purposeGroupId: own ? '' : v.purposeGroupId, purpose: v.purpose, ref1: v.reference1 ?? '', ref2: v.reference2 ?? '',
     method: v.method ?? '', transferAccount: v.transferAccount ?? '', cardNumber: v.cardNumber ?? '', payFromId: v.payFromId ?? '', dueDate: v.dueDate ?? '',
     departmentId: v.departmentId ?? '', attachments: String(v.attachments), note: v.note ?? '', chequeId: v.cheque?.instrumentId ?? '',
-    transferToId: v.transferToAccountId ?? '',
+    transferToId: v.transferToAccountId ?? '', transferKind: v.transferKind ?? '', sourceCard: v.sourceCard ?? '', self: false,
   })
-  editing.value = { number: v.number, version: v.version, state: v.state, returnReason: v.returnReason }
+  editing.value = { number: v.number, date: v.date, version: v.version, state: v.state, returnReason: v.returnReason }
   storedFiles.value = v.files ?? []
   loadedRequest = JSON.stringify(requestInput(true))
 }
@@ -271,10 +337,14 @@ function paymentInput() {
   if (own && !form.payFromId) return fail('PaymentRequest.TransferFromRequired')
   if (own && !form.transferToId) return fail('PaymentRequest.TransferToRequired')
   if (isTransfer.value && !form.chequeId) return fail('PaymentRequest.ChequeRequired')
+  if (form.method === 'Transfer' && !form.transferKind) return fail('PaymentRequest.TransferKindRequired')
+  const toCard = isCard.value
   return {
-    method: form.method, transferAccount: toLatinDigits(form.transferAccount.trim()) || null, cardNumber: toLatinDigits(form.cardNumber.trim()) || null,
-    payFromId: isTransfer.value ? null : form.payFromId || null, dueDate: !isTransfer.value && form.dueDate ? normaliseJalali(form.dueDate) : null,
+    method: form.method, transferAccount: form.method === 'Transfer' ? toLatinDigits(form.transferAccount.trim()) || null : null,
+    cardNumber: toCard ? toLatinDigits(form.cardNumber.trim()) || null : null,
+    payFromId: isTransfer.value ? null : form.payFromId || null, dueDate: !isTransfer.value && !toCard && form.dueDate ? normaliseJalali(form.dueDate) : null,
     chequeId: isTransfer.value ? form.chequeId : null, transferToAccountId: own ? form.transferToId : null,
+    transferKind: form.method === 'Transfer' ? form.transferKind : null, sourceCard: form.method === 'CardToCard' ? form.sourceCard || null : null,
   }
 }
 
@@ -360,6 +430,7 @@ async function savePayment() {
 }
 
 function onKey(e: KeyboardEvent) {
+  if (e.key === 'F4') { e.preventDefault(); void openBankDetails(); return }
   const f2 = f2Target(e, isOwn.value ? null : 'beneficiary')
   if (e.key === 'F2') { e.preventDefault(); if (!readOnly.value && f2) adding.value = f2 as 'beneficiary' | 'requester'; return }
   if (e.key !== 'Enter' || !e.ctrlKey) return
@@ -442,6 +513,19 @@ onMounted(async () => {
 
 <template>
   <form class="tr-form" @keydown="onKey" @submit.prevent="saveRequest">
+    <!-- Report no. 3 on the cloud treasury, item 7: number, date and state of the request, in every state, at the top (stays in view). -->
+    <div class="tr-head" role="status">
+      <template v-if="editing">
+        <span>{{ t('درخواست وجه شمارهٔ', 'Payment request no.') }} <strong class="num">{{ num(editing.number) }}</strong></span>
+        <span>{{ t('تاریخ', 'Date') }} <strong class="num" dir="ltr">{{ digits(editing.date) }}</strong></span>
+        <span :class="['tr-state', editing.state]">{{ stateName(editing.state) }}</span>
+      </template>
+      <template v-else>
+        <span>{{ t('درخواست وجه جدید', 'New payment request') }} <small>{{ t('(شماره پس از ثبت داده می‌شود)', '(numbered when saved)') }}</small></span>
+        <span>{{ t('تاریخ', 'Date') }} <strong class="num" dir="ltr">{{ digits(form.date) }}</strong></span>
+        <span class="tr-state New">{{ t('در دست تکمیل', 'Being filled in') }}</span>
+      </template>
+    </div>
     <RecordNav :position="position" :count="records.length" :label="navLabel" :locale="locale" @go="goTo" @new="startNew" />
     <p v-if="readOnly && editing" class="tr-msg error">{{ t(`درخواست شمارهٔ ${num(editing.number)} در وضعیت «${stateName(editing.state)}» است و فقط نمایش داده می‌شود؛ برای اصلاح، ابتدا تایید آن را در فهرست بردارید.`,
       `Request no. ${editing.number} is ${stateName(editing.state)} and is shown read-only; to correct it, withdraw its approval in the list first.`) }}</p>
@@ -478,6 +562,10 @@ onMounted(async () => {
           </label>
           <button type="button" class="tr-secondary" :title="t('تعریف ذینفعی که هنوز در اطلاعات پایه نیست (کلید F2)', 'Define a beneficiary not yet in Basic Information (F2)')"
                   @click="adding = 'beneficiary'">{{ t('ذینفع جدید (F2)', 'New beneficiary (F2)') }}</button>
+          <!-- Report no. 3, item 2: «خودم» at the end of the beneficiary row. -->
+          <label class="tr-check tr-self" :title="t('درخواست کننده خودش ذینفع است', 'The requester is the beneficiary')">
+            <input type="checkbox" :checked="form.self" @change="toggleSelf(($event.target as HTMLInputElement).checked)" /> {{ t('خودم', 'Myself') }}
+          </label>
         </div>
         <label class="tr-check"><input v-model="form.hasMainBeneficiaries" type="checkbox" /> {{ t('پرداخت جمعی دارد (ذینفعان اصلی دارد)', 'Paid on to main beneficiaries') }}</label>
       </template>
@@ -565,14 +653,31 @@ onMounted(async () => {
         <label class="wide">{{ t('نوع پرداخت', 'Payment method') }}
           <SearchSelect v-model="form.method" :options="methodChoices" :empty-label="t('— انتخاب کنید —', '— choose —')" :aria-label="t('نوع پرداخت', 'Payment method')" />
         </label>
-        <label v-if="form.method === 'Transfer'" class="wide req">{{ t('انتقال به حساب بانکی (شبا)', 'Transfer to account (Sheba)') }}
+        <!-- Report no. 3, item 5: how the transfer is sent; Paya, Satna and Pol go to a Sheba, an internal transfer to an account of the same bank. -->
+        <label v-if="form.method === 'Transfer'" class="req">{{ t('نوع انتقال', 'Kind of transfer') }}
+          <SearchSelect v-model="form.transferKind" :options="transferKindChoices" required :aria-label="t('نوع انتقال', 'Kind of transfer')" />
+        </label>
+        <label v-if="form.method === 'Transfer' && form.transferKind === 'Internal'" class="wide req">{{ t('انتقال به شماره حساب (همان بانک)', 'To account number (same bank)') }}
+          <input v-model="form.transferAccount" dir="ltr" maxlength="34" />
+        </label>
+        <label v-else-if="form.method === 'Transfer'" class="wide req">{{ t('انتقال به حساب بانکی (شبا)', 'Transfer to account (Sheba)') }}
           <!-- Owner's report no. 6, item 16: «IR» is fixed in the box; the 24 digits are typed after it. -->
           <ShebaInput v-model="form.transferAccount" :locale="locale" :aria-label="t('شماره شبا', 'Sheba')" />
         </label>
-        <label v-if="form.method === 'CardToCard'" class="req">{{ t('انتقال به شماره کارت', 'To card number') }}
+        <!-- Report no. 3, item 5: card to card from one of the company's cards; bank to card from a bank account; cash desk to card from a cash desk. -->
+        <label v-if="form.method === 'CardToCard'" class="wide">{{ t('پرداخت از کارت بانکی شرکت', "Pay from the company's card") }}
+          <SearchSelect v-model="companyCard" :options="companyCardChoices" :empty-label="t('— هنگام پرداخت تعیین می‌شود —', '— decided at payment —')"
+                        :aria-label="t('کارت بانکی شرکت', 'Company card')" :none-text="t('برای حساب‌های بانکی شرکت کارتی ثبت نشده است (اطلاعات پایه ← حساب‌های بانکی)', 'No company card on the bank accounts (Basic Information → Bank accounts)')" />
+        </label>
+        <label v-if="isCard" class="req">{{ t('انتقال به شماره کارت ذینفع', "To the beneficiary's card") }}
           <input v-model="form.cardNumber" dir="ltr" maxlength="19" inputmode="numeric" />
           <small v-if="cardNumberHint(form.cardNumber, locale)" :class="cardNumberHint(form.cardNumber, locale)!.bad ? 'tr-card-bad' : 'muted'">{{ cardNumberHint(form.cardNumber, locale)!.text }}</small>
         </label>
+        <!-- Report no. 3, item 3: the bank details are completed when the payment needs them; F4 opens the beneficiary's form there. -->
+        <p v-if="missingBank && !readOnly" class="tr-msg warning full" role="alert">
+          {{ missingBank }}
+          <button type="button" class="tr-link" @click="openBankDetails">{{ t('تکمیل اطلاعات بانکی ذینفع (F4)', "Complete the beneficiary's bank details (F4)") }}</button>
+        </p>
         <!-- Owner, 19 Nov 2026: «ثبت انتقال (خرج چک)» shows the cheque's number, due date and who gave it, in place of «پرداخت از حساب بانکی». -->
         <template v-if="isTransfer">
           <label class="wide">{{ t('چک دریافتی (فقط چک‌های «ثبت صیادی شد»)', 'Received cheque (only «ثبت صیادی شد»)') }}
@@ -597,6 +702,12 @@ onMounted(async () => {
           </label>
           <label>{{ t('سررسید (اختیاری)', 'Due date (optional)') }} <DateInput v-model="form.dueDate" placeholder="1405/09/30" :locale="locale" /></label>
         </template>
+        <template v-else-if="isCard">
+          <label v-if="form.method !== 'CardToCard'" class="wide">{{ form.method === 'CashDeskToCard' ? t('پرداخت از صندوق', 'Pay from cash desk') : t('پرداخت از حساب بانکی', 'Pay from bank account') }}
+            <SearchSelect v-model="form.payFromId" :options="payFromChoices" :empty-label="t('— هنگام پرداخت تعیین می‌شود —', '— decided at payment —')"
+                          :aria-label="t('پرداخت از', 'Pay from')" />
+          </label>
+        </template>
         <template v-else-if="form.method">
           <label class="wide">{{ form.method === 'Cash' ? t('پرداخت از صندوق', 'Pay from cash desk') : t('پرداخت از حساب بانکی', 'Pay from bank account') }}
             <SearchSelect v-model="form.payFromId" :options="payFromChoices" :empty-label="t('— هنگام پرداخت تعیین می‌شود —', '— decided at payment —')"
@@ -616,6 +727,17 @@ onMounted(async () => {
               @close="adding = ''">
       <PartyForm :api-base="apiBase" :locale="locale" :token="token" :groups="{ isBeneficiary: true }" @saved="added" @cancel="adding = ''" />
     </QuickAdd>
+    <QuickAdd v-if="adding === 'self'" :title="t('خودم: درخواست کننده به‌عنوان ذینفع', 'Myself: the requester as beneficiary')"
+              :note="t('حساب تفصیل و نام درخواست کننده آمده است؛ کد ملی و در صورت نیاز اطلاعات بانکی را کامل و ذخیره کنید.', 'The requester’s detail account and name are filled in; add the national code and, if needed, the bank details, then save.')"
+              @close="adding = ''; form.self = false">
+      <PartyForm :api-base="apiBase" :locale="locale" :token="token" :groups="{ isBeneficiary: true }"
+                 :preset="{ detailCode: requester?.personDetailCode ?? '', legalName: requester?.fullName }" @saved="added" @cancel="adding = ''; form.self = false" />
+    </QuickAdd>
+    <QuickAdd v-if="adding === 'bank' && beneficiaryEntry" :title="t('تکمیل اطلاعات بانکی ذینفع (F4)', 'Complete the beneficiary’s bank details (F4)')"
+              :note="t('همان فرم اطلاعات پایه ← «ذینفعان»؛ آنچه اینجا ثبت شود در اطلاعات پایه هم ثبت می‌شود.', 'The form of Basic Information → Beneficiaries; what is saved here is saved there too.')"
+              @close="adding = ''">
+      <PartyForm :api-base="apiBase" :locale="locale" :token="token" :editing="beneficiaryEntry as any" focus="bank" @saved="added" @cancel="adding = ''" />
+    </QuickAdd>
     <QuickAdd v-if="adding === 'requester'" :title="t('تعریف درخواست کنندهٔ جدید', 'New requester')"
               :note="t('همان فرم اطلاعات پایه ← «درخواست کنندگان وجوه»؛ درخواست کننده در آنجا هم ثبت می‌شود و در درخواست انتخاب می‌شود.', 'The form of Basic Information → Requesters of funds; the requester is saved there too and chosen on the request.')"
               @close="adding = ''">
@@ -627,13 +749,27 @@ onMounted(async () => {
 <style scoped src="./requests.css"></style>
 <style scoped>
 .tr-card-bad { color: #b42318; font-size: .78rem; }
+/* Report no. 3, item 7: number, date and state always in view at the top of the form. */
+.tr-head { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; align-items: center; padding: .55rem .9rem;
+  border-radius: 8px; background: #102a43; color: #fff; font-size: .95rem; box-shadow: 0 2px 6px rgba(16, 42, 67, .18); }
+.tr-head strong { font-size: 1.1rem; }
+.tr-head small { opacity: .8; }
+.tr-state { padding: .1rem .6rem; border-radius: 999px; background: #e4e7eb; color: #102a43; font-size: .82rem; font-weight: 600; }
+.tr-state.Registered, .tr-state.New { background: #fff1d6; color: #7a5200; }
+.tr-state.PendingApproval { background: #dbeafe; color: #1e3a8a; }
+.tr-state.Returned { background: #fde2e1; color: #8a1c1c; }
+.tr-state.Approved, .tr-state.Paid { background: #d9f2e1; color: #1e5631; }
+.tr-state.Cancelled { background: #e4e7eb; color: #52606d; text-decoration: line-through; }
+.tr-self { margin-inline-start: auto; padding-bottom: .55rem; white-space: nowrap; }
 .full { grid-column: 1 / -1; }
 .tr-own-note { margin: .5rem 0 0; padding: .6rem .9rem; border: 1px solid #d5dff3; border-radius: 10px; background: #f1f5fd; color: #2b3850; font-size: .85rem; line-height: 1.9; }
 .tr-files { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
 .tr-files li { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .tr-with-button { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }
 .tr-with-button > label { flex: 1 1 14rem; }
-.tr-payment { display: grid; gap: .5rem; margin-top: .75rem; padding-top: .75rem; border-top: 2px dashed #cbd2d9; }
+/* Report no. 3, item 11: «نحوهٔ پرداخت» in a frame of its own, apart from the requester's part. */
+.tr-payment { display: grid; gap: .5rem; margin-top: .75rem; padding: .75rem; border: 2px solid #bfd3f5; border-radius: 10px; background: #f6f9ff; }
+.tr-payment fieldset { background: #fff; }
 .tr-treasurer { margin: 0; color: #7a5200; font-weight: 600; font-size: .9rem; }
 .tr-bar { margin: 0; padding: .45rem .75rem; border-radius: 6px; background: #1d4ed8; color: #fff; font-size: 1rem; }
 </style>

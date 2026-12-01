@@ -32,6 +32,8 @@ public sealed record PaymentRequestInput(
 /// <param name="DueDate">Jalali text; required for a post-dated cheque.</param>
 /// <param name="ChequeId">«ثبت انتقال (خرج چک)»: the received cheque to hand on (owner, 19 Nov 2026).</param>
 /// <param name="TransferToAccountId">«نقل و انتقال بین بانک‌های شرکت» (owner, 21 Nov 2026): the receiving company bank account.</param>
+/// <param name="TransferKind">Transfer: Paya, Satna, Pol or internal (report no. 3 on the cloud treasury, item 5).</param>
+/// <param name="SourceCard">Card to card: the company's card on the bank account <paramref name="PayFromId"/> (same item).</param>
 public sealed record PaymentMethodInput(
     PaymentMethod Method,
     string? TransferAccount = null,
@@ -39,7 +41,9 @@ public sealed record PaymentMethodInput(
     Guid? PayFromId = null,
     string? DueDate = null,
     Guid? ChequeId = null,
-    Guid? TransferToAccountId = null);
+    Guid? TransferToAccountId = null,
+    TransferKind? TransferKind = null,
+    string? SourceCard = null);
 
 /// <param name="Today">Today in Iran, "1405/09/08".</param>
 /// <param name="LastDate">Date of the latest request of today's fiscal year; null when there is none yet.</param>
@@ -77,7 +81,8 @@ public sealed record PaymentRequestView(
     string State, string RecordedBy, string? ApprovedBy, DateTimeOffset? ApprovedAt, string? CancelReason, long Version,
     IReadOnlyList<RequestAttachment>? Files = null, decimal PaidAmount = 0, IReadOnlyList<RequestPaymentView>? Payments = null,
     TransferChequeView? Cheque = null, Guid? TransferToAccountId = null, decimal RemainingAmount = 0,
-    string? PaymentSetBy = null, DateTimeOffset? PaymentSetAt = null, string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null)
+    string? PaymentSetBy = null, DateTimeOffset? PaymentSetAt = null, string? ReturnReason = null, string? ReturnedBy = null, DateTimeOffset? ReturnedAt = null,
+    string? TransferKind = null, string? SourceCard = null)
 {
     public static PaymentRequestView From(PaymentRequest r) => new(
         r.Id, r.FiscalYear, r.Number, r.Date.ToJalaliString(), r.RequesterId, r.RequesterName, r.RequesterDepartmentId, r.CostCenterCode,
@@ -87,7 +92,7 @@ public sealed record PaymentRequestView(
         r.ApprovedAt, r.CancelReason, r.Version, r.Files, r.PaidAmount,
         r.Payments.Select(p => new RequestPaymentView(p.Key, p.Kind, p.InstrumentId, p.Reference, p.Amount, p.Date.ToJalaliString(), p.UserId)).ToList(),
         r.Cheque is { } c ? new TransferChequeView(c.InstrumentId, c.Number, c.DueDate?.ToJalaliString(), c.PayerName, c.BankName, c.SayadId) : null,
-        r.TransferToAccountId, r.RemainingAmount, r.PaymentSetBy, r.PaymentSetAt, r.ReturnReason, r.ReturnedBy, r.ReturnedAt);
+        r.TransferToAccountId, r.RemainingAmount, r.PaymentSetBy, r.PaymentSetAt, r.ReturnReason, r.ReturnedBy, r.ReturnedAt, r.TransferKind?.ToString(), r.SourceCard);
 }
 
 /// <summary>
@@ -309,14 +314,14 @@ public sealed class PaymentRequestUseCases(
         PayFromFact? payFrom = null;
         if (input.Method != PaymentMethod.ChequeTransfer && input.PayFromId is { } fromId)
         {
-            payFrom = (input.Method == PaymentMethod.Cash
+            payFrom = (input.Method is PaymentMethod.Cash or PaymentMethod.CashDeskToCard
                     ? await accounts.CashDeskAsync(fromId, ct).ConfigureAwait(false)
                     : await accounts.BankAccountAsync(fromId, ct).ConfigureAwait(false))
                 ?? throw new DomainException("PaymentRequest.PayFromNotFound", "The bank account or cash desk was not found.");
         }
 
         return new PaymentInstruction(input.Method, input.TransferAccount, input.CardNumber, payFrom,
-            string.IsNullOrWhiteSpace(input.DueDate) ? null : FiscalDate.ParseJalali(input.DueDate), cheque, transferTo);
+            string.IsNullOrWhiteSpace(input.DueDate) ? null : FiscalDate.ParseJalali(input.DueDate), cheque, transferTo, input.TransferKind, input.SourceCard);
     }
 
     private async Task MarkInUseAsync(PaymentRequestForm form, CancellationToken ct)

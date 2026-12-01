@@ -65,6 +65,7 @@ public sealed class PostgresUnitOfWork(NpgsqlDataSource dataSource) : IUnitOfWor
                 "department_unique_number" => new DomainException("Department.NumberTaken", "This department number is already used."),
                 "department_unique_name" => new DomainException("Department.NameTaken", "This department already exists."),
                 "requester_unique_number" => new DomainException("Requester.NumberTaken", "This requester number is already used."),
+                "beneficiary_unique_card" => new DomainException("Beneficiary.CardNumberTaken", "Another entry already has this card number."),
                 _ => new DomainException("Beneficiary.DetailTaken", "This تفصیل is already a beneficiary."),
             };
         }

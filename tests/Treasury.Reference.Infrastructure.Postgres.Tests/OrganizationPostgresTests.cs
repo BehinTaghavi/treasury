@@ -59,16 +59,21 @@ public sealed class OrganizationPostgresTests : IDisposable
         Assert.True(r.IsSuccess, r.ErrorCode);
         var rv = (await _useCases.ListRequestersAsync(null, true, CancellationToken.None)).Single(x => x.Id == r.Value);
         Assert.Equal(("کارمند آزمایشی", Staff), (rv.FullName, rv.PersonDetailCode));
-        var free = await _useCases.AddRequesterAsync(Key(), new(_n + 50_000, Staff, null, _center), CancellationToken.None); // no department
+        // Report no. 3 on the cloud treasury, item 12: one requester per تفصیل.
+        Assert.Equal("Requester.PersonTaken", (await _useCases.AddRequesterAsync(Key(), new(_n + 50_000, Staff, null, _center), CancellationToken.None)).ErrorCode);
+        var free = await _useCases.AddRequesterAsync(Key(), new(_n + 50_000, _person, null, _center), CancellationToken.None); // no department
         Assert.True(free.IsSuccess, free.ErrorCode);
         Assert.Equal("Department.HasRequesters", (await _useCases.ChangeDepartmentAsync(new(Key(), d.Value, "delete", 1), CancellationToken.None)).ErrorCode);
 
         var bank = (await _catalogue.AddAsync(new(Key(), CatalogueKind.Bank, "بانک آزمایشی " + _n), CancellationToken.None)).Value;
         // Owner, 19 Nov 2026 (db 040): groups, mobile and the area code in a column of its own.
         var b = await _useCases.AddBeneficiaryAsync(Key(), new(_person, null, bank, "شعبه", "0101-" + _n, "IR460120000000003123456789", "88888888",
-            BeneficiaryKind.Natural, "0084575948", "تهران", "1234567890", IsBeneficiary: true, IsGuarantor: true, Mobile: "09121234567", PhoneAreaCode: "021"), CancellationToken.None);
+            BeneficiaryKind.Natural, "0084575948", "تهران", "1234567890", IsBeneficiary: true, IsGuarantor: true, Mobile: "09121234567", PhoneAreaCode: "021",
+            CardNumber: "6037991234567893"), CancellationToken.None);
         Assert.True(b.IsSuccess, b.ErrorCode);
         var view = (await _useCases.ListBeneficiariesAsync(true, CancellationToken.None)).Single(x => x.Id == b.Value);
+        // Report no. 3 on the cloud treasury, item 6 (db 059): the beneficiary's card.
+        Assert.Equal("6037991234567893", view.CardNumber);
         Assert.Equal(("شخص آزمایشی", "IR460120000000003123456789", (Guid?)bank), (view.LegalName, view.Sheba, view.BankId));
         Assert.Equal(((BeneficiaryKind?)BeneficiaryKind.Natural, "0084575948", "تهران", "1234567890"), (view.Kind, view.NationalId, view.PostalAddress, view.PostalCode));
         Assert.Equal((true, false, true, "09121234567", "021", "88888888"), (view.IsBeneficiary, view.IsObligor, view.IsGuarantor, view.Mobile, view.PhoneAreaCode, view.Phone));

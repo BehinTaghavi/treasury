@@ -162,7 +162,7 @@ public sealed class PaymentPostgresTests : IDisposable
         var book = Guid.NewGuid();
         var first = 800_000 + (Random.Shared.Next(0, 9_000) * 25);
         await uow.ExecuteAsync(async ct => { await new PostgresChequeBookRepository().AddAsync(ChequeBook.Register(book, main, "8888", first, first + 24), ct); return 0; }, CancellationToken.None);
-        var sheet = await payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 10_000_000), "1405/09/08", [new(main, book, IssuedChequeKind.Current, 4_000_000)]), CancellationToken.None);
+        var sheet = await payments.PayChequesAsync(new(Key(), Request("CurrentCheque", 4_000_000), "1405/09/08", [new(main, book, IssuedChequeKind.Current, 4_000_000)]), CancellationToken.None);
         Assert.True(sheet.IsSuccess, sheet.ErrorCode);
         var chequeId = (await payments.GetAsync(sheet.Value, CancellationToken.None))!.Instruments![0].Id;
         await uow.ExecuteAsync(async ct =>

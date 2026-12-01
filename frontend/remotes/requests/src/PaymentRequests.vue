@@ -25,7 +25,7 @@ const screen = ref<RequestScreen>('new')
 const editId = ref<string | null>(null)
 const focusPayment = ref(false)
 const title = computed(() => {
-  if (editId.value) return focusPayment.value ? t('تعیین نحوهٔ پرداخت', 'Set the payment method') : t('اصلاح درخواست وجه', 'Correct a payment request')
+  if (editId.value) return focusPayment.value ? t('تعیین نحوهٔ پرداخت', 'Set the payment method') : t('مشاهده و اصلاح درخواست وجه', 'View or correct a payment request')
   const x = menuItems(requestsMenu).find(i => i.id === screen.value)!.title
   return fa.value ? x[0] : x[1]
 })

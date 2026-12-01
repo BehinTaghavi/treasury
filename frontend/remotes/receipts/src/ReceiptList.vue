@@ -65,7 +65,8 @@ interface Receipt {
  */
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; viewId?: string | null }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, viewId: null })
-const emit = defineEmits<{ edit: [id: string]; print: [id: string] }>()
+/** `open`: a double click on a row shows the receipt in the form of its kind (owner's report no. 3 on the cloud treasury, item 1). */
+const emit = defineEmits<{ edit: [id: string]; print: [id: string]; open: [id: string] }>()
 const api = createApi({ baseUrl: props.apiBase, token: props.token })
 const t = (f: string, e: string) => (props.locale === 'fa' ? f : e)
 const fa = computed(() => props.locale === 'fa')
@@ -283,7 +284,8 @@ onMounted(async () => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in shown" :key="r.id" :class="['clickable', { cancelled: r.state === 'Cancelled', deleted: r.state === 'Deleted', selected: selected?.id === r.id }]" @click="openRow(r)" @mousedown="noSelectOnDoubleClick">
+          <tr v-for="r in shown" :key="r.id" :class="['clickable', { cancelled: r.state === 'Cancelled', deleted: r.state === 'Deleted', selected: selected?.id === r.id }]" :title="t('دوبار کلیک: نمایش رسید در فرم خودش', 'Double click: show the receipt on its form')"
+              @click="openRow(r)" @dblclick="r.state !== 'Deleted' && emit('open', r.id)" @mousedown="noSelectOnDoubleClick">
             <td class="num">{{ num(r.number) }}</td>
             <td class="num"><div v-for="c in r.chequeStatuses ?? []" :key="c.id ?? c.number ?? ''">{{ c.number }}</div></td>
             <td>{{ name(kindNames, r.kind) }}<span v-if="r.method" class="muted small"> – {{ depositMethodName(r.method, fa) }}</span></td>

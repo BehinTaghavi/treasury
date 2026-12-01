@@ -9,6 +9,9 @@
  * - `all`: every request, with a choice of state.
  * A request that is not paid is cancelled («ابطال») with a reason; one not yet approved is returned («عودت») with a reason.
  * `refreshKey` reloads the list (a request saved on the form above it); `highlightId` marks that request's row.
+ * Owner's report no. 3 on the cloud treasury (30 Nov 2026): a double click on a row opens the request on its form (item 1; read-only once
+ * approved); the column «پرداخت جمعی» shows the requests that have main beneficiaries (item 9); the list is easier to read — larger
+ * rows, a header that stays in view while the list scrolls inside its frame, alternate shading (item 11).
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createApi, formatAmount, searchKey, todayJalali, translate, type Locale } from '@treasury/ui-kit'
@@ -152,17 +155,20 @@ onMounted(async () => { await L.load(); await load() })
     </div>
     <p v-if="message" :class="['tr-msg', message.kind]" role="status">{{ message.text }}</p>
 
-    <div class="tr-scroll">
-      <table class="tr-table">
+    <p class="muted small tr-list-hint">{{ t('با یک کلیک جزئیات درخواست زیر فهرست می‌آید؛ با دوبار کلیک فرم درخواست باز می‌شود.', 'One click shows the details under the list; a double click opens the request form.') }}</p>
+    <div class="tr-scroll tr-list-frame">
+      <table class="tr-table tr-list">
         <thead>
           <tr>
             <th>{{ t('شماره', 'No.') }}</th><th>{{ t('تاریخ', 'Date') }}</th><th>{{ t('درخواست کننده', 'Requester') }}</th><th>{{ t('ذینفع', 'Beneficiary') }}</th>
-            <th>{{ t('بابت', 'Purpose') }}</th><th>{{ t('نوع پرداخت', 'Method') }}</th><th>{{ t('مبلغ', 'Amount') }}</th><th>{{ t('اولویت', 'Priority') }}</th>
+            <th>{{ t('بابت', 'Purpose') }}</th><th :title="t('ذینفعان اصلی دارد', 'Has main beneficiaries')">{{ t('پرداخت جمعی', 'Collective') }}</th>
+            <th>{{ t('نوع پرداخت', 'Method') }}</th><th>{{ t('مبلغ', 'Amount') }}</th><th>{{ t('اولویت', 'Priority') }}</th>
             <th>{{ t('وضعیت', 'State') }}</th><th />
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in shown" :key="r.id" :class="['clickable', { cancelled: r.state === 'Cancelled', selected: selected?.id === r.id, fresh: highlightId === r.id }]" @click="selected = r">
+          <tr v-for="r in shown" :key="r.id" :class="['clickable', { cancelled: r.state === 'Cancelled', selected: selected?.id === r.id, fresh: highlightId === r.id }]"
+              :title="t('دوبار کلیک: باز کردن فرم درخواست', 'Double click: open the request form')" @click="selected = r" @dblclick="emit('edit', r.id, false)">
             <td class="num">{{ num(r.number) }}</td>
             <td class="num">{{ r.date }}</td>
             <td>{{ r.requesterName }}</td>
@@ -170,6 +176,7 @@ onMounted(async () => { await L.load(); await load() })
             <td><span v-if="r.method === 'OwnAccountTransfer'" class="muted small">{{ t('حساب مقصد (انتقال گیرنده):', 'Receiving account:') }} </span>{{ r.beneficiaryName }}
               <span class="muted small">{{ r.beneficiaryDetailCode }}</span></td>
             <td>{{ r.purpose }} <span class="muted small">{{ r.purposeGroupName }}</span> <span v-if="r.files?.length" class="tr-tag" :title="t('تصاویر ضمائم', 'Scans')">📎 {{ num(r.files.length) }}</span></td>
+            <td class="tr-mark"><span v-if="r.hasMainBeneficiaries" class="tr-tag later" :title="t('ذینفعان اصلی دارد', 'Has main beneficiaries')">✓ {{ t('دارد', 'yes') }}</span></td>
             <td :class="{ muted: !r.method }">{{ methodName(r.method) }}
               <div v-if="r.cheque" class="muted small">{{ t('چک', 'cheque') }} <span class="num">{{ r.cheque.number }}</span> · {{ t('سررسید', 'due') }} <span class="num">{{ r.cheque.dueDate }}</span></div>
             </td>
@@ -184,10 +191,10 @@ onMounted(async () => { await L.load(); await load() })
               <button v-if="r.state === 'Approved' && !r.paidAmount" type="button" class="tr-link" @click="change(r, 'withdraw-approval')">{{ t('برداشتن تایید', 'Withdraw approval') }}</button>
             </td>
           </tr>
-          <tr v-if="!shown.length"><td colspan="10" class="muted">{{ emptyText }}</td></tr>
+          <tr v-if="!shown.length"><td colspan="11" class="muted">{{ emptyText }}</td></tr>
         </tbody>
         <tfoot v-if="totals.length">
-          <tr><td colspan="6"><strong>{{ t('جمع (بدون ابطال‌شده‌ها)', 'Total (without cancelled)') }}</strong></td>
+          <tr><td colspan="7"><strong>{{ t('جمع (بدون ابطال‌شده‌ها)', 'Total (without cancelled)') }}</strong></td>
             <td class="num" colspan="4"><strong v-for="[c, s] in totals" :key="c" style="margin-inline-end: 1rem">{{ money(s) }} {{ c === 'IRR' ? t('ریال', 'Rial') : c }}</strong></td></tr>
         </tfoot>
       </table>
@@ -252,6 +259,16 @@ onMounted(async () => { await L.load(); await load() })
 <style scoped src="./requests.css"></style>
 <style scoped>
 .tr-actions { white-space: nowrap; }
+/* Report no. 3, item 11: readable rows, the header stays in view while the list scrolls in its frame. */
+.tr-list-hint { margin: .5rem 0 0; }
+.tr-list-frame { max-height: 32rem; overflow: auto; border: 1px solid #d9e2ec; border-radius: 8px; margin-top: .4rem; }
+.tr-list { margin-top: 0; font-size: .9rem; }
+.tr-list thead th { position: sticky; top: 0; z-index: 1; background: #243b53; color: #fff; font-weight: 600; white-space: nowrap; }
+.tr-list tbody tr:nth-child(even) td { background: #f8fafc; }
+.tr-list tbody tr.selected td { background: #dbe7fb; }
+.tr-list td { padding: .55rem .6rem; line-height: 1.6; }
+.tr-list tfoot td { position: sticky; bottom: 0; background: #f1f5f9; }
+.tr-mark { text-align: center; }
 .urgent { color: #c81e1e; font-weight: 600; }
 tr.fresh td { background: #ecfdf3; }
 </style>
