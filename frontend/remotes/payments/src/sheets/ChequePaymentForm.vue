@@ -12,6 +12,8 @@
  *   (answer to QK2);
  * - item 3: cheques are issued only once the beneficiary's bank name, account number and Sheba are in Basic Information; the form says
  *   so and F4 opens the beneficiary's form at its bank details.
+ * Cheque printing (owner's answers to Q14 and Q15, 1 Dec 2026): under each cheque the issuer ticks the fixed texts to print on it, from
+ * the list «عبارت‌های چاپ روی چک» of Basic Information, and chooses Rial (default) or Toman for its amount.
  */
 import VoiceInput from '@treasury/ui-kit/VoiceInput.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -31,7 +33,11 @@ import QuickAdd from '@treasury/ui-kit/QuickAdd.vue'
 import PartyForm from '@treasury/ui-kit/PartyForm.vue'
 
 interface Book { id: string; bankAccountId: string; serial: string; nextSheet: number | null; remainingSheets: number; isActive: boolean; serialDigits: number }
-interface Line { key: number; accountId: string; bookId: string; kind: string; dueDate: string; amount: string; sheet: string; rate: string }
+interface Line {
+  key: number; accountId: string; bookId: string; kind: string; dueDate: string; amount: string; sheet: string; rate: string
+  /** Printed on the cheque (Q14, Q15). */
+  texts: string[]; unit: 'Rial' | 'Toman'
+}
 
 const props = withDefaults(defineProps<{ apiBase?: string; locale?: Locale; token?: () => string | undefined; fiscalYear?: number; requestId?: string }>(),
   { apiBase: '', locale: 'fa', token: undefined, fiscalYear: undefined, requestId: '' })
@@ -51,6 +57,11 @@ const date = ref(todayJalali())
 const note = ref('')
 const signerIds = ref<string[]>([])
 const books = ref<Book[]>([])
+/** «عبارت‌های چاپ روی چک» of Basic Information, the active ones (owner's answer to Q14). */
+const chequeTexts = ref<string[]>([])
+function toggleText(l: Line, text: string, on: boolean) {
+  l.texts = on ? [...l.texts.filter(x => x !== text), text] : l.texts.filter(x => x !== text)
+}
 const refTitle = (id: string | null | undefined) => L.references.value.find(r => r.id === id)?.name ?? ''
 const group = computed(() => L.groups.value.find(g => g.id === request.value?.purposeGroupId))
 const department = (id: string | null) => L.departments.value.find(d => d.id === id)?.name ?? ''
@@ -82,13 +93,14 @@ function blank(amount: number): Line {
   const from = request.value?.payFromKind === 'BankAccount' ? request.value.payFromId ?? '' : ''
   const accountId = accountChoices.value.some(c => c.value === from) ? from : (accountChoices.value[0]?.value ?? '')
   const bookId = books.value.find(b => b.bankAccountId === accountId && b.isActive)?.id ?? ''
-  return { key: nextKey++, accountId, bookId, kind: defaultKind(), dueDate: defaultKind() === 'PostDated' ? request.value?.dueDate ?? '' : '', amount: amount > 0 ? String(amount) : '', sheet: '', rate: '' }
+  return { key: nextKey++, accountId, bookId, kind: defaultKind(), dueDate: defaultKind() === 'PostDated' ? request.value?.dueDate ?? '' : '', amount: amount > 0 ? String(amount) : '', sheet: '', rate: '',
+    texts: [], unit: 'Rial' }
 }
 /** «ثبت چک بعدی»: the next cheque takes what is still left of the request, from the same account. */
 function nextLine() {
   const last = lines.value[lines.value.length - 1]
   const l = blank(left.value)
-  if (last) Object.assign(l, { accountId: last.accountId, bookId: last.bookId, kind: last.kind, rate: last.rate })
+  if (last) Object.assign(l, { accountId: last.accountId, bookId: last.bookId, kind: last.kind, rate: last.rate, texts: [...last.texts], unit: last.unit })
   lines.value.push(l)
 }
 /** Report no. 3, item 13: once a cheque's amount is left, the next cheque takes what is left of the request. */
@@ -127,6 +139,7 @@ function body(): { body: Record<string, unknown> } | { error: string } {
       cheques: lines.value.map(l => ({
         bankAccountId: l.accountId, chequeBookId: l.bookId, kind: l.kind, amount: parseAmount(l.amount), dueDate: l.kind === 'PostDated' || (l.kind === 'Current' && l.dueDate.trim()) ? normaliseJalali(l.dueDate) : null,
         sheetNumber: l.sheet.trim() ? Number(toLatinDigits(l.sheet.trim())) : null, rateToRial: foreign.value ? parseAmount(l.rate) : null,
+        texts: l.texts, unit: l.unit,
       })),
     },
   }
@@ -206,7 +219,11 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'F4') { e.preventDefault(); void openBankDetails(); return }
   if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void save() }
 }
-onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBooks()]); if (request.value) lines.value = [blank(remainingOf(request.value))] })
+async function loadTexts() {
+  const r = await api.get<{ name: string; isActive: boolean }[]>('/api/reference/cheque-texts')
+  if (r.ok) chequeTexts.value = r.value.filter(x => x.isActive !== false).map(x => x.name)
+}
+onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBooks(), loadTexts()]); if (request.value) lines.value = [blank(remainingOf(request.value))] })
 </script>
 
 <template>
@@ -231,7 +248,8 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
               <th>{{ t('شماره چک', 'Cheque no.') }}</th><th>{{ t('سررسید', 'Due') }}</th><th>{{ t('مبلغ', 'Amount') }}</th><th v-if="foreign">{{ t('نرخ ارز', 'Rate') }}</th><th /></tr>
           </thead>
           <tbody>
-            <tr v-for="(l, i) in lines" :key="l.key">
+            <template v-for="(l, i) in lines" :key="l.key">
+            <tr>
               <td class="num">{{ num(i + 1) }}</td>
               <td style="min-width: 9rem"><SearchSelect v-model="l.kind" :options="kindChoices" :aria-label="t(`نوع چک ردیف ${num(i + 1)}`, `Kind of cheque ${i + 1}`)" /></td>
               <td style="min-width: 14rem" class="req">
@@ -253,6 +271,23 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
               <td v-if="foreign" class="req"><AmountInput v-model="l.rate" :decimals="0" :aria-label="t(`نرخ ارز ردیف ${num(i + 1)}`, `Rate of cheque ${i + 1}`)" /></td>
               <td><button type="button" class="tr-link danger" @click="lines.splice(i, 1)">{{ t('حذف', 'Remove') }}</button></td>
             </tr>
+            <!-- Owner's answers to Q14 and Q15: what is printed on this cheque besides its values. -->
+            <tr class="tr-print-row">
+              <td />
+              <td :colspan="foreign ? 8 : 7"><div class="tr-print-choices">
+                <label class="tr-unit">{{ t('مبلغ به', 'Amount in') }}
+                  <select v-model="l.unit" :aria-label="t(`واحد مبلغ چک ردیف ${num(i + 1)}`, `Unit of cheque ${i + 1}`)">
+                    <option value="Rial">{{ t('ریال', 'Rial') }}</option><option value="Toman">{{ t('تومان', 'Toman') }}</option>
+                  </select>
+                </label>
+                <span class="muted small">{{ t('چاپ روی چک:', 'Printed on the cheque:') }}</span>
+                <label v-for="x in chequeTexts" :key="x" class="tr-check tr-chip">
+                  <input type="checkbox" :checked="l.texts.includes(x)" @change="toggleText(l, x, ($event.target as HTMLInputElement).checked)" /> {{ x }}
+                </label>
+                <span v-if="!chequeTexts.length" class="muted small">{{ t('عبارتی در اطلاعات پایه ← «عبارت‌های چاپ روی چک» نیست.', 'No text in Basic Information → texts printed on cheques.') }}</span>
+              </div></td>
+            </tr>
+            </template>
           </tbody>
         </table>
       </div>
@@ -313,5 +348,10 @@ onMounted(async () => { await Promise.all([L.load(), A.load(year.value), loadBoo
 <style scoped>
 .tr-missing { color: #b42318; }
 .tr-left-note { color: #7a5200; font-size: .85rem; }
+.tr-print-row td { border-top: 0; padding-top: 0; background: #fafcff; }
+.tr-chip { display: inline-flex; margin-inline: .5rem; font-size: .82rem; white-space: nowrap; }
+.tr-unit { display: inline-flex; flex-direction: row; align-items: center; gap: .3rem; margin-inline-end: .75rem; font-size: .82rem; }
+/* Stays in view while the table scrolls sideways, and wraps on a phone. */
+.tr-print-choices { position: sticky; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 0; max-width: calc(100vw - 8rem); }
 .bars { display: grid; gap: .4rem; margin-top: .6rem; }
 </style>

@@ -20,6 +20,12 @@ public enum CatalogueKind
     /// (new-version manual item 8; MVC ReferenceType). Each purpose group names up to two of them.
     /// </summary>
     Reference,
+
+    /// <summary>
+    /// A fixed text printed on a cheque when the issuer chooses it (owner's answer to Q14, 1 Dec 2026): «غیرقابل انتقال»، «حامل» …
+    /// The list is edited and grows on the Basic Information screen («با توجه به بروکراسی حاکم … قابل ویرایش و همچنین اضافه کردن آیتم جدید»).
+    /// </summary>
+    ChequeText,
 }
 
 public static class CatalogueKindRules

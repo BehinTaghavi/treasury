@@ -2,9 +2,10 @@
 -- old tables Babs (Access: groups GBid = 0, purposes GBid <> 0), MVC BehalfGroup, Behalfs, ReferenceType, ReferenceTypes_By_BehalfGroup.
 
 -- References are a list of the Basic Information catalogue (kind 'Reference').
+-- NOT VALID: 062 widens this list, and every start runs all scripts again; rows that already use the later kinds must not stop it.
 ALTER TABLE reference.catalogue_item DROP CONSTRAINT IF EXISTS catalogue_item_kind_check;
 ALTER TABLE reference.catalogue_item ADD CONSTRAINT catalogue_item_kind_check
-    CHECK (kind IN ('Currency', 'Country', 'Province', 'City', 'Bank', 'Reference'));
+    CHECK (kind IN ('Currency', 'Country', 'Province', 'City', 'Bank', 'Reference')) NOT VALID;
 
 CREATE TABLE IF NOT EXISTS reference.purpose_group (
     id              uuid        PRIMARY KEY,

@@ -216,6 +216,25 @@ public sealed class PaymentTests
         Assert.Null(IssuedChequeDates.DueOf(InstrumentKind.GuaranteeCheque, D("1405/09/20"), today, today));
     }
 
+    // Cheque printing, owner's answers to Q14 and Q15 (1 Dec 2026): the issuer chooses fixed texts and Rial or Toman for each cheque.
+    [Fact]
+    public void Each_cheque_keeps_its_fixed_texts_and_unit_for_printing_Q14_Q15()
+    {
+        var id = Guid.NewGuid();
+        var a = Cheque(id, amount: 60_000_000);
+        var b = Cheque(id, InstrumentKind.PostDatedCheque, 40_000_000, due: "1405/11/01", number: "000102");
+        Payment Pay(params ChequePrintChoice[] c) => Payment.RecordCheques(id, 1, Header(Request("CurrentCheque")), [a, b], User, TickedAt, printChoices: c);
+
+        var p = Pay(new(a.Id, [" غیرقابل انتقال ", "حامل", "حامل", ""], ChequeAmountUnit.Toman), new(b.Id, []));
+        var only = Assert.Single(p.PrintChoices); // a cheque in Rial without texts needs no entry
+        Assert.Equal((a.Id, ChequeAmountUnit.Toman), (only.InstrumentId, only.Unit));
+        Assert.Equal(["غیرقابل انتقال", "حامل"], only.Texts);
+        Assert.Equal("Payment.InstrumentMismatch", Code(() => Pay(new ChequePrintChoice(Guid.NewGuid(), ["حامل"]))));
+        Assert.Equal("Payment.InstrumentMismatch", Code(() => Pay(new(a.Id, ["حامل"]), new(a.Id, ["بدون خط"]))));
+        Assert.Equal("Payment.ChequeTextsInvalid", Code(() => Pay(new ChequePrintChoice(a.Id, [new string('x', 101)]))));
+        Assert.Equal("Payment.ChequeUnitInvalid", Code(() => Pay(new ChequePrintChoice(a.Id, [], (ChequeAmountUnit)9))));
+    }
+
     // Report no. 3, item 3: the bank details of a beneficiary are optional in Basic Information and asked for when cheques are issued.
     [Fact]
     public void Cheques_are_issued_once_the_beneficiary_has_bank_account_number_and_sheba_cloud_report_3_item_3()

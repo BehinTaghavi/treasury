@@ -66,6 +66,24 @@ public sealed record BeneficiaryBankFact(bool HasBank, bool HasAccountNumber, bo
     public bool IsComplete => HasBank && HasAccountNumber && HasSheba;
 }
 
+/// <summary>The unit of a cheque's amount as printed (owner's answer to Q15, 1 Dec 2026: «در اختیار کاربر باشد … پیش فرض ریال است»).</summary>
+public enum ChequeAmountUnit
+{
+    Rial,
+    Toman,
+}
+
+/// <summary>
+/// What the issuer chose for one cheque of the sheet, to be printed on it (cheque-printing.md; owner's answers to Q14 and Q15): fixed texts
+/// from the list of Basic Information («غیرقابل انتقال»، «حامل» …) and Rial or Toman. The texts are kept as they were chosen, so a later
+/// change of the list does not change a cheque already written.
+/// </summary>
+public sealed record ChequePrintChoice(Guid InstrumentId, IReadOnlyList<string> Texts, ChequeAmountUnit Unit = ChequeAmountUnit.Rial)
+{
+    public const int MaxTexts = 10;
+    public const int MaxTextLength = 100;
+}
+
 public enum PaymentState
 {
     Recorded,
@@ -318,6 +336,9 @@ public sealed class Payment : AggregateRoot<Guid>
     /// <summary>Cheques and notes issued on this sheet.</summary>
     public IReadOnlyList<Guid> InstrumentIds => _instrumentIds;
 
+    /// <summary>The fixed texts and the unit chosen for each cheque of a cheque sheet (owner's answers to Q14 and Q15); empty on other sheets.</summary>
+    public IReadOnlyList<ChequePrintChoice> PrintChoices { get; private set; } = [];
+
     /// <summary>A note payment sheet: the reverse of the note receipt's terms; null for the other kinds.</summary>
     public NotePaymentTerms? NoteTerms { get; private init; }
 
@@ -420,6 +441,26 @@ public sealed class Payment : AggregateRoot<Guid>
         return payment;
     }
 
+    private static List<ChequePrintChoice> CheckPrintChoices(IReadOnlyList<ChequePrintChoice> choices, IReadOnlyList<Instrument> cheques)
+    {
+        var list = new List<ChequePrintChoice>();
+        foreach (var c in choices)
+        {
+            Require(cheques.Any(i => i.Id == c.InstrumentId) && list.All(x => x.InstrumentId != c.InstrumentId), "Payment.InstrumentMismatch",
+                "Print choices belong to the cheques of the sheet, once each.");
+            Require(Enum.IsDefined(c.Unit), "Payment.ChequeUnitInvalid", "A cheque is printed in Rial or Toman.");
+            var texts = (c.Texts ?? []).Select(t => t?.Trim() ?? string.Empty).Where(t => t.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            Require(texts.Count <= ChequePrintChoice.MaxTexts && texts.All(t => t.Length <= ChequePrintChoice.MaxTextLength), "Payment.ChequeTextsInvalid",
+                $"At most {ChequePrintChoice.MaxTexts} texts of at most {ChequePrintChoice.MaxTextLength} characters on a cheque.");
+            if (texts.Count > 0 || c.Unit != ChequeAmountUnit.Rial)
+            {
+                list.Add(new ChequePrintChoice(c.InstrumentId, texts, c.Unit));
+            }
+        }
+
+        return list;
+    }
+
     private static string Compact(string? text) =>
         new string((text ?? string.Empty).Where(c => !char.IsWhiteSpace(c) && c != '-').Select(c => char.IsDigit(c) ? (char)('0' + (int)char.GetNumericValue(c)) : char.ToUpperInvariant(c)).ToArray());
 
@@ -432,8 +473,10 @@ public sealed class Payment : AggregateRoot<Guid>
     /// </summary>
     /// <param name="beneficiaryBank">The beneficiary's bank details in Basic Information; cheques are issued only once bank name, account
     /// number and Sheba are there (report no. 3, item 3; they are optional in Basic Information). Null: not known (not checked).</param>
+    /// <param name="printChoices">Fixed texts and Rial/Toman of each cheque (owner's answers to Q14 and Q15); a cheque left out prints in Rial without texts.</param>
     public static Payment RecordCheques(Guid id, int number, PaymentHeader header, IReadOnlyList<Instrument> cheques, string userId, DateTimeOffset at,
-        FormSigners? signers = null, IReadOnlyList<Guid>? signerIds = null, PaymentExtras? extras = null, BeneficiaryBankFact? beneficiaryBank = null)
+        FormSigners? signers = null, IReadOnlyList<Guid>? signerIds = null, PaymentExtras? extras = null, BeneficiaryBankFact? beneficiaryBank = null,
+        IReadOnlyList<ChequePrintChoice>? printChoices = null)
     {
         ArgumentNullException.ThrowIfNull(cheques);
         Validate(header, PaymentKind.Cheques, number, userId);
@@ -454,6 +497,7 @@ public sealed class Payment : AggregateRoot<Guid>
         // So the cheques of one sheet make exactly what remains of the request (all of it, or what a cancelled cheque gave back, QE12).
         Require(payment.Total == header.Request.Remaining, "Payment.ChequesNotEqualRequest",
             "The cheques of one sheet add up to exactly what remains to be paid on the request.");
+        payment.PrintChoices = CheckPrintChoices(printChoices ?? [], cheques);
         return payment;
     }
 
@@ -495,11 +539,12 @@ public sealed class Payment : AggregateRoot<Guid>
     public static Payment Restore(
         Guid id, PaymentKind kind, int number, PaymentHeader header, string recordedBy, DateTimeOffset recordedAt, Guid? cashDeskId, Money? amount,
         IEnumerable<Guid> instrumentIds, NotePaymentTerms? noteTerms, IReadOnlyList<ReceiptSigner>? signers, decimal total, decimal totalRial, PaymentState state,
-        long version, Guid? bankAccountId = null, PaymentExtras? extras = null, TransferDetails? transfer = null)
+        long version, Guid? bankAccountId = null, PaymentExtras? extras = null, TransferDetails? transfer = null, IReadOnlyList<ChequePrintChoice>? printChoices = null)
     {
         ArgumentNullException.ThrowIfNull(header);
         var p = new Payment(id, kind, number, header, recordedBy, recordedAt)
         {
+            PrintChoices = printChoices ?? [],
             CashDeskId = cashDeskId,
             BankAccountId = bankAccountId,
             Transfer = transfer,
