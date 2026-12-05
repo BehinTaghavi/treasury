@@ -227,6 +227,13 @@ treasury vouchers (S9), with the ready reports that use only them (receipts list
 due date, control of cheques at a date, bounced and legal action, requests waiting for approval or payment, vouchers not confirmed). Payments (S4, S5) and a complete S7 follow
 Phase E; petty cash (S8) follows its operations; combined reports of a group follow the multi-company login.
 
+**Built so far (slice 1, 5 Dec 2026, for the owner to try):** S2 with every condition of panels A–D and F that has data today, and the
+ready reports «چک‌ها و اسناد دریافتنی», «گزارش سررسید چک‌ها», «سررسید تا چند روز جلوتر», «سررسید گذشته و وصول‌نشده», «چک‌های برگشتی و
+اقدام حقوقی», «سنی چک‌های دریافتنی», «کنترل چک‌ها در تاریخ (حسابرسی)» and «اسناد تضمینی». Not yet: the role of the party (only the payer
+is searched), the type of تفصیل, purpose groups (a received cheque keeps only its purpose text; its receipt has the group), «اصل سند»
+and the note terms, certificate of non-payment, saved reports, the matrix and card layouts, composite search (panel G). Rule checks:
+`ReceivedInstrumentReport` in cashflow-svc's domain.
+
 ## 8. Questions for the owner
 
 | # | Question | Owner's answer (5 Dec 2026) |

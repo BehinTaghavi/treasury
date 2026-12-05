@@ -221,6 +221,14 @@ public sealed class ReceiptPostgresTests : IDisposable
         Assert.Equal(("SayadRegistered", "SY-7", "SY-7"), (view.State, view.History[^1].Reference, view.History[^1].Details!.SayadTracking));
         Assert.Contains(await useCases.ListReceivedAsync(InstrumentState.SayadRegistered, CancellationToken.None), i => i.Id == first);
 
+        // Treasury reports, subject S2: the partitions of the chosen year are read with each cheque's steps.
+        var report = await new Treasury.Cashflow.Application.Reports.ReportUseCases(new PostgresUnitOfWork(_dataSource), new PostgresInstrumentRepository())
+            .ReceivedInstrumentsAsync(new([1405], Words: number), CancellationToken.None);
+        Assert.True(report.IsSuccess, report.ErrorCode);
+        Assert.Equal(["InCashDesk", "SayadRegistered"], report.Value!.Rows.Where(x => x.Id == first || x.Id == second).Select(x => x.State));
+        Assert.Empty((await new Treasury.Cashflow.Application.Reports.ReportUseCases(new PostgresUnitOfWork(_dataSource), new PostgresInstrumentRepository())
+            .ReceivedInstrumentsAsync(new([1404], Words: number), CancellationToken.None)).Value!.Rows);
+
         Assert.Equal("Instrument.SayadRegistrationRequired", (await useCases.DepositForCollectionAsync(new(Key(), second, Guid.NewGuid(), "1405/08/23", "F-2"), CancellationToken.None)).ErrorCode);
         Assert.True((await useCases.ChangeStateAsync(new(Key(), second, InstrumentAction.RegisterSayad, "1405/08/23"), CancellationToken.None)).IsSuccess); // rule N3
         Assert.True((await useCases.DepositForCollectionAsync(new(Key(), second, Guid.NewGuid(), "1405/08/23", "F-2"), CancellationToken.None)).IsSuccess);

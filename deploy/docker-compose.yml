@@ -132,6 +132,12 @@ services:
       context: ../frontend
       args: { APP: remotes/requests, REMOTE_BASE_URL: /remotes/requests/ }
 
+  # Treasury reports (docs/domain/treasury-report-filters.md); the data comes from each service's report endpoints.
+  remote-reports:
+    build:
+      context: ../frontend
+      args: { APP: remotes/reports, REMOTE_BASE_URL: /remotes/reports/ }
+
   shell:
     build:
       context: ../frontend
@@ -141,7 +147,7 @@ services:
 
   gateway:
     image: nginx:1.29-alpine
-    depends_on: [shell, remote-receipts, remote-basic-info, remote-requests, cashflow-api, reference-api, accounts-api, requests-api, keycloak]
+    depends_on: [shell, remote-receipts, remote-basic-info, remote-requests, remote-reports, cashflow-api, reference-api, accounts-api, requests-api, keycloak]
     ports:
       # Only this computer can open the system unless GATEWAY_ADDRESS=0.0.0.0 is set (there is no login yet).
       - "${GATEWAY_ADDRESS:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"

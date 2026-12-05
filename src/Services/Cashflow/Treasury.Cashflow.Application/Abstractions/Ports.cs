@@ -22,6 +22,9 @@ public interface IInstrumentRepository
     /// <summary>Received instruments in a state (e.g. in the cash desk, at the bank), by due date.</summary>
     Task<IReadOnlyList<Instrument>> ListReceivedAsync(InstrumentState state, CancellationToken cancellationToken);
 
+    /// <summary>Every received instrument of the given fiscal years (the year it was received), for the reports (panel F «سال‌های مالی»).</summary>
+    Task<IReadOnlyList<Instrument>> ListReceivedByYearsAsync(IReadOnlyCollection<int> fiscalYears, CancellationToken cancellationToken);
+
     /// <summary>The cheques and notes received on one receipt, in the order they were entered.</summary>
     Task<IReadOnlyList<Instrument>> ListByReceiptAsync(Guid receiptId, CancellationToken cancellationToken);
 

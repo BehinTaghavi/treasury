@@ -215,6 +215,18 @@ public sealed class InMemoryInstrumentRepository(InMemoryDatabase db) : IInstrum
         }
     }
 
+    public Task<IReadOnlyList<Instrument>> ListReceivedByYearsAsync(IReadOnlyCollection<int> fiscalYears, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(fiscalYears);
+        lock (db.Gate)
+        {
+            IReadOnlyList<Instrument> list = db.Instruments.Values
+                .Where(s => s.Direction == InstrumentDirection.Received && fiscalYears.Contains(s.OriginFiscalYear))
+                .Select(s => s.ToDomain()).ToList();
+            return Task.FromResult(list);
+        }
+    }
+
     public Task<IReadOnlyList<Instrument>> ListByReceiptAsync(Guid receiptId, CancellationToken cancellationToken)
     {
         lock (db.Gate)

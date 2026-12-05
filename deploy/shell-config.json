@@ -2,7 +2,8 @@
   "remotes": {
     "receipts": "/remotes/receipts/mf-manifest.json",
     "basicinfo": "/remotes/basic-info/mf-manifest.json",
-    "requests": "/remotes/requests/mf-manifest.json"
+    "requests": "/remotes/requests/mf-manifest.json",
+    "reports": "/remotes/reports/mf-manifest.json"
   },
   "apiBase": ""
 }

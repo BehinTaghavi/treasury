@@ -337,6 +337,34 @@ public sealed class PostgresInstrumentRepository : IInstrumentRepository
         return list;
     }
 
+    /// <summary>
+    /// Only the partitions of the chosen years are read (origin_fiscal_year is the partition key). Each instrument is then loaded with
+    /// its steps by <see cref="GetAsync"/>, as the other lists do; a single joined read is left for when the reports need it.
+    /// </summary>
+    public async Task<IReadOnlyList<Instrument>> ListReceivedByYearsAsync(IReadOnlyCollection<int> fiscalYears, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(fiscalYears);
+        var ids = new List<Guid>();
+        await using (var cmd = PostgresUnitOfWork.Current.Command(
+            "SELECT id FROM cashflow.instrument WHERE origin_fiscal_year = ANY(@years) AND direction = 'Received'"))
+        {
+            cmd.Parameters.AddWithValue("years", fiscalYears.ToArray());
+            await using var r = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await r.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                ids.Add(r.GetGuid(0));
+            }
+        }
+
+        var list = new List<Instrument>(ids.Count);
+        foreach (var id in ids)
+        {
+            list.Add((await GetAsync(id, cancellationToken).ConfigureAwait(false))!);
+        }
+
+        return list;
+    }
+
     public async Task<IReadOnlyList<Instrument>> ListByReceiptAsync(Guid receiptId, CancellationToken cancellationToken)
     {
         var ids = new List<Guid>();
