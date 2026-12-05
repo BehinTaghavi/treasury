@@ -142,7 +142,8 @@
     <div class="topbar"><button type="button" onclick="document.getElementById('menu').classList.toggle('open')">☰ منو</button><b>گزارشات انتخابی خزانه</b></div>
     <div class="mocknote">نمونهٔ تصویری برای مدیرعامل (۱۴ آذر ۱۴۰۵) — هنوز ساخته نشده و اطلاعات جدول پایین ساختگی است. با انتخاب «موضوع گزارش» فقط شرط‌های همان موضوع نشان داده می‌شود.</div>
 
-    <div class="alarm">🔔 <b>هشدار سررسید:</b> ۲ چک دریافتی تا <input type="text" value="۷"> روز جلوتر سررسید می‌شود.</div>
+    <div class="alarm"><b>🔔 داشبورد خزانه — اقلام حساس</b> <small style="color:var(--muted)">(کلیک روی هر مورد، همان اقلام را در گزارش «دریافتنی / پرداختنی‌های حساس» باز می‌کند)</small>
+      <div class="ticks" style="margin:6px 0 0;gap:6px 18px"><span>۲ چک دریافتی تا <input type="text" value="۷"> روز جلوتر سررسید می‌شود</span><a class="link" href="#">۱ قلم بیش از ۱٬۰۰۰٬۰۰۰٬۰۰۰ ریال</a><a class="link" href="#">۱ قلم سررسید گذشته و وصول‌نشده</a><a class="link" href="#">۳ چک برگشتی یا در اقدام حقوقی</a></div></div>
 
     <!-- three cards, like the accounting screen -->
     <div class="box">
@@ -158,7 +159,7 @@
         <button class="chip pilot" data-subject="S2">گزارش سررسید چک‌ها</button>
         <button class="chip pilot" data-subject="S2">کنترل چک‌ها در تاریخ</button>
         <button class="chip pilot" data-subject="S2">چک‌های برگشتی و اقدام حقوقی</button>
-        <button class="chip pilot" data-subject="S2">دریافتنی‌های حساس (نزدیک سررسید)</button>
+        <button class="chip pilot" data-subject="S2">دریافتنی / پرداختنی‌های حساس</button>
         <button class="chip pilot" data-subject="S3">گردش مراحل چک و سفته</button>
         <button class="chip pilot" data-subject="S6">درخواست‌های در انتظار تایید</button>
         <button class="chip pilot" data-subject="S6">تایید شده جهت پرداخت</button>
@@ -247,6 +248,7 @@
         <div class="field"><span>به‌جز این طرف حساب‌ها</span><input type="text"></div>
         <div class="grp" data-s="S2 S3 S5"><span>نقش طرف حساب</span>
           <div class="ticks"><label><input type="checkbox" checked> پرداخت کننده / صادرکننده</label><label><input type="checkbox"> گیرندهٔ خرج چک</label><label><input type="checkbox"> ضامن سفته</label><label data-s="S5"><input type="checkbox"> ذینفع</label></div></div>
+        <label class="hint" style="display:block;margin:0 0 10px"><input type="checkbox"> فقط طرف حساب‌های حساس (علامت‌دار)</label>
         <div class="field"><span>فقط این گروه بابت‌ها</span><select><option>همه</option><option>فروش محصول</option><option>پیش دریافت</option><option>خرید مواد</option></select></div>
         <div class="field"><span>به‌جز این گروه بابت‌ها</span><select><option>—</option></select></div>
         <div class="field"><span>بابت</span><input type="text" placeholder="از فهرست گروه یا متن"></div>
@@ -295,6 +297,8 @@
         <div class="pair"><div class="field"><span>ثبت صیادی</span><select><option>همه</option><option>انجام شده</option><option>انجام نشده</option></select></div><div class="field"><span>خارج از مرکز</span><select><option>همه</option><option>بله</option><option>خیر</option></select></div></div>
         <div class="field" style="margin-top:10px"><span>بانک صادرکنندهٔ چک · شهر</span><select><option>همه</option><option>سپه</option><option>صادرات</option></select></div>
         <div class="field" data-s="S2 S3"><span>حساب واگذاری</span><select><option>همه</option></select></div>
+        <details data-s="S2 S5" open style="margin-bottom:10px;border:1px solid var(--accent-line);background:var(--accent-soft);border-radius:8px;padding:6px 10px"><summary style="cursor:pointer;font-weight:700">اقلام حساس (هر کدام از این‌ها)</summary>
+          <div class="ticks" style="margin:6px 0 0"><label><input type="checkbox" checked> دریافتنی تا <input type="text" value="۷" style="width:3em;padding:2px 4px"> روز جلوتر</label><label><input type="checkbox" checked> پرداختنی تا <input type="text" value="۳" style="width:3em;padding:2px 4px"> روز جلوتر</label><label><input type="checkbox" checked> مبلغ بیش از <input type="text" value="۱٬۰۰۰٬۰۰۰٬۰۰۰" style="width:8em;padding:2px 4px"></label><label><input type="checkbox" checked> سررسید گذشته و وصول / پرداخت‌نشده</label><label><input type="checkbox" checked> برگشتی یا در اقدام حقوقی</label><label><input type="checkbox" checked> طرف حساب علامت‌دار «حساس»</label></div></details>
         <div class="ticks"><label><input type="checkbox"> گواهی عدم پرداخت دارد</label><label><input type="checkbox"> تعویضی</label><label><input type="checkbox"> خرج شده بابت درخواست وجه</label></div>
         <details data-s="S2 S3"><summary style="cursor:pointer;color:var(--teal)">مشخصات سفته</summary>
           <div class="field" style="margin-top:8px"><span>دلیل دریافت</span><select><option>همه</option><option>بابت بدهی</option><option>تضمین</option><option>امانی</option><option>سایر</option></select></div>

@@ -9,7 +9,7 @@ the lists and forms of receipts, payments and requests already built.
 
 **Status: design, nothing built.** Reports belong to Phase G (`reporting-svc`), but the screen can start earlier with the subjects
 whose data already exists (receipts, received cheques and notes, payment requests). Questions for the owner: section 8 (QR1–QR12);
-**the owner answered them on 5 Dec 2026** except QR8, which is asked again in plain words; this document already follows the answers.
+**the owner answered them on 5 Dec 2026** (QR8 after it was asked again in plain words); this document follows the answers. QR13 is new.
 A picture of the screen (mock-up, no real data): [treasury-report-screen.html](mockups/treasury-report-screen.html).
 
 Sources: the old program's manual, section 10 «گزارشات» and sections 2-8, 3-8, 3-7 (`legacy/manuals/old-version-manual.txt`), its
@@ -75,6 +75,7 @@ The accounting screen always reports on voucher lines. Treasury has several kind
 | نوع حساب تفصیل | Type of the تفصیل (مشتریان، اشخاص و شرکتها، کارکنان …) | all |
 | **طرف حساب**: فقط این تفصیل‌ها / به‌جز این تفصیل‌ها, wildcard («۲۰۱۰؟؟») | Payer of a receipt, beneficiary of a request or payment, receiver of an endorsed cheque, drawer of a cheque or obligor of a note | all |
 | نقش طرف حساب | پرداخت کننده · ذینفع · گیرندهٔ خرج چک · صادرکننده/متعهد · ضامن سفته | S2, S3, S5 |
+| فقط طرف حساب‌های حساس | Only payers and beneficiaries marked «حساس» (QR8 (d), QR13) | all |
 | گروه بابت: فقط این‌ها / به‌جز این‌ها | Receipt or payment purpose groups (each group has its ledger account) | all |
 | بابت | From the list of the group, or text contains | all |
 | عطف ۱ / عطف ۲ | Value of the group's references (e.g. invoice number) | S1, S4, S6 |
@@ -176,7 +177,7 @@ Each ready report is a saved set of conditions. Source: the old program's manual
 | گردش حساب (پرینت بانک) | S7, one bank account, date range, running balance | 10-4 |
 | گزارش جامع دریافت‌ها و پرداخت‌ها / گزارش بابت‌ها (منابع و مصارف) | S1+S4, date range, grouped by purpose group and purpose | 10-5 |
 | گزارش سررسید چک‌ها | S2+S5, due date range, grouped by day/month or bank | 10-6 |
-| دریافتنی‌ها / پرداختنی‌های حساس | S2+S5 still open and due within «چند روز جلوتر» (receivables and payables, each with its own number of days, as in the old program); what else counts as sensitive: QR8 | 10-7 (Access `Sarresid_alarm`) |
+| دریافتنی‌ها / پرداختنی‌های حساس | S2+S5 still open that meet **any** of the owner's five tests (QR8), each one a tick that can be switched off: (1) due within «چند روز جلوتر», one number of days for receivables and another for payables, as in the old program; (2) amount above «مبلغ بیش از …»; (3) overdue and not yet collected or paid; (4) bounced or in legal action; (5) payer or beneficiary marked «حساس» (QR13). Each row shows which test brought it in | 10-7 (Access `Sarresid_alarm`), widened by the owner |
 | چک‌ها و اسناد دریافتنی | S2, latest status, grouped by status and payer | 10-8, 2-8 |
 | چک‌ها و اسناد پرداختنی صادره | S5 | 10-9, 3-7 |
 | واریز / برداشت – دریافت / پرداخت نقدی | S1 (cash and bank deposit) + S4 (cash and transfers) | 10-10, 3-8 |
@@ -195,7 +196,7 @@ Each ready report is a saved set of conditions. Source: the old program's manual
 | وضعیت دریافت‌ها و پرداخت‌های ذینفعان | S2+S5 for one or several تفصیل, grouped by status | new-version manual (designed, not built) |
 | اقساط وام | S5 instalments of one loan, paid / not paid | Access `Vams` |
 | پرداخت‌های تنخواه گردان | S8, one petty cash, date range, approved / disputed, remaining balance | MVC «لیست پرداخت های تنخواه گردان» |
-| هشدار سررسید (داشبورد) | S2+S5 due within «چند روز جلوتر», a number each user chooses (QR12) | Access start-up alarms, MVC dashboard |
+| هشدار سررسید (داشبورد) | On the treasury dashboard (owner, 5 Dec 2026): S2+S5 due within «چند روز جلوتر» (QR12), **plus three counts with their totals: items above «مبلغ بیش از …», overdue items not collected or paid, bounced items and those in legal action** (tests (a), (b), (c) of QR8); each opens the report «دریافتنی / پرداختنی‌های حساس» with that test | Access start-up alarms, MVC dashboard; widened by the owner |
 
 ### 6.1 Filters of the old programs and where they are now
 
@@ -237,8 +238,9 @@ Phase E; petty cash (S8) follows its operations; combined reports of a group fol
 | QR5 | Saved reports of other users: which are seen? | **Only those their maker shared.** |
 | QR6 | Does a user see only the bank accounts, cash desks and units their rights allow? | **Yes.** |
 | QR7 | Excel output: for every user or only some? | **For every user, and PDF too.** |
-| QR8 | *Asked again in plain words (the first wording was not clear):* in the old program the report «دریافتنی / پرداختنی‌های حساس» listed the cheques and notes **coming due within a few days** (one number of days for receivables, another for payables, set in the program's settings). Is that what «حساس» means for you — only «due soon»? Or should the report also show, for example, (a) items above an amount you set, (b) items already overdue and not collected or paid, (c) bounced cheques and those in legal action, (d) items of particular payers or beneficiaries you mark? | Open. Built for now: due within «چند روز جلوتر» only. |
+| QR8 | *Asked again in plain words:* in the old program «دریافتنی / پرداختنی‌های حساس» listed the items coming due within a few days (separate numbers of days for receivables and payables). Is «حساس» only that, or also (a) items above an amount, (b) overdue items not collected or paid, (c) bounced items and those in legal action, (d) items of payers or beneficiaries you mark? | **Exactly that, plus (a), (b), (c) and (d).** (a), (b) and (c) are **also shown on the treasury dashboard**. |
 | QR9 | Amounts in Rial or Toman? | **Both:** the user chooses Rial or Toman. |
 | QR10 | Multi-year reports? | **The last five fiscal years** can be chosen; separate per year or together, as the user chooses (default separate). |
 | QR11 | Keep the old program's «جستجوی مرکب» (panel G)? | **Yes.** |
 | QR12 | Alarm of items due soon: how many days ahead? | **A parameter «چند روز جلوتر» chosen by the user.** |
+| QR13 | *New, from the answer to QR8:* (1) Is the amount of test (a) typed by each user, like «چند روز جلوتر», or set once for the company? (2) Who may mark a payer or beneficiary «حساس», and where — a tick on the تفصیل in Basic Information? | Proposed: (1) typed by the user and remembered, like the days; (2) a tick «طرف حساب حساس» in Basic Information, set by the treasurer, with the date and user. Not built. |
