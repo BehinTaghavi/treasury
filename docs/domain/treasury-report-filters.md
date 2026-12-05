@@ -9,7 +9,7 @@ the lists and forms of receipts, payments and requests already built.
 
 **Status: design, nothing built.** Reports belong to Phase G (`reporting-svc`), but the screen can start earlier with the subjects
 whose data already exists (receipts, received cheques and notes, payment requests). Questions for the owner: section 8 (QR1–QR12);
-**the owner answered them on 5 Dec 2026** (QR8 after it was asked again in plain words); this document follows the answers. QR13 is new.
+**the owner answered them on 5 Dec 2026** (QR8 after it was asked again in plain words); this document follows the answers. QR13, which followed from QR8, was answered the same day.
 A picture of the screen (mock-up, no real data): [treasury-report-screen.html](mockups/treasury-report-screen.html).
 
 Sources: the old program's manual, section 10 «گزارشات» and sections 2-8, 3-8, 3-7 (`legacy/manuals/old-version-manual.txt`), its
@@ -75,7 +75,7 @@ The accounting screen always reports on voucher lines. Treasury has several kind
 | نوع حساب تفصیل | Type of the تفصیل (مشتریان، اشخاص و شرکتها، کارکنان …) | all |
 | **طرف حساب**: فقط این تفصیل‌ها / به‌جز این تفصیل‌ها, wildcard («۲۰۱۰؟؟») | Payer of a receipt, beneficiary of a request or payment, receiver of an endorsed cheque, drawer of a cheque or obligor of a note | all |
 | نقش طرف حساب | پرداخت کننده · ذینفع · گیرندهٔ خرج چک · صادرکننده/متعهد · ضامن سفته | S2, S3, S5 |
-| فقط طرف حساب‌های حساس | Only payers and beneficiaries marked «حساس» (QR8 (d), QR13) | all |
+| فقط طرف حساب‌های حساس | Only payers and beneficiaries whose تفصیل carries the tick «طرف حساب حساس» (Basic Information, set by the treasurer; QR8 (d), QR13) | all |
 | گروه بابت: فقط این‌ها / به‌جز این‌ها | Receipt or payment purpose groups (each group has its ledger account) | all |
 | بابت | From the list of the group, or text contains | all |
 | عطف ۱ / عطف ۲ | Value of the group's references (e.g. invoice number) | S1, S4, S6 |
@@ -243,4 +243,4 @@ Phase E; petty cash (S8) follows its operations; combined reports of a group fol
 | QR10 | Multi-year reports? | **The last five fiscal years** can be chosen; separate per year or together, as the user chooses (default separate). |
 | QR11 | Keep the old program's «جستجوی مرکب» (panel G)? | **Yes.** |
 | QR12 | Alarm of items due soon: how many days ahead? | **A parameter «چند روز جلوتر» chosen by the user.** |
-| QR13 | *New, from the answer to QR8:* (1) Is the amount of test (a) typed by each user, like «چند روز جلوتر», or set once for the company? (2) Who may mark a payer or beneficiary «حساس», and where — a tick on the تفصیل in Basic Information? | Proposed: (1) typed by the user and remembered, like the days; (2) a tick «طرف حساب حساس» in Basic Information, set by the treasurer, with the date and user. Not built. |
+| QR13 | *New, from the answer to QR8:* (1) Is the amount of test (a) typed by each user, like «چند روز جلوتر», or set once for the company? (2) Who may mark a payer or beneficiary «حساس», and where — a tick on the تفصیل in Basic Information? | **Agreed as proposed:** (1) each user types the amount and it is remembered, like the days; (2) a tick «طرف حساب حساس» on the تفصیل in Basic Information, set by the treasurer, recorded with the date and the user. Not built. |
