@@ -161,4 +161,4 @@ Numbered QI (joining). Pull requests 10, 11, 12 and 14 were built separately fro
 
 ## Treasury reports (owner, 5 Dec 2026)
 
-QR1–QR12, about the conditions of the treasury report screen (subjects, ready reports, status on a past date, aging buckets, saved reports, rights, Excel, sensitive items, multi-year output, composite search, due-date alarm), are in [treasury-report-filters.md](treasury-report-filters.md), section 8. Nothing is built yet.
+QR1–QR12, about the conditions of the treasury report screen (subjects, ready reports, status on a past date, aging buckets, saved reports, rights, Excel, sensitive items, multi-year output, composite search, due-date alarm), are in [treasury-report-filters.md](treasury-report-filters.md), section 8. **Answered 5 Dec 2026 except QR8** (what makes an item «حساس»), asked again there in plain words. Nothing is built yet.

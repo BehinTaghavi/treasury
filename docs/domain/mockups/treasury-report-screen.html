@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>گزارشات انتخابی خزانه — نمونهٔ تصویری</title>
+<!--
+  Mock-up of the treasury selective report screen (docs/domain/treasury-report-filters.md), for the owner, 5 Dec 2026.
+  A picture only: no service is called and every row is invented. Laid out like the accounting system's «گزارشات انتخابی».
+  Choosing a subject shows only the conditions that apply to it (sections 2-4 of the design).
+-->
+<style>
+  :root {
+    --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #f3f4f6; --card: #fff;
+    --menu: #1e3a5f; --accent: #e0901f; --accent-soft: #fdf3dc; --accent-line: #f0c46a;
+    --blue: #2563eb; --green: #15803d; --purple: #7c3aed; --teal: #0f766e; --red: #b91c1c; --orange: #c2410c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Vazirmatn, "Segoe UI", Tahoma, sans-serif; color: var(--ink); background: var(--bg); font-size: 14px; }
+  .layout { display: flex; min-height: 100vh; }
+  /* side menu (right, as in the treasury shell) */
+  .menu { width: 230px; background: #fff; border-inline-start: 1px solid var(--line); padding: 12px 0; flex: none; }
+  .menu h4 { margin: 14px 18px 6px; color: var(--blue); font-size: 13px; }
+  .menu a { display: block; padding: 8px 18px; color: var(--ink); text-decoration: none; }
+  .menu a.on { background: #e8f0fe; color: var(--blue); font-weight: 700; border-radius: 6px; margin: 0 8px; }
+  .menu .brand { display: flex; align-items: center; gap: 8px; padding: 6px 16px 12px; border-bottom: 1px solid var(--line); }
+  .logo { width: 36px; height: 36px; border-radius: 8px; background: var(--menu); color: #fff; display: grid; place-items: center; font-weight: 700; }
+  main { flex: 1; min-width: 0; padding: 14px; }
+  .topbar { display: none; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .topbar button { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 10px; }
+  .mocknote { background: #eef2ff; border: 1px dashed #818cf8; color: #3730a3; border-radius: 8px; padding: 6px 12px; margin-bottom: 12px; font-size: 13px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  /* three cards */
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
+  .bigcard { display: flex; gap: 10px; align-items: center; border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+  .bigcard.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .bigcard b { display: block; font-size: 16px; }
+  .bigcard small { opacity: .85; }
+  .ico { width: 30px; height: 30px; border-radius: 8px; background: #fff; color: var(--accent); display: grid; place-items: center; flex: none; font-size: 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; background: #fff; cursor: pointer; font: inherit; color: var(--ink); }
+  .chip:hover { border-color: var(--accent); }
+  .chip.pilot { border-color: var(--accent-line); }
+  .chip.later { color: #9ca3af; border-style: dashed; cursor: default; }
+  .chip.later::after { content: " · بعداً"; font-size: 11px; }
+  .legend { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .banner { display: flex; align-items: center; gap: 12px; background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 10px; padding: 10px 16px; margin-bottom: 14px; }
+  .banner b { font-size: 18px; }
+  /* saved reports */
+  .saved { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; align-items: end; }
+  .saved h3 { margin: 0; font-size: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  label { color: var(--ink); }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .field > span { font-size: 13px; color: #374151; }
+  input[type=text], select { font: inherit; border: 1px solid #d1d5db; border-radius: 8px; padding: 7px 10px; background: #fff; width: 100%; min-width: 0; }
+  input[dir=ltr] { text-align: right; }
+  .btn { font: inherit; border: none; border-radius: 8px; padding: 8px 16px; cursor: pointer; background: #e5e7eb; color: var(--ink); }
+  .btn.primary { background: var(--blue); color: #fff; }
+  .btn.save { background: #93b4f5; color: #fff; }
+  .link { color: var(--blue); text-decoration: none; }
+  /* subject */
+  .subjects { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+  .subj { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; gap: 8px; align-items: flex-start; cursor: pointer; background: #fff; }
+  .subj input { margin-top: 4px; }
+  .subj small { display: block; color: var(--muted); font-size: 12px; }
+  .subj.on { border-color: var(--accent); background: var(--accent-soft); }
+  .subj.later { opacity: .55; }
+  .tag { font-size: 11px; border-radius: 6px; padding: 1px 6px; background: #fef3c7; color: #92400e; margin-inline-start: 4px; }
+  .tag.now { background: #dcfce7; color: #166534; }
+  /* panels */
+  .panels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: start; }
+  .panel { background: #fff; border: 1px solid var(--line); border-top: 4px solid; border-radius: 10px; padding: 12px 14px; }
+  .panel h3 { margin: 0 0 10px; font-size: 17px; }
+  .pA { border-top-color: var(--green); } .pA h3 { color: var(--green); }
+  .pB { border-top-color: var(--blue); } .pB h3 { color: var(--blue); }
+  .pC { border-top-color: var(--purple); } .pC h3 { color: var(--purple); }
+  .pD { border-top-color: var(--teal); } .pD h3 { color: var(--teal); }
+  .pE { border-top-color: var(--red); } .pE h3 { color: var(--red); }
+  .pF { border-top-color: var(--orange); } .pF h3 { color: var(--orange); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pair .field { margin-bottom: 0; }
+  .grp { border-top: 1px dashed var(--line); padding-top: 8px; margin-top: 4px; }
+  .grp > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .ticks { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 10px; }
+  .ticks label { white-space: nowrap; }
+  .hint { color: var(--muted); font-size: 12px; margin: -4px 0 10px; }
+  details.panelG { margin-top: 14px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  details.panelG summary { cursor: pointer; font-weight: 700; color: #374151; }
+  .cond { display: grid; grid-template-columns: 70px 1.3fr 1fr 1.2fr 32px; gap: 6px; margin-top: 8px; align-items: center; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; margin: 16px 0; }
+  /* result preview */
+  .report-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 2px solid var(--ink); padding-bottom: 8px; margin-bottom: 8px; }
+  .report-head .co { display: flex; gap: 8px; align-items: center; }
+  .conds { font-size: 12px; color: #374151; background: #f9fafb; border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: right; white-space: nowrap; }
+  th { background: #f3f4f6; }
+  td.num { direction: ltr; text-align: left; font-variant-numeric: tabular-nums; }
+  tr.sub td { background: #fdf3dc; font-weight: 700; }
+  tr.tot td { background: #e5e7eb; font-weight: 700; }
+  .late { color: var(--red); font-weight: 700; }
+  .badge { font-size: 12px; border-radius: 6px; padding: 1px 6px; background: #e0f2fe; color: #075985; }
+  .hide { display: none !important; }
+  .alarm { background: #fff7e6; border: 1px solid var(--accent-line); border-radius: 10px; padding: 8px 14px; font-size: 13px; margin-bottom: 12px; }
+  .alarm input { width: 3.2em; padding: 2px 4px; text-align: center; }
+
+  @media (max-width: 1100px) { .panels { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 900px) {
+    .menu { display: none; position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 5; box-shadow: 0 0 20px rgba(0,0,0,.2); overflow-y: auto; }
+    .menu.open { display: block; }
+    .topbar { display: flex; }
+    .cards { grid-template-columns: 1fr; }
+    .saved { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    main { padding: 10px; }
+    .panels { grid-template-columns: 1fr; }
+    .cond { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="menu" id="menu">
+    <div class="brand"><div class="logo">آرم</div><div><b>نام شرکت</b><br><small style="color:var(--muted)">خزانه‌داری</small></div></div>
+    <a href="#">داشبورد</a>
+    <a href="#">اطلاعات پایه</a>
+    <a href="#">موجودی اول دوره</a>
+    <a href="#">درخواست وجه</a>
+    <a href="#">پرداخت‌ها</a>
+    <a href="#">دریافت‌ها</a>
+    <h4>📊 گزارش‌ها</h4>
+    <a href="#" class="on">گزارشات انتخابی خزانه</a>
+    <a href="#">گزارش‌های آماده</a>
+    <a href="#">گزارش سررسید و سنی اسناد</a>
+    <a href="#">کارت چک / درخواست</a>
+  </nav>
+
+  <main>
+    <div class="topbar"><button type="button" onclick="document.getElementById('menu').classList.toggle('open')">☰ منو</button><b>گزارشات انتخابی خزانه</b></div>
+    <div class="mocknote">نمونهٔ تصویری برای مدیرعامل (۱۴ آذر ۱۴۰۵) — هنوز ساخته نشده و اطلاعات جدول پایین ساختگی است. با انتخاب «موضوع گزارش» فقط شرط‌های همان موضوع نشان داده می‌شود.</div>
+
+    <div class="alarm">🔔 <b>هشدار سررسید:</b> ۲ چک دریافتی تا <input type="text" value="۷"> روز جلوتر سررسید می‌شود.</div>
+
+    <!-- three cards, like the accounting screen -->
+    <div class="box">
+      <div class="cards">
+        <div class="bigcard"><div class="ico">★</div><div><b>گزارش‌های آماده خزانه</b><small>گزارش‌های همیشگی با شرط‌های از پیش پرشده</small></div></div>
+        <div class="bigcard on"><div class="ico">⏷</div><div><b>گزارشات انتخابی خزانه</b><small>هر گزارش با هر شرط، برای یک یا چند سال</small></div></div>
+        <div class="bigcard"><div class="ico">⌛</div><div><b>گزارش سررسید و سنی اسناد</b><small>چک و سفته‌ها به تفکیک مهلت سررسید</small></div></div>
+      </div>
+      <div class="chips" id="ready">
+        <button class="chip pilot" data-subject="S1">فهرست دریافت‌ها</button>
+        <button class="chip pilot" data-subject="S1">دریافت‌ها بر اساس بابت</button>
+        <button class="chip pilot" data-subject="S2">چک‌ها و اسناد دریافتنی</button>
+        <button class="chip pilot" data-subject="S2">گزارش سررسید چک‌ها</button>
+        <button class="chip pilot" data-subject="S2">کنترل چک‌ها در تاریخ</button>
+        <button class="chip pilot" data-subject="S2">چک‌های برگشتی و اقدام حقوقی</button>
+        <button class="chip pilot" data-subject="S2">دریافتنی‌های حساس (نزدیک سررسید)</button>
+        <button class="chip pilot" data-subject="S3">گردش مراحل چک و سفته</button>
+        <button class="chip pilot" data-subject="S6">درخواست‌های در انتظار تایید</button>
+        <button class="chip pilot" data-subject="S6">تایید شده جهت پرداخت</button>
+        <button class="chip pilot" data-subject="S6">درخواست‌های پرداخت‌نشده بر اساس سن</button>
+        <button class="chip pilot" data-subject="S9">اسناد تایید نشده</button>
+        <button class="chip later" title="پس از ساخت پرداخت‌ها (فاز E)">خلاصه گردش عملیات روزانه</button>
+        <button class="chip later" title="پس از ساخت پرداخت‌ها (فاز E)">گزارش نقدینگی</button>
+        <button class="chip later" title="پس از ساخت پرداخت‌ها (فاز E)">گردش حساب (پرینت بانک)</button>
+        <button class="chip later" title="پس از ساخت پرداخت‌ها (فاز E)">چک‌ها و اسناد پرداختنی صادره</button>
+        <button class="chip later" title="پس از ساخت پرداخت‌ها (فاز E)">دریافتنی / پرداختنی آتی (ماهانه)</button>
+        <button class="chip later" title="پس از ساخت پرداخت‌ها (فاز E)">گزارش دسته چک‌ها</button>
+        <button class="chip later" title="پس از ساخت عملیات تنخواه">پرداخت‌های تنخواه گردان</button>
+      </div>
+      <div class="legend">دکمه‌های پررنگ: گزارش‌های اول برای پایلوت (پاسخ QR2). دکمه‌های کم‌رنگ: پس از ساخت پرداخت‌ها و تنخواه.</div>
+    </div>
+
+    <div class="banner"><span style="color:var(--accent);font-size:22px">⏷</span><b>گزارشات انتخابی خزانه</b><span style="color:var(--muted)">سال مالی ۱۴۰۵</span></div>
+
+    <!-- saved reports -->
+    <div class="box saved">
+      <div>
+        <div class="row" style="margin-bottom:8px"><h3>گزارش‌های ذخیره‌شده</h3>
+          <label><input type="radio" name="own" checked> گزارش‌های من</label>
+          <label><input type="radio" name="own"> گزارش‌های مشترک</label>
+        </div>
+        <a class="link" href="#">چک‌های سررسید این ماه</a> · <a class="link" href="#">برگشتی‌های امسال به تفکیک پرداخت کننده</a>
+      </div>
+      <div class="field" style="margin:0"><span>جستجو در نام</span><input type="text"></div>
+      <div class="field" style="margin:0"><span>نام برای ذخیرهٔ شرط‌های فعلی</span><input type="text" placeholder="مثلاً: دریافتی‌های نزد صندوق — شعبه مرکزی"></div>
+      <div class="row"><button class="btn save">ذخیره با این نام</button><label><input type="checkbox"> مشترک با همهٔ کاربران</label></div>
+    </div>
+
+    <!-- panel 0: subject -->
+    <div class="box">
+      <h3 style="margin:0 0 10px">۰ · موضوع گزارش <small style="color:var(--muted);font-weight:400">— هر سطر گزارش چیست</small></h3>
+      <div class="subjects" id="subjects">
+        <label class="subj"><input type="radio" name="s" value="S1"><div>دریافت‌ها <span class="tag now">اکنون</span><small>هر سطر یک رسید: نقدی، واریز، چک، سفته</small></div></label>
+        <label class="subj"><input type="radio" name="s" value="S2" checked><div>چک و سفته‌های دریافتی <span class="tag now">اکنون</span><small>هر سطر یک چک یا سفته</small></div></label>
+        <label class="subj"><input type="radio" name="s" value="S3"><div>گردش مراحل چک و سفته <span class="tag now">اکنون</span><small>هر سطر یک مرحله: واگذاری، وصول، برگشت…</small></div></label>
+        <label class="subj"><input type="radio" name="s" value="S6"><div>درخواست‌های وجه <span class="tag now">اکنون</span><small>هر سطر یک درخواست با پرداخت‌هایش</small></div></label>
+        <label class="subj"><input type="radio" name="s" value="S9"><div>اسناد حسابداری خزانه <span class="tag now">اکنون</span><small>هر سطر یک سطر سند</small></div></label>
+        <label class="subj later"><input type="radio" name="s" value="S4"><div>پرداخت‌ها <span class="tag">فاز E</span><small>هر سطر یک پرداخت</small></div></label>
+        <label class="subj later"><input type="radio" name="s" value="S5"><div>چک و سفته‌های پرداختی <span class="tag">فاز E</span><small>هر سطر یک چک صادره</small></div></label>
+        <label class="subj later"><input type="radio" name="s" value="S7"><div>گردش و موجودی بانک و صندوق <span class="tag">فاز E</span><small>با موجودی اول دوره و مانده</small></div></label>
+        <label class="subj later"><input type="radio" name="s" value="S8"><div>تنخواه گردان <span class="tag">بعداً</span><small>پرداخت‌ها و ترمیم تنخواه</small></div></label>
+      </div>
+    </div>
+
+    <div class="panels">
+      <!-- A -->
+      <section class="panel pA">
+        <h3>الف · تاریخ و شماره</h3>
+        <div class="field"><span>نوع تاریخ</span>
+          <select id="dateKind">
+            <option data-s="S1 S2">تاریخ دریافت</option>
+            <option data-s="S2 S5">تاریخ سررسید</option>
+            <option data-s="S2 S3">تاریخ مرحله (واگذاری، وصول، برگشت…)</option>
+            <option data-s="S6">تاریخ درخواست</option>
+            <option data-s="S6">تاریخ تایید درخواست</option>
+            <option data-s="S4 S5">تاریخ پرداخت / صدور</option>
+            <option data-s="S1 S3 S9">تاریخ تایید سند</option>
+            <option>بدون محدودهٔ تاریخی</option>
+          </select></div>
+        <div class="pair"><div class="field"><span>از</span><input type="text" value="۱۴۰۵/۰۱/۰۱"></div><div class="field"><span>تا</span><input type="text" value="۱۴۰۵/۰۹/۱۴"></div></div>
+        <div class="field" data-s="S2 S5 S7" style="margin-top:10px"><span>وضعیت در تاریخ <small style="color:var(--muted)">(وضعیت چک‌ها همان‌طور که در این روز بود)</small></span><input type="text" placeholder="مثلاً ۱۴۰۵/۰۶/۳۱"></div>
+        <div data-s="S1 S4 S6">
+          <div class="pair" style="margin-top:10px"><div class="field"><span>شمارهٔ رسید / درخواست از</span><input type="text"></div><div class="field"><span>تا</span><input type="text"></div></div>
+          <div class="field" style="margin-top:10px"><span>فقط این شماره‌ها (مثل ۵، ۸-۱۲)</span><input type="text"></div>
+          <div class="field"><span>به‌جز این شماره‌ها</span><input type="text"></div>
+        </div>
+        <div class="field" data-s="S1 S3 S4"><span>شمارهٔ پیگیری / فیش / مرجع شامل</span><input type="text"></div>
+        <div class="field"><span>شرح (بابت یا توضیحات) شامل</span><input type="text"></div>
+        <label class="hint" style="display:block;margin-top:-6px"><input type="checkbox"> شامل یکی از این کلمات (چند کلمه با ویرگول)</label>
+        <div class="grp" data-s="S1 S4 S6"><span>وضعیت ثبت</span>
+          <div class="ticks"><label><input type="checkbox" checked> ثبت شده</label><label><input type="checkbox"> ابطال شده</label></div></div>
+        <div class="grp" data-s="S1 S3 S4 S9"><span>سند حسابداری</span>
+          <div class="ticks"><label><input type="checkbox" checked> تایید شده</label><label><input type="checkbox" checked> تایید نشده</label></div></div>
+        <div class="field"><span>ثبت کننده / تاییدکننده</span><select><option>همه</option><option>کاربر نمونه ۱</option></select></div>
+      </section>
+
+      <!-- B -->
+      <section class="panel pB">
+        <h3>ب · طرف حساب، بابت و واحد</h3>
+        <div class="field"><span>نوع حساب تفصیل</span><select><option>همه</option><option>مشتریان</option><option>اشخاص و شرکتها</option><option>کارکنان</option></select></div>
+        <div class="field"><span>فقط این طرف حساب‌ها (کد تفصیل، با ؟ مثل ۲۰۱۰؟؟)</span><input type="text"></div>
+        <div class="field"><span>به‌جز این طرف حساب‌ها</span><input type="text"></div>
+        <div class="grp" data-s="S2 S3 S5"><span>نقش طرف حساب</span>
+          <div class="ticks"><label><input type="checkbox" checked> پرداخت کننده / صادرکننده</label><label><input type="checkbox"> گیرندهٔ خرج چک</label><label><input type="checkbox"> ضامن سفته</label><label data-s="S5"><input type="checkbox"> ذینفع</label></div></div>
+        <div class="field"><span>فقط این گروه بابت‌ها</span><select><option>همه</option><option>فروش محصول</option><option>پیش دریافت</option><option>خرید مواد</option></select></div>
+        <div class="field"><span>به‌جز این گروه بابت‌ها</span><select><option>—</option></select></div>
+        <div class="field"><span>بابت</span><input type="text" placeholder="از فهرست گروه یا متن"></div>
+        <div class="pair" data-s="S1 S4 S6"><div class="field"><span>عطف ۱ (مثلاً شمارهٔ فاکتور)</span><input type="text"></div><div class="field"><span>عطف ۲</span><input type="text"></div></div>
+        <div class="field" data-s="S1 S4 S6" style="margin-top:10px"><span>واحد سازمانی</span><select><option>همه</option><option>فروش</option><option>تدارکات</option></select></div>
+        <div class="pair" data-s="S6 S4"><div class="field"><span>درخواست کننده</span><select><option>همه</option></select></div><div class="field"><span>مرکز هزینه</span><select><option>همه</option></select></div></div>
+        <div class="grp" data-s="S1" style="margin-top:10px"><span>وجوه حاصل فروش</span>
+          <div class="ticks"><label><input type="radio" name="sp" checked> همه</label><label><input type="radio" name="sp"> بله</label><label><input type="radio" name="sp"> خیر</label></div></div>
+      </section>
+
+      <!-- C -->
+      <section class="panel pC" data-s="S1 S2 S3 S4 S5 S6 S7 S8">
+        <h3>ج · بانک، صندوق و نوع وجه</h3>
+        <div class="field" data-s="S1 S2 S3 S4 S7"><span>حساب بانکی شرکت (چند انتخابی)</span><select multiple size="3"><option>ملت جاری ۱۲۳۴</option><option>ملی جاری ۵۶۷۸</option><option>تجارت سپرده ۹۰۱۲</option></select></div>
+        <div class="field" data-s="S1 S4 S7"><span>بانک · شعبه</span><select><option>همه</option><option>ملت</option><option>ملی</option></select></div>
+        <div class="field" data-s="S7"><span>نوع حساب بانکی</span><select><option>همه</option><option>جاری قرض‌الحسنه</option><option>کوتاه‌مدت</option><option>بلندمدت</option></select></div>
+        <div class="field" data-s="S1 S4 S7 S8"><span>صندوق · تنخواه گردان</span><select><option>همه</option><option>صندوق مرکزی</option></select></div>
+        <div class="grp" data-s="S1"><span>نوع دریافت</span>
+          <div class="ticks"><label><input type="checkbox" checked> نقدی</label><label><input type="checkbox" checked> واریز به حساب / کارتخوان</label><label><input type="checkbox" checked> چک</label><label><input type="checkbox" checked> سفته</label></div></div>
+        <div class="grp" data-s="S1"><span>نوع واریز</span>
+          <div class="ticks"><label><input type="checkbox" checked> پایا</label><label><input type="checkbox" checked> ساتنا</label><label><input type="checkbox" checked> انتقال داخلی</label><label><input type="checkbox" checked> واریز نقدی در شعبه</label><label><input type="checkbox" checked> کارت به کارت</label><label><input type="checkbox" checked> درگاه پرداخت</label><label><input type="checkbox" checked> کارتخوان (POS)</label></div></div>
+        <div class="grp" data-s="S4 S6"><span>نوع پرداخت</span>
+          <div class="ticks"><label><input type="checkbox" checked> چک روز</label><label><input type="checkbox" checked> چک مدت‌دار</label><label><input type="checkbox" checked> چک تضمینی</label><label><input type="checkbox" checked> نقدی</label><label><input type="checkbox" checked> سفته</label><label><input type="checkbox" checked> سفته تضمینی</label><label><input type="checkbox" checked> نقل و انتقال بین بانکی</label><label><input type="checkbox" checked> کارت به کارت</label></div></div>
+        <div class="field"><span>ارز</span><select><option>همه</option><option>ریال</option><option>دلار</option><option>یورو</option></select></div>
+        <div class="pair"><div class="field"><span>مبلغ از</span><input type="text"></div><div class="field"><span>تا</span><input type="text"></div></div>
+      </section>
+
+      <!-- D -->
+      <section class="panel pD" data-s="S2 S3 S5">
+        <h3>د · چک و سفته</h3>
+        <div class="grp" style="border:0;padding-top:0"><span>نوع سند</span>
+          <div class="ticks"><label><input type="checkbox" checked> چک</label><label><input type="checkbox" checked> چک بانکی</label><label><input type="checkbox" checked> چک تضمینی</label><label><input type="checkbox" checked> سفته</label><label><input type="checkbox" checked> سفته تضمینی</label><label><input type="checkbox" checked> روز</label><label><input type="checkbox" checked> مدت‌دار</label></div></div>
+        <div class="grp" data-s="S2 S3"><span>آخرین وضعیت</span>
+          <div class="ticks">
+            <label><input type="checkbox" checked> نزد صندوق</label><label><input type="checkbox" checked> ثبت صیادی شد</label><label><input type="checkbox" checked> در جریان وصول</label>
+            <label><input type="checkbox"> وصول چک</label><label><input type="checkbox"> عودت چک از بانک</label><label><input type="checkbox"> برگشت چک / واخواست</label>
+            <label><input type="checkbox"> اقدام حقوقی</label><label><input type="checkbox"> تعویض چک</label><label><input type="checkbox"> خرج شده</label>
+            <label><input type="checkbox"> عودت از صندوق</label><label><input type="checkbox"> ابطال شده</label>
+          </div></div>
+        <div class="field" data-s="S2 S3"><span>مرحلهٔ انجام‌شده در دورهٔ تاریخ بخش الف</span><select><option>—</option><option>واگذاری به بانک</option><option>وصول چک</option><option>برگشت چک</option><option>خرج چک</option><option>اقدام حقوقی</option></select></div>
+        <div class="field" data-s="S2"><span>حالت ویژه</span><select><option>—</option><option>سررسید گذشته و وصول‌نشده</option><option>سررسید گذشته و نزد صندوق</option><option>سررسید گذشته و در جریان وصول</option><option>وصول شده پس از سررسید</option><option>برگشتی و عودت‌نشده</option></select></div>
+        <div class="pair"><div class="field"><span>سررسید از</span><input type="text"></div><div class="field"><span>تا</span><input type="text"></div></div>
+        <div class="ticks" style="margin-top:8px"><label><input type="checkbox"> سررسید گذشته</label><label><input type="checkbox"> سررسید تا <input type="text" value="۷" style="width:3em;padding:2px 4px"> روز جلوتر</label><label><input type="checkbox"> بدون سررسید (تضمینی / عندالمطالبه)</label></div>
+        <div class="pair"><div class="field"><span>شمارهٔ چک / سفته از</span><input type="text"></div><div class="field"><span>تا</span><input type="text"></div></div>
+        <div class="field" style="margin-top:10px"><span>شناسهٔ صیاد</span><input type="text" dir="ltr"></div>
+        <div class="pair"><div class="field"><span>ثبت صیادی</span><select><option>همه</option><option>انجام شده</option><option>انجام نشده</option></select></div><div class="field"><span>خارج از مرکز</span><select><option>همه</option><option>بله</option><option>خیر</option></select></div></div>
+        <div class="field" style="margin-top:10px"><span>بانک صادرکنندهٔ چک · شهر</span><select><option>همه</option><option>سپه</option><option>صادرات</option></select></div>
+        <div class="field" data-s="S2 S3"><span>حساب واگذاری</span><select><option>همه</option></select></div>
+        <div class="ticks"><label><input type="checkbox"> گواهی عدم پرداخت دارد</label><label><input type="checkbox"> تعویضی</label><label><input type="checkbox"> خرج شده بابت درخواست وجه</label></div>
+        <details data-s="S2 S3"><summary style="cursor:pointer;color:var(--teal)">مشخصات سفته</summary>
+          <div class="field" style="margin-top:8px"><span>دلیل دریافت</span><select><option>همه</option><option>بابت بدهی</option><option>تضمین</option><option>امانی</option><option>سایر</option></select></div>
+          <div class="pair"><div class="field"><span>نوع سند</span><select><option>همه</option><option>کاغذی</option><option>الکترونیکی</option></select></div><div class="field"><span>نوع سررسید</span><select><option>همه</option><option>معین</option><option>عندالمطالبه</option></select></div></div>
+          <div class="pair" style="margin-top:8px"><div class="field"><span>اصل سند</span><select><option>همه</option><option>دریافت شد</option><option>دریافت نشد</option></select></div><div class="field"><span>ضامن</span><input type="text"></div></div>
+        </details>
+        <div data-s="S5" class="field" style="margin-top:10px"><span>دسته چک · سری (چک صادره)</span><select><option>همه</option></select></div>
+      </section>
+
+      <!-- E -->
+      <section class="panel pE" data-s="S6 S4">
+        <h3>ه · درخواست وجه</h3>
+        <div class="grp" style="border:0;padding-top:0"><span>وضعیت</span>
+          <div class="ticks"><label><input type="checkbox" checked> ثبت شده</label><label><input type="checkbox" checked> تایید شده</label><label><input type="checkbox" checked> پرداخت ناقص</label><label><input type="checkbox"> پرداخت شده</label><label><input type="checkbox"> ابطال شده</label></div></div>
+        <div class="grp"><span>اولویت</span>
+          <div class="ticks"><label><input type="checkbox" checked> عادی</label><label><input type="checkbox" checked> فوری</label><label><input type="checkbox" checked> خیلی فوری</label></div></div>
+        <div class="pair"><div class="field"><span>سررسید درخواست از</span><input type="text"></div><div class="field"><span>تا</span><input type="text"></div></div>
+        <div class="field" style="margin-top:10px"><span>پرداخت از</span><select><option>همه</option><option>حساب بانکی</option><option>صندوق</option><option>خزانه تعیین می‌کند</option></select></div>
+        <div class="field"><span>تاییدکننده</span><select><option>همه</option></select></div>
+        <div class="field"><span>مدت انتظار بیش از … روز</span><div class="row" style="gap:6px"><input type="text" style="width:5em"><select style="flex:1"><option>از ثبت (در انتظار تایید)</option><option>از تایید (در انتظار پرداخت)</option></select></div></div>
+        <div class="pair"><div class="field"><span>ماندهٔ پرداخت‌نشده از</span><input type="text"></div><div class="field"><span>تا</span><input type="text"></div></div>
+        <div class="ticks" style="margin-top:10px"><label><input type="checkbox"> پرداخت جمعی دارد</label><label><input type="checkbox"> تصویر ضمائم دارد</label></div>
+      </section>
+
+      <!-- F -->
+      <section class="panel pF">
+        <h3>و · سال مالی و خروجی</h3>
+        <div class="grp" style="border:0;padding-top:0"><span>سال‌های مالی گزارش (پنج سال آخر)</span>
+          <div class="ticks"><label><input type="checkbox" checked> ۱۴۰۵ (سال جاری)</label><label><input type="checkbox"> ۱۴۰۴</label><label><input type="checkbox"> ۱۴۰۳</label><label><input type="checkbox"> ۱۴۰۲</label><label><input type="checkbox"> ۱۴۰۱</label></div>
+          <div class="ticks"><label><input type="radio" name="yrs" checked> هر سال جداگانه</label><label><input type="radio" name="yrs"> همهٔ سال‌ها یکجا</label></div></div>
+        <div class="field"><span>شکل گزارش</span><select id="shape"><option>فهرست ریز</option><option selected>خلاصه با گروه‌بندی</option><option>سررسیدی / سنی</option><option>ماتریسی (سطر × ستون)</option><option>کارت هر چک / درخواست</option></select></div>
+        <div class="pair"><div class="field"><span>گروه‌بندی سطح ۱</span><select><option>ماه سررسید</option><option>طرف حساب</option><option>آخرین وضعیت</option><option>حساب بانکی</option><option>گروه بابت</option><option>واحد سازمانی</option><option>بانک</option><option>کاربر</option></select></div><div class="field"><span>سطح ۲</span><select><option>—</option><option>طرف حساب</option><option>آخرین وضعیت</option></select></div></div>
+        <div class="field" style="margin-top:10px"><span>ستون‌های سنی</span><select><option>۳۰ / ۶۰ / ۹۰ روز (قابل تغییر)</option><option>امروز · تا پایان هفته · تا پایان ماه · بعد</option><option>۱۲ ماه سال (فروردین … اسفند)</option></select></div>
+        <div class="field"><span>چند روز جلوتر <small style="color:var(--muted)">(برای سررسیدهای نزدیک؛ انتخاب کاربر)</small></span><input type="text" value="۷" style="width:6em"></div>
+        <div class="pair"><div class="field"><span>واحد مبلغ</span><select><option>ریال</option><option>تومان</option></select></div><div class="field"><span>مقیاس</span><select><option>کامل</option><option>هزار</option><option>میلیون</option></select></div></div>
+        <div class="field" style="margin-top:10px"><span>ارزها</span><select><option>هر ارز جدا</option><option>هم‌ارز ریالی</option><option>هر دو</option></select></div>
+        <div class="grp"><span>جمع گروه‌ها</span>
+          <div class="ticks"><label><input type="radio" name="g" checked> بدون شرط</label><label><input type="radio" name="g"> فقط دارای مانده</label><label><input type="radio" name="g"> جمع بیش از …</label></div></div>
+        <div class="field"><span>ستون «مهلت» (روز تا سررسید)</span><select><option>نشان داده شود</option><option>نه</option></select></div>
+      </section>
+    </div>
+
+    <details class="panelG">
+      <summary>ز · شرط‌های دلخواه (جستجوی مرکب برنامهٔ قدیم)</summary>
+      <div class="cond"><select><option>—</option></select><select><option>مبلغ</option><option>پرداخت کننده</option><option>سررسید</option><option>بابت</option></select><select><option>بزرگ‌تر از</option><option>مساوی</option><option>بین</option><option>شامل</option><option>خالی است</option></select><input type="text" value="۵۰۰٬۰۰۰٬۰۰۰"><button class="btn">✕</button></div>
+      <div class="cond"><select><option>و</option><option>یا</option></select><select><option>بابت</option></select><select><option>شامل</option></select><input type="text" value="قرارداد"><button class="btn">✕</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn">+ شرط</button><span class="hint" style="margin:0">مرتب‌سازی: سررسید ↑ ، سپس مبلغ ↓</span></div>
+    </details>
+
+    <div class="actions">
+      <button class="btn primary">نمایش گزارش</button>
+      <button class="btn">چاپ</button>
+      <button class="btn">اکسل</button>
+      <button class="btn">PDF</button>
+      <button class="btn">پاک کردن شرط‌ها</button>
+    </div>
+
+    <!-- result preview (invented rows) -->
+    <div class="box">
+      <div class="report-head">
+        <div class="co"><div class="logo">آرم</div><div><b>نام شرکت</b><br><small>چک و سفته‌های دریافتی — خلاصه به تفکیک ماه سررسید</small></div></div>
+        <div style="font-size:12px;color:var(--muted)">تاریخ چاپ ۱۴۰۵/۰۹/۱۴ ساعت ۱۰:۲۰ · کاربر نمونه ۱ · صفحهٔ ۱ از ۱</div>
+      </div>
+      <div class="conds"><b>شرط‌ها:</b> سال مالی ۱۴۰۵ · تاریخ دریافت ۱۴۰۵/۰۱/۰۱ تا ۱۴۰۵/۰۹/۱۴ · آخرین وضعیت: نزد صندوق، ثبت صیادی شد، در جریان وصول · مبلغ به ریال</div>
+      <div class="tablewrap">
+      <table>
+        <thead><tr><th>ردیف</th><th>شمارهٔ چک</th><th>بانک</th><th>پرداخت کننده</th><th>بابت</th><th>سررسید</th><th>مهلت (روز)</th><th>آخرین وضعیت</th><th>مبلغ (ریال)</th></tr></thead>
+        <tbody>
+          <tr class="sub"><td colspan="8">آذر ۱۴۰۵ — ۳ فقره</td><td class="num">1,450,000,000</td></tr>
+          <tr><td>۱</td><td>۱۱۲۲۳۳</td><td>سپه</td><td>مشتری نمونه ۱</td><td>فروش محصول</td><td>۱۴۰۵/۰۹/۱۰</td><td class="late">-۴</td><td>در جریان وصول <span class="badge">سررسید چک</span></td><td class="num">600,000,000</td></tr>
+          <tr><td>۲</td><td>۴۴۵۵۶۶</td><td>صادرات</td><td>شرکت نمونه ۲</td><td>پیش دریافت</td><td>۱۴۰۵/۰۹/۱۸</td><td>۴</td><td>ثبت صیادی شد</td><td class="num">350,000,000</td></tr>
+          <tr><td>۳</td><td>۷۷۸۸۹۹</td><td>ملت</td><td>مشتری نمونه ۳</td><td>فروش محصول</td><td>۱۴۰۵/۰۹/۲۹</td><td>۱۵</td><td>نزد صندوق</td><td class="num">500,000,000</td></tr>
+          <tr class="sub"><td colspan="8">دی ۱۴۰۵ — ۲ فقره</td><td class="num">920,000,000</td></tr>
+          <tr><td>۴</td><td>۱۲۱۲۱۲</td><td>ملی</td><td>شرکت نمونه ۲</td><td>فروش محصول</td><td>۱۴۰۵/۱۰/۰۵</td><td>۲۱</td><td>نزد صندوق</td><td class="num">420,000,000</td></tr>
+          <tr><td>۵</td><td>۳۴۳۴۳۴</td><td>تجارت</td><td>مشتری نمونه ۴</td><td>فروش محصول</td><td>۱۴۰۵/۱۰/۲۰</td><td>۳۶</td><td>نزد صندوق</td><td class="num">500,000,000</td></tr>
+          <tr class="tot"><td colspan="8">جمع کل — ۵ فقره</td><td class="num">2,370,000,000</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+  // Show only the conditions of the chosen subject: every element with data-s lists the subjects it applies to.
+  function applySubject(s) {
+    document.querySelectorAll('[data-s]').forEach(el => {
+      const on = el.dataset.s.split(' ').includes(s)
+      if (el.tagName === 'OPTION') { el.hidden = !on; el.disabled = !on } else el.classList.toggle('hide', !on)
+    })
+    const sel = document.getElementById('dateKind')
+    if (sel.selectedOptions[0]?.disabled) sel.selectedIndex = [...sel.options].findIndex(o => !o.disabled)
+    document.querySelectorAll('.subj').forEach(l => l.classList.toggle('on', l.querySelector('input').value === s))
+  }
+  document.querySelectorAll('#subjects input').forEach(i => i.addEventListener('change', () => applySubject(i.value)))
+  document.querySelectorAll('#ready .chip[data-subject]').forEach(c => c.addEventListener('click', () => {
+    const s = c.dataset.subject
+    document.querySelector(`#subjects input[value="${s}"]`).checked = true
+    applySubject(s)
+    document.getElementById('subjects').scrollIntoView({ behavior: 'smooth' })
+  }))
+  applySubject('S2')
+</script>
+</body>
+</html>

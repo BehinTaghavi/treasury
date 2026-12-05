@@ -7,8 +7,10 @@
 treasury records about receipts, payments and payment requests. Look also at the reports of the old program (first generation) and at
 the lists and forms of receipts, payments and requests already built.
 
-**Status: proposal, nothing built.** Reports belong to Phase G (`reporting-svc`), but the screen can start earlier with the subjects
-whose data already exists (receipts, received cheques and notes, payment requests). Questions for the owner: section 8 (QR1–QR12).
+**Status: design, nothing built.** Reports belong to Phase G (`reporting-svc`), but the screen can start earlier with the subjects
+whose data already exists (receipts, received cheques and notes, payment requests). Questions for the owner: section 8 (QR1–QR12);
+**the owner answered them on 5 Dec 2026** except QR8, which is asked again in plain words; this document already follows the answers.
+A picture of the screen (mock-up, no real data): [treasury-report-screen.html](mockups/treasury-report-screen.html).
 
 Sources: the old program's manual, section 10 «گزارشات» and sections 2-8, 3-8, 3-7 (`legacy/manuals/old-version-manual.txt`), its
 report forms and queries (`legacy/access`), the MVC version's reports (`legacy/mvc`, `*.mrt`), and the fields of the current
@@ -131,17 +133,18 @@ The accounting screen always reports on voucher lines. Treasury has several kind
 
 | Condition | Choices |
 |---|---|
-| سال‌های مالی | Ticks of the years, as in accounting; several years either **one after another** (separate output per year, as in accounting) or **together** (one list across years — useful for cheques received in one year and due in the next) |
+| سال‌های مالی | Ticks of the **last five fiscal years** (owner, QR10); several years either **one after another** (separate output per year, as in accounting) or **together** (one list across years — useful for cheques received in one year and due in the next) |
 | شرکت | Later (ADR 0005): in a group, one or several companies, one column per company and a total |
 | **شکل خروجی** | **فهرست ریز** (one row per record) · **خلاصه با گروه‌بندی** (up to two levels) · **سررسیدی / سنی** (aging buckets) · **ماتریسی** (rows × columns, e.g. bank × month of due date) · **کارت** (the full history of each cheque or request) |
 | گروه‌بندی بر اساس | طرف حساب · حساب بانکی · بانک · صندوق · گروه بابت · بابت · واحد سازمانی · درخواست کننده · نوع دریافت / پرداخت · نوع واریز · آخرین وضعیت · نوع سند · روز / هفته / ماه تاریخ · ماه سررسید · کاربر |
 | ستون‌های سنی | Default: overdue more than 90, 61–90, 31–60, 1–30 days; due in 0–30, 31–60, 61–90, more than 90 days. Also the old program's **امروز · تا پایان هفته · تا پایان ماه · بعد از ماه جاری**, and the **12 months of a year** (فروردین … اسفند) from a chosen month. The buckets can be changed |
+| **«چند روز جلوتر»** | A number the user types for every report and alarm of items due soon (owner, QR12); each user's last choice is remembered |
 | تاریخ آینده / «… روز آینده» | For forecasts: payables and receivables due between the report date and a future date (old «خلاصه وضعیت نقدینگی») |
 | ستون «مهلت» | Days left to the due date (negative = overdue), on every list of cheques |
 | ستون‌ها و ترتیب | Which columns, and the sort order |
-| مبالغ | Each currency separately · Rial equivalent · both; units **ریال · هزار ریال · میلیون ریال** (the old reports' ÷1000 and millions) |
+| مبالغ | Each currency separately · Rial equivalent · both; **ریال or تومان** (owner, QR9: both are offered) and **هزار · میلیون** (the old reports' ÷1000 and millions) |
 | شرط جمع گروه | Like «ماندهٔ حساب‌ها» of the accounting screen: بدون شرط · جمع بیش از … · فقط گروه‌های با مانده |
-| خروجی | Screen · print (A4 portrait or landscape) · Excel · PDF |
+| خروجی | Screen · print (A4 portrait or landscape) · **Excel and PDF for every user** (owner, QR7) |
 
 ### Panel G «شرط‌های دلخواه» (advanced, closed by default)
 
@@ -173,7 +176,7 @@ Each ready report is a saved set of conditions. Source: the old program's manual
 | گردش حساب (پرینت بانک) | S7, one bank account, date range, running balance | 10-4 |
 | گزارش جامع دریافت‌ها و پرداخت‌ها / گزارش بابت‌ها (منابع و مصارف) | S1+S4, date range, grouped by purpose group and purpose | 10-5 |
 | گزارش سررسید چک‌ها | S2+S5, due date range, grouped by day/month or bank | 10-6 |
-| دریافتنی‌ها / پرداختنی‌های حساس | S2+S5 with large amounts or overdue, bounced, in legal action | 10-7 |
+| دریافتنی‌ها / پرداختنی‌های حساس | S2+S5 still open and due within «چند روز جلوتر» (receivables and payables, each with its own number of days, as in the old program); what else counts as sensitive: QR8 | 10-7 (Access `Sarresid_alarm`) |
 | چک‌ها و اسناد دریافتنی | S2, latest status, grouped by status and payer | 10-8, 2-8 |
 | چک‌ها و اسناد پرداختنی صادره | S5 | 10-9, 3-7 |
 | واریز / برداشت – دریافت / پرداخت نقدی | S1 (cash and bank deposit) + S4 (cash and transfers) | 10-10, 3-8 |
@@ -192,7 +195,7 @@ Each ready report is a saved set of conditions. Source: the old program's manual
 | وضعیت دریافت‌ها و پرداخت‌های ذینفعان | S2+S5 for one or several تفصیل, grouped by status | new-version manual (designed, not built) |
 | اقساط وام | S5 instalments of one loan, paid / not paid | Access `Vams` |
 | پرداخت‌های تنخواه گردان | S8, one petty cash, date range, approved / disputed, remaining balance | MVC «لیست پرداخت های تنخواه گردان» |
-| هشدار سررسید (داشبورد) | S2+S5 due within N days (N set per company) | Access start-up alarms, MVC dashboard |
+| هشدار سررسید (داشبورد) | S2+S5 due within «چند روز جلوتر», a number each user chooses (QR12) | Access start-up alarms, MVC dashboard |
 
 ### 6.1 Filters of the old programs and where they are now
 
@@ -218,23 +221,24 @@ Every filter found in the old Access program and in the MVC version has a place 
 
 ## 7. What can be built first
 
-With the data that exists today: S1, S2, S3, S6, S9 and the ready reports that use only them (receipts list, received cheques by
-status and due date, bounced and legal action, requests waiting for approval or payment). Payments (S4, S5) and a complete S7 follow
+**First, for the pilot (owner, QR2):** receipts (S1), received cheques and notes with their steps (S2, S3), payment requests (S6) and
+treasury vouchers (S9), with the ready reports that use only them (receipts list and receipts by purpose, received cheques by status and
+due date, control of cheques at a date, bounced and legal action, requests waiting for approval or payment, vouchers not confirmed). Payments (S4, S5) and a complete S7 follow
 Phase E; petty cash (S8) follows its operations; combined reports of a group follow the multi-company login.
 
 ## 8. Questions for the owner
 
-| # | Question | Proposed |
+| # | Question | Owner's answer (5 Dec 2026) |
 |---|---|---|
-| QR1 | Is the list of subjects (S1–S9) complete, or are other kinds of report needed (e.g. by cost centre for the budget)? | S1–S9 |
-| QR2 | Which ready reports are needed **first**, for the pilot? | Received cheques by due date and status, receipts by purpose, requests waiting for approval and payment, daily bank and cash balance |
-| QR3 | «وضعیت در تاریخ»: is a cheque's status **on a past date** needed (to match the ledger at month end)? | Yes |
-| QR4 | Aging buckets: are 30/60/90 days right? | Yes, changeable per report |
-| QR5 | Saved reports «همه گزارش‌ها»: may every user see reports saved by others, or only those shared by their maker? | Only shared ones |
-| QR6 | Should a user see in reports only the bank accounts, cash desks and units their rights allow? | Yes |
-| QR7 | Excel output: allowed for every user, or only some? | Users with the report right |
-| QR8 | «دریافتنی‌ها / پرداختنی‌های حساس»: what makes an item sensitive — an amount above a limit, overdue, bounced, a chosen payer? | Amount above a limit set per company, or bounced / in legal action |
-| QR9 | Should the report show amounts in Rial only, or also in Toman? | Rial |
-| QR10 | Multi-year reports: separate output per year (as in accounting), or one list across years, or the user chooses? | The user chooses; default separate |
-| QR11 | The old program's «جستجوی مرکب» (panel G): still used, or are the panels enough? | Keep it, closed by default |
-| QR12 | Alarm of items due soon: how many days ahead, and shown to whom (dashboard at login)? | 7 days for payables and receivables, set per company; treasury users |
+| QR1 | Is the list of subjects (S1–S9) complete? | **Yes, on the whole.** |
+| QR2 | Which ready reports are needed first, for the pilot? | **Receipts, received cheques and notes, payment requests and treasury vouchers.** |
+| QR3 | Is a cheque's status on a past date needed (to match the ledger at month end)? | **Yes.** |
+| QR4 | Aging buckets of 30/60/90 days? | **Yes**, changeable per report. |
+| QR5 | Saved reports of other users: which are seen? | **Only those their maker shared.** |
+| QR6 | Does a user see only the bank accounts, cash desks and units their rights allow? | **Yes.** |
+| QR7 | Excel output: for every user or only some? | **For every user, and PDF too.** |
+| QR8 | *Asked again in plain words (the first wording was not clear):* in the old program the report «دریافتنی / پرداختنی‌های حساس» listed the cheques and notes **coming due within a few days** (one number of days for receivables, another for payables, set in the program's settings). Is that what «حساس» means for you — only «due soon»? Or should the report also show, for example, (a) items above an amount you set, (b) items already overdue and not collected or paid, (c) bounced cheques and those in legal action, (d) items of particular payers or beneficiaries you mark? | Open. Built for now: due within «چند روز جلوتر» only. |
+| QR9 | Amounts in Rial or Toman? | **Both:** the user chooses Rial or Toman. |
+| QR10 | Multi-year reports? | **The last five fiscal years** can be chosen; separate per year or together, as the user chooses (default separate). |
+| QR11 | Keep the old program's «جستجوی مرکب» (panel G)? | **Yes.** |
+| QR12 | Alarm of items due soon: how many days ahead? | **A parameter «چند روز جلوتر» chosen by the user.** |
