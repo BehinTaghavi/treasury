@@ -81,6 +81,18 @@ public static class Endpoints
         api.MapGet("/instruments/received", async (InstrumentState state, InstrumentUseCases useCases, CancellationToken ct) =>
             Results.Ok(await useCases.ListReceivedAsync(state, ct).ConfigureAwait(false)));
 
+        // Treasury reports (docs/domain/treasury-report-filters.md), subject S2 «چک و سفته‌های دریافتی». A POST because the conditions
+        // are many; it only reads.
+        api.MapPost("/reports/received-instruments", async (Treasury.Cashflow.Application.Reports.ReceivedInstrumentReportRequest r,
+            Treasury.Cashflow.Application.Reports.ReportUseCases useCases, CancellationToken ct) =>
+        {
+            var result = await useCases.ReceivedInstrumentsAsync(r, ct).ConfigureAwait(false);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: result.ErrorCode, detail: result.ErrorMessage,
+                    extensions: new Dictionary<string, object?> { ["code"] = result.ErrorCode });
+        });
+
         api.MapPost("/instruments/{id:guid}/deposit", async (Guid id, DepositRequest r, HttpRequest http, InstrumentUseCases useCases, CancellationToken ct) =>
             ToHttp(await useCases.DepositForCollectionAsync(new DepositChequeCommand(Key(http), id, r.BankAccountId, r.Date, r.SlipNumber), ct).ConfigureAwait(false),
                 _ => $"/api/cashflow/instruments/{id}"));

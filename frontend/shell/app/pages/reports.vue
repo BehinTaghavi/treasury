@@ -1,7 +1,9 @@
 <script setup lang="ts">
-const { t } = useShell()
+const { locale, fiscalYear } = useShell()
+const { $apiBase } = useNuxtApp()
 </script>
 
 <template>
-  <p class="muted">{{ t('این صفحه در فازهای بعدی به‌صورت یک micro-frontend جداگانه اضافه می‌شود.', 'This area will be added as a separate micro-frontend in a later phase.') }}</p>
+  <!-- Treasury reports (گزارش‌ها) are a separate micro-frontend (frontend/remotes/reports), loaded at run time. -->
+  <RemoteArea module="reports/Reports" :component-props="{ locale, apiBase: $apiBase, fiscalYear }" :key="locale + fiscalYear" />
 </template>

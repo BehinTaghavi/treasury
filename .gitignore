@@ -9,7 +9,9 @@ dist/
 .mf/
 __pycache__/
 .pytest_cache/
+# Reconciliation reports of the migration tool (may hold client data), wherever it is run from. The report screen's code is not one.
 reports/
+!frontend/remotes/reports/
 deploy/.env
 *.bak
 *.mdb
