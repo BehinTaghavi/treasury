@@ -8,8 +8,8 @@ treasury records about receipts, payments and payment requests. Look also at the
 the lists and forms of receipts, payments and requests already built.
 
 **Status: design, nothing built.** Reports belong to Phase G (`reporting-svc`), but the screen can start earlier with the subjects
-whose data already exists (receipts, received cheques and notes, payment requests). Questions for the owner: section 8 (QR1–QR12);
-**the owner answered them on 5 Dec 2026** (QR8 after it was asked again in plain words); this document follows the answers. QR13, which followed from QR8, was answered the same day.
+whose data already exists (receipts, received cheques and notes, payment requests). Questions for the owner: section 8 (QR1–QR13);
+**the owner answered all of them on 5 Dec 2026** (QR8 after it was asked again in plain words; QR13 followed from QR8); this document follows the answers.
 A picture of the screen (mock-up, no real data): [treasury-report-screen.html](mockups/treasury-report-screen.html).
 
 Sources: the old program's manual, section 10 «گزارشات» and sections 2-8, 3-8, 3-7 (`legacy/manuals/old-version-manual.txt`), its
@@ -24,7 +24,7 @@ The treasury report screen copies the layout the users already know from the acc
 |---|---|
 | Three large cards at the top (مرور و اصلاح حسابها · گزارشات انتخابی · گزارش سنی حسابها) | **«گزارش‌های آماده خزانه»** · **«گزارشات انتخابی خزانه»** · **«گزارش سررسید و سنی اسناد»** |
 | Buttons of the ready reports (تراز آزمایشی، دفتر روزنامه، …) | Buttons of the ready treasury reports (section 6): each opens the selective screen with its conditions already filled |
-| «گزارش‌های ذخیره‌شده»: search by name, «گزارش‌های من» / «همه گزارش‌ها», «نام برای ذخیره شرط‌های فعلی», «ذخیره با این نام» | The same: any set of conditions can be saved under a name, for oneself or shared with all users |
+| «گزارش‌های ذخیره‌شده»: search by name, «گزارش‌های من» / «همه گزارش‌ها», «نام برای ذخیره شرط‌های فعلی», «ذخیره با این نام» | The same, with «گزارش‌های من» / **«گزارش‌های مشترک»**: any set of conditions can be saved under a name, for oneself or ticked «مشترک با همهٔ کاربران»; others see only the shared ones (QR5) |
 | Panels «حساب‌ها», «اسناد», «سال مالی و خروجی» | **Panel 0 «موضوع گزارش»** then panels A «تاریخ و شماره»، B «طرف حساب، بابت و واحد»، C «بانک، صندوق و نوع وجه»، D «چک و سفته»، E «درخواست وجه»، F «سال مالی و خروجی» and the advanced G «شرط‌های دلخواه» |
 | «فقط این حساب‌ها» / «به‌جز این حساب‌ها», ranges «از … تا», wildcard «۰۵؟؟», lists «۵، ۸-۱۲» | Used the same way for تفصیل codes, receipt/request numbers, cheque numbers and purpose groups |
 | Ticks of document kinds (سند افتتاحیه، سند اختتامیه، …): untick to leave out | Ticks of receipt kinds, deposit methods, payment methods, cheque statuses, request states |
@@ -51,7 +51,7 @@ The accounting screen always reports on voucher lines. Treasury has several kind
 
 ## 3. Panels A–E: the conditions
 
-"Now" / "E" / "later" says whether the field is recorded today. Every condition lists the subjects it applies to.
+Every condition lists the subjects it applies to; section 2 says which subjects have data today.
 
 ### Panel A «تاریخ و شماره» (like «اسناد» of the accounting screen)
 
@@ -63,7 +63,7 @@ The accounting screen always reports on voucher lines. Treasury has several kind
 | فقط این شماره‌ها / به‌جز این شماره‌ها | Lists such as «۵، ۸-۱۲» | S1, S4, S6 |
 | شماره پیگیری / فیش / مرجع شامل | Tracking, slip or bank reference contains | S1, S3, S4 |
 | شرح (بابت یا توضیحات) شامل | Text in purpose or description; **«شامل یکی از این کلمات»** (several words, any of them — the old «Findtext» list) | all |
-| وضعیت ثبت | ثبت شده · ابطال شده · همه (**default: cancelled left out**, as in the current lists) | S1, S4, S6 |
+| وضعیت ثبت | ثبت شده · ابطال شده · همه (**default: cancelled left out**, as in the current lists) | S1, S4 (requests: the states of panel E) |
 | سند حسابداری | تایید شده · تایید نشده · همه | S1, S3, S4, S9 |
 | ثبت کننده / تاییدکننده | User who recorded or confirmed | all |
 | شمارهٔ چک / سفته | One number, for a quick look-up from any subject | all |
@@ -103,10 +103,10 @@ The accounting screen always reports on voucher lines. Treasury has several kind
 |---|---|
 | جهت | دریافتی · پرداختی |
 | **نوع سند** (ticks) | چک · چک بانکی · چک تضمینی · سفته · سفته تضمینی · اقساط · سایر; and «روز» / «مدت‌دار» |
-| **آخرین وضعیت** (ticks) | Received: نزد صندوق · ثبت صیادی شد · در جریان وصول · وصول چک · عودت چک از بانک · برگشت چک (سفته: واخواست شده) · اقدام حقوقی · تعویض چک · خرج شده · عودت از صندوق · ابطال شده. Issued (Phase E): در جریان صدور · صادره · تحویل شده · وصول شده · برگشت شده |
+| **آخرین وضعیت** (ticks) | Received: نزد صندوق · ثبت صیادی شد · در جریان وصول · وصول چک · عودت چک از بانک · برگشت چک (سفته: واخواست شده) · اقدام حقوقی · تعویض چک · خرج شده · عودت از صندوق (سفته: مسترد شده به متعهد) · ابطال شده. Issued (Phase E): در جریان صدور · صادره · تحویل شده · وصول شده · برگشت شده |
 | **مرحلهٔ انجام‌شده در دوره** | Cheques that had a given step in the date range of panel A (e.g. all deposited in Mehr, all bounced this year) |
 | **حالت‌های ویژه** (old «HepcoRep» status list) | «سررسید گذشته و وصول‌نشده» (in the cash desk, at the bank or bounced) · «سررسید گذشته و نزد صندوق» · «سررسید گذشته و در جریان وصول» · «وصول شده تا سررسید / پس از سررسید» · «برگشتی و عودت‌نشده» |
-| **سررسید** از … تا | And quick choices: «سررسید گذشته» · «سررسید تا … روز آینده» · «بدون سررسید (تضمینی / عندالمطالبه)» · «سررسید چک» mark (due but still in the cash desk or at the bank) |
+| **سررسید** از … تا | And quick choices: «سررسید گذشته» · «سررسید تا «چند روز جلوتر»» (the number of panel F) · «بدون سررسید (تضمینی / عندالمطالبه)» · «سررسید چک» mark (due but still in the cash desk or at the bank) |
 | شماره چک / سفته از … تا · شناسهٔ صیاد | |
 | ثبت صیادی | انجام شده · انجام نشده |
 | بانک صادرکننده · شعبه · شهر · خارج از مرکز | Drawee bank of a received cheque |
@@ -139,7 +139,7 @@ The accounting screen always reports on voucher lines. Treasury has several kind
 | **شکل خروجی** | **فهرست ریز** (one row per record) · **خلاصه با گروه‌بندی** (up to two levels) · **سررسیدی / سنی** (aging buckets) · **ماتریسی** (rows × columns, e.g. bank × month of due date) · **کارت** (the full history of each cheque or request) |
 | گروه‌بندی بر اساس | طرف حساب · حساب بانکی · بانک · صندوق · گروه بابت · بابت · واحد سازمانی · درخواست کننده · نوع دریافت / پرداخت · نوع واریز · آخرین وضعیت · نوع سند · روز / هفته / ماه تاریخ · ماه سررسید · کاربر |
 | ستون‌های سنی | Default: overdue more than 90, 61–90, 31–60, 1–30 days; due in 0–30, 31–60, 61–90, more than 90 days. Also the old program's **امروز · تا پایان هفته · تا پایان ماه · بعد از ماه جاری**, and the **12 months of a year** (فروردین … اسفند) from a chosen month. The buckets can be changed |
-| **«چند روز جلوتر»** | A number the user types for every report and alarm of items due soon (owner, QR12); each user's last choice is remembered |
+| **«چند روز جلوتر»** | Two numbers the user types, one for receivables and one for payables, used by every report and alarm of items due soon (owner, QR8 and QR12); each user's last choice is remembered. Likewise **«مبلغ بیش از …»** of «حساس» items (QR13) |
 | تاریخ آینده / «… روز آینده» | For forecasts: payables and receivables due between the report date and a future date (old «خلاصه وضعیت نقدینگی») |
 | ستون «مهلت» | Days left to the due date (negative = overdue), on every list of cheques |
 | ستون‌ها و ترتیب | Which columns, and the sort order |
@@ -160,7 +160,7 @@ sort on several fields. Fields: any field of the chosen subject. Operators: مس
 3. Totals are per currency; the Rial equivalent uses the rate recorded on each item.
 4. Dates are typed in Jalali; «وضعیت در تاریخ» is computed from the steps' dates, not from today's state.
 5. Every report prints the conditions it was run with, so a printed report can be produced again.
-6. Users see only the reports and the bank accounts their rights allow (rights come with the Keycloak login; question QR6). In the
+6. Users see only the reports and the bank accounts their rights allow (rights come with the Keycloak login; answer to QR6). In the
    MVC version a user without full rights saw only their own requests.
 7. Things of the old programs not repeated: «Hepco» sub-types (another company's customisation — becomes a saved report if needed);
    amount filters that meant "equal" in one place and "more than" in another (now always a range); report buttons that led nowhere.

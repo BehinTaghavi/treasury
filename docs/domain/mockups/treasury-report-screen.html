@@ -142,7 +142,7 @@
     <div class="topbar"><button type="button" onclick="document.getElementById('menu').classList.toggle('open')">☰ منو</button><b>گزارشات انتخابی خزانه</b></div>
     <div class="mocknote">نمونهٔ تصویری برای مدیرعامل (۱۴ آذر ۱۴۰۵) — هنوز ساخته نشده و اطلاعات جدول پایین ساختگی است. با انتخاب «موضوع گزارش» فقط شرط‌های همان موضوع نشان داده می‌شود.</div>
 
-    <div class="alarm"><b>🔔 داشبورد خزانه — اقلام حساس</b> <small style="color:var(--muted)">(کلیک روی هر مورد، همان اقلام را در گزارش «دریافتنی / پرداختنی‌های حساس» باز می‌کند)</small>
+    <div class="alarm"><b>🔔 داشبورد خزانه — اقلام حساس</b> <small style="color:var(--muted)">(این نوار در داشبورد خزانه‌داری است و اینجا فقط برای نمونه آمده؛ کلیک روی هر مورد، همان اقلام را در گزارش «دریافتنی / پرداختنی‌های حساس» باز می‌کند)</small>
       <div class="ticks" style="margin:6px 0 0;gap:6px 18px"><span>۲ چک دریافتی تا <input type="text" value="۷"> روز جلوتر سررسید می‌شود</span><a class="link" href="#">۱ قلم بیش از ۱٬۰۰۰٬۰۰۰٬۰۰۰ ریال</a><a class="link" href="#">۱ قلم سررسید گذشته و وصول‌نشده</a><a class="link" href="#">۳ چک برگشتی یا در اقدام حقوقی</a></div></div>
 
     <!-- three cards, like the accounting screen -->
@@ -203,7 +203,7 @@
         <label class="subj"><input type="radio" name="s" value="S9"><div>اسناد حسابداری خزانه <span class="tag now">اکنون</span><small>هر سطر یک سطر سند</small></div></label>
         <label class="subj later"><input type="radio" name="s" value="S4"><div>پرداخت‌ها <span class="tag">فاز E</span><small>هر سطر یک پرداخت</small></div></label>
         <label class="subj later"><input type="radio" name="s" value="S5"><div>چک و سفته‌های پرداختی <span class="tag">فاز E</span><small>هر سطر یک چک صادره</small></div></label>
-        <label class="subj later"><input type="radio" name="s" value="S7"><div>گردش و موجودی بانک و صندوق <span class="tag">فاز E</span><small>با موجودی اول دوره و مانده</small></div></label>
+        <label class="subj later"><input type="radio" name="s" value="S7"><div>گردش و موجودی بانک و صندوق <span class="tag">بخشی اکنون</span><small>با موجودی اول دوره و مانده</small></div></label>
         <label class="subj later"><input type="radio" name="s" value="S8"><div>تنخواه گردان <span class="tag">بعداً</span><small>پرداخت‌ها و ترمیم تنخواه</small></div></label>
       </div>
     </div>
@@ -233,7 +233,7 @@
         <div class="field" data-s="S1 S3 S4"><span>شمارهٔ پیگیری / فیش / مرجع شامل</span><input type="text"></div>
         <div class="field"><span>شرح (بابت یا توضیحات) شامل</span><input type="text"></div>
         <label class="hint" style="display:block;margin-top:-6px"><input type="checkbox"> شامل یکی از این کلمات (چند کلمه با ویرگول)</label>
-        <div class="grp" data-s="S1 S4 S6"><span>وضعیت ثبت</span>
+        <div class="grp" data-s="S1 S4"><span>وضعیت ثبت</span>
           <div class="ticks"><label><input type="checkbox" checked> ثبت شده</label><label><input type="checkbox"> ابطال شده</label></div></div>
         <div class="grp" data-s="S1 S3 S4 S9"><span>سند حسابداری</span>
           <div class="ticks"><label><input type="checkbox" checked> تایید شده</label><label><input type="checkbox" checked> تایید نشده</label></div></div>
@@ -291,14 +291,14 @@
         <div class="field" data-s="S2 S3"><span>مرحلهٔ انجام‌شده در دورهٔ تاریخ بخش الف</span><select><option>—</option><option>واگذاری به بانک</option><option>وصول چک</option><option>برگشت چک</option><option>خرج چک</option><option>اقدام حقوقی</option></select></div>
         <div class="field" data-s="S2"><span>حالت ویژه</span><select><option>—</option><option>سررسید گذشته و وصول‌نشده</option><option>سررسید گذشته و نزد صندوق</option><option>سررسید گذشته و در جریان وصول</option><option>وصول شده پس از سررسید</option><option>برگشتی و عودت‌نشده</option></select></div>
         <div class="pair"><div class="field"><span>سررسید از</span><input type="text"></div><div class="field"><span>تا</span><input type="text"></div></div>
-        <div class="ticks" style="margin-top:8px"><label><input type="checkbox"> سررسید گذشته</label><label><input type="checkbox"> سررسید تا <input type="text" value="۷" style="width:3em;padding:2px 4px"> روز جلوتر</label><label><input type="checkbox"> بدون سررسید (تضمینی / عندالمطالبه)</label></div>
+        <div class="ticks" style="margin-top:8px"><label><input type="checkbox"> سررسید گذشته</label><label><input type="checkbox"> سررسید تا «چند روز جلوتر» (بخش و)</label><label><input type="checkbox"> بدون سررسید (تضمینی / عندالمطالبه)</label></div>
         <div class="pair"><div class="field"><span>شمارهٔ چک / سفته از</span><input type="text"></div><div class="field"><span>تا</span><input type="text"></div></div>
         <div class="field" style="margin-top:10px"><span>شناسهٔ صیاد</span><input type="text" dir="ltr"></div>
         <div class="pair"><div class="field"><span>ثبت صیادی</span><select><option>همه</option><option>انجام شده</option><option>انجام نشده</option></select></div><div class="field"><span>خارج از مرکز</span><select><option>همه</option><option>بله</option><option>خیر</option></select></div></div>
         <div class="field" style="margin-top:10px"><span>بانک صادرکنندهٔ چک · شهر</span><select><option>همه</option><option>سپه</option><option>صادرات</option></select></div>
         <div class="field" data-s="S2 S3"><span>حساب واگذاری</span><select><option>همه</option></select></div>
         <details data-s="S2 S5" open style="margin-bottom:10px;border:1px solid var(--accent-line);background:var(--accent-soft);border-radius:8px;padding:6px 10px"><summary style="cursor:pointer;font-weight:700">اقلام حساس (هر کدام از این‌ها)</summary>
-          <div class="ticks" style="margin:6px 0 0"><label><input type="checkbox" checked> دریافتنی تا <input type="text" value="۷" style="width:3em;padding:2px 4px"> روز جلوتر</label><label><input type="checkbox" checked> پرداختنی تا <input type="text" value="۳" style="width:3em;padding:2px 4px"> روز جلوتر</label><label><input type="checkbox" checked> مبلغ بیش از <input type="text" value="۱٬۰۰۰٬۰۰۰٬۰۰۰" style="width:8em;padding:2px 4px"></label><label><input type="checkbox" checked> سررسید گذشته و وصول / پرداخت‌نشده</label><label><input type="checkbox" checked> برگشتی یا در اقدام حقوقی</label><label><input type="checkbox" checked> طرف حساب علامت‌دار «حساس»</label></div></details>
+          <div class="ticks" style="margin:6px 0 0"><label><input type="checkbox" checked> نزدیک به سررسید («چند روز جلوتر»، بخش و)</label><label><input type="checkbox" checked> مبلغ بیش از <input type="text" value="۱٬۰۰۰٬۰۰۰٬۰۰۰" style="width:8em;padding:2px 4px"></label><label><input type="checkbox" checked> سررسید گذشته و وصول / پرداخت‌نشده</label><label><input type="checkbox" checked> برگشتی یا در اقدام حقوقی</label><label><input type="checkbox" checked> طرف حساب علامت‌دار «حساس»</label></div></details>
         <div class="ticks"><label><input type="checkbox"> گواهی عدم پرداخت دارد</label><label><input type="checkbox"> تعویضی</label><label><input type="checkbox"> خرج شده بابت درخواست وجه</label></div>
         <details data-s="S2 S3"><summary style="cursor:pointer;color:var(--teal)">مشخصات سفته</summary>
           <div class="field" style="margin-top:8px"><span>دلیل دریافت</span><select><option>همه</option><option>بابت بدهی</option><option>تضمین</option><option>امانی</option><option>سایر</option></select></div>
@@ -332,7 +332,7 @@
         <div class="field"><span>شکل گزارش</span><select id="shape"><option>فهرست ریز</option><option selected>خلاصه با گروه‌بندی</option><option>سررسیدی / سنی</option><option>ماتریسی (سطر × ستون)</option><option>کارت هر چک / درخواست</option></select></div>
         <div class="pair"><div class="field"><span>گروه‌بندی سطح ۱</span><select><option>ماه سررسید</option><option>طرف حساب</option><option>آخرین وضعیت</option><option>حساب بانکی</option><option>گروه بابت</option><option>واحد سازمانی</option><option>بانک</option><option>کاربر</option></select></div><div class="field"><span>سطح ۲</span><select><option>—</option><option>طرف حساب</option><option>آخرین وضعیت</option></select></div></div>
         <div class="field" style="margin-top:10px"><span>ستون‌های سنی</span><select><option>۳۰ / ۶۰ / ۹۰ روز (قابل تغییر)</option><option>امروز · تا پایان هفته · تا پایان ماه · بعد</option><option>۱۲ ماه سال (فروردین … اسفند)</option></select></div>
-        <div class="field"><span>چند روز جلوتر <small style="color:var(--muted)">(برای سررسیدهای نزدیک؛ انتخاب کاربر)</small></span><input type="text" value="۷" style="width:6em"></div>
+        <div class="field"><span>چند روز جلوتر <small style="color:var(--muted)">(برای سررسیدهای نزدیک؛ انتخاب کاربر، به خاطر سپرده می‌شود)</small></span><div class="row" style="gap:8px">دریافتنی <input type="text" value="۷" style="width:4em"> پرداختنی <input type="text" value="۳" style="width:4em"></div></div>
         <div class="pair"><div class="field"><span>واحد مبلغ</span><select><option>ریال</option><option>تومان</option></select></div><div class="field"><span>مقیاس</span><select><option>کامل</option><option>هزار</option><option>میلیون</option></select></div></div>
         <div class="field" style="margin-top:10px"><span>ارزها</span><select><option>هر ارز جدا</option><option>هم‌ارز ریالی</option><option>هر دو</option></select></div>
         <div class="grp"><span>جمع گروه‌ها</span>
